@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>cw cockpit</title>
+<link rel="stylesheet" id="xtermcss">
+<style>
+  /* Industrial: square corners, hard 1px rules, every hit target is a visible box. */
+  :root {
+    --bg: #f1f1ef; --panel: #e4e4e1; --fg: #1b1b1d; --muted: #5d5d66;
+    --line: #8d8d97;        /* structural rules: panel edges, tab boxes, buttons */
+    --line-soft: #c3c3ca;   /* row separators */
+    --accent: #2f5fd0; --working: #2f5fd0; --idle: #8d8d97; --done: #2e8b57; --warn: #b86f00;
+    --term-bg: #ffffff; --term-fg: #1b1b1d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f0f11; --panel: #19191d; --fg: #e8e8ec; --muted: #9a9aa6;
+      --line: #5a5a66; --line-soft: #2e2e36;
+      --accent: #6c93f0; --working: #6c93f0; --idle: #6e6e7a; --done: #4fbf86; --warn: #e0a030;
+      --term-bg: #0a0a0c; --term-fg: #e8e8ec;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; display: flex; }
+  button { font: inherit; color: inherit; border-radius: 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .mono { font-family: ui-monospace, 'DejaVu Sans Mono', monospace; }
+
+  aside { width: 300px; min-width: 220px; background: var(--panel); border-right: 2px solid var(--line);
+          display: flex; flex-direction: column; }
+  aside h1 { font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace; margin: 0; padding: 14px 12px;
+             letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+             border-bottom: 2px solid var(--line); display: flex; justify-content: space-between; }
+  #err:empty { display: none; }
+  #err { padding: 8px 12px; color: var(--warn); font-size: 12px; border-bottom: 1px solid var(--line); }
+  #list { overflow: auto; flex: 1; background: var(--bg); }
+
+  .group { padding: 7px 12px; font: 11px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
+           word-break: break-all; background: var(--panel); border-top: 1px solid var(--line);
+           border-bottom: 1px solid var(--line); }
+  .group:first-child { border-top: 0; }
+  .row { display: flex; width: 100%; gap: 10px; align-items: center; text-align: left; min-height: 46px;
+         padding: 6px 12px 6px 9px; background: transparent; cursor: pointer;
+         border: 0; border-left: 4px solid var(--idle); border-bottom: 1px solid var(--line-soft); }
+  .row:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .row.active { background: color-mix(in srgb, var(--accent) 16%, transparent);
+                box-shadow: inset 0 0 0 2px var(--accent); }
+  .row.locked { cursor: default; }
+  .row.locked .name { color: var(--muted); }
+  .row.s-working { border-left-color: var(--working); }
+  .row.s-done { border-left-color: var(--done); }
+  .row.s-blocked { border-left-color: var(--warn); }
+  .dot { width: 10px; height: 10px; border: 1px solid var(--line); background: var(--idle); flex: none; }
+  .dot.working { background: var(--working); border-color: var(--working); animation: pulse 1.4s ease-in-out infinite; }
+  .dot.done { background: var(--done); border-color: var(--done); }
+  .dot.blocked { background: var(--warn); border-color: var(--warn); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }
+  .rowtext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hint { font-size: 11px; color: var(--muted); }
+  .tag { font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted); flex: none;
+         border: 1px solid var(--line-soft); padding: 1px 5px; }
+
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #tabs { display: flex; align-items: flex-end; background: var(--panel); border-bottom: 2px solid var(--line);
+          overflow-x: auto; padding: 6px 6px 0; gap: 0; min-height: 42px; }
+  .tab { display: flex; align-items: center; flex: none; background: var(--bg); color: var(--muted);
+         border: 1px solid var(--line); border-bottom: 0; margin-right: -1px; cursor: pointer; }
+  .tab .tabmain { display: flex; align-items: center; gap: 8px; padding: 0 10px; min-height: 34px;
+                  background: transparent; border: 0; cursor: pointer; }
+  .tab.active { background: var(--term-bg); color: var(--fg); box-shadow: inset 0 3px 0 var(--accent);
+                position: relative; margin-bottom: -2px; padding-bottom: 2px; z-index: 1; }
+  .tab .x { align-self: stretch; min-width: 30px; background: transparent; border: 0;
+            border-left: 1px solid var(--line-soft); color: var(--muted); cursor: pointer; font-size: 16px; }
+  .tab .x:hover { background: var(--warn); color: #fff; }
+  #panes { flex: 1; position: relative; background: var(--term-bg); }
+  .pane { position: absolute; inset: 0; padding: 6px; display: none; }
+  .pane.active { display: block; }
+  .banner { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: var(--panel);
+            border: 0; border-top: 2px solid var(--line); color: var(--fg); display: none; z-index: 2;
+            width: 100%; text-align: left; cursor: pointer; }
+  .banner.show { display: block; }
+  #empty { margin: 24px; padding: 16px; color: var(--muted); border: 1px dashed var(--line); }
+
+  #keys { display: none; padding: 6px; background: var(--panel); border-top: 2px solid var(--line);
+          overflow-x: auto; }
+  #keys button { flex: none; min-width: 46px; min-height: 42px; padding: 0 10px; margin-right: -1px;
+                 background: var(--bg); border: 1px solid var(--line); }
+  #keys button:active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  @media (max-width: 700px), (pointer: coarse) {
+    body { flex-direction: column; }
+    aside { width: 100%; min-width: 0; max-height: 34%; border-right: 0; border-bottom: 2px solid var(--line); }
+    #keys { display: flex; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  }
+</style>
+</head>
+<body>
+  <aside>
+    <h1><span>sessions</span><span id="count"></span></h1>
+    <div id="err"></div>
+    <div id="list"></div>
+  </aside>
+  <main>
+    <div id="tabs" role="tablist"></div>
+    <div id="panes"><div id="empty">Pick a background session to attach.</div></div>
+    <div id="keys" aria-label="terminal keys">
+      <button data-k="esc">Esc</button>
+      <button data-k="ctrl-c">^C</button>
+      <button data-k="shift-tab">⇧Tab</button>
+      <button data-k="tab">Tab</button>
+      <button data-k="up">↑</button>
+      <button data-k="down">↓</button>
+      <button data-k="left">←</button>
+      <button data-k="right">→</button>
+      <button data-k="enter">⏎</button>
+      <button data-k="ctrl-z">^Z</button>
+    </div>
+  </main>
+  <script src="/vendor/xterm.js?t=__T__"></script>
+  <script src="/vendor/addon-fit.js?t=__T__"></script>
+  <script src="/vendor/addon-webgl.js?t=__T__"></script>
+  <script src="/app.js?t=__T__"></script>
+</body>
+</html>

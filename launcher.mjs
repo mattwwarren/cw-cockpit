@@ -50,6 +50,12 @@ import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 
 /** @typedef {import("./errors.mjs").JsonObject} JsonObject */
 
+// Field separator for `tmux list-sessions -F`. Printable and UTF-8 on purpose: a control
+// character such as 0x1f is passed through by tmux 3.3 but printed as the four literal
+// characters `\037` by tmux 3.4, so splitting on it silently found nothing on the CI runner.
+// U+241F (SYMBOL FOR UNIT SEPARATOR) survives both, given `tmux -u`.
+export const LIST_SEPARATOR = "\u241f";
+
 export const SESSION_RE = /^cockpit-[a-z0-9-]{1,40}$/;
 export const SOCKET_RE = /^[a-z0-9-]{1,40}$/;
 const LAUNCHER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,30}$/;
@@ -378,7 +384,6 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
   const tmux = (args) => run("tmux", [...base, ...args]);
 
   async function list() {
-    const sep = "\u001f";
     const fmt = [
       "#{session_name}",
       "#{@cockpit_launcher}",
@@ -387,7 +392,7 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       "#{session_attached}",
       "#{session_created}",
       "#{pane_current_command}",
-    ].join(sep);
+    ].join(LIST_SEPARATOR);
     /** @type {string} */
     let stdout;
     try {
@@ -399,7 +404,7 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
     return stdout
       .split("\n")
       .filter(Boolean)
-      .map((line) => line.split(sep))
+      .map((line) => line.split(LIST_SEPARATOR))
       .filter(([name]) => SESSION_RE.test(name))
       .map(([name, launcher, label, dir, attached, created, command]) => ({
         name,

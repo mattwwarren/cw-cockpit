@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import {
   createTmux,
+  LIST_SEPARATOR,
   listDir,
   loadConfig,
   normalizeConfig,
@@ -291,9 +292,18 @@ test("tmux.launch: a command that dies instantly is reported, not returned as a 
   );
 });
 
+test("the list separator is printable: tmux 3.4 renders control characters as literal \\037", () => {
+  for (const ch of LIST_SEPARATOR) {
+    assert.ok(
+      ch.codePointAt(0) >= 0x20 && ch.codePointAt(0) !== 0x7f,
+      `control character U+${ch.codePointAt(0).toString(16)}`,
+    );
+  }
+  assert.ok(LIST_SEPARATOR.length > 0);
+});
+
 test("tmux.list: parses sessions, skips foreign names, treats 'no server' as empty", async () => {
-  const sep = "\u001f";
-  const row = (...f) => f.join(sep);
+  const row = (...f) => f.join(LIST_SEPARATOR);
   const { tmux } = fakeTmux(() => ({
     stdout: [
       row("cockpit-repo-ab12", "claude", "Claude · repo", "/w/repo", "1", "1700000000", "claude"),

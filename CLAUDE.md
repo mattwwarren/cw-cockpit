@@ -37,9 +37,13 @@ the source of truth and the workflow is a thin wrapper.
   plain `=name` does not resolve. `attach-session` / `kill-session` take `=name`.
 - **Always run tmux with `-u`.** Without a UTF-8 locale (CI runners, containers, a
   desktop-launched Electron app) tmux replaces every non-ASCII character in its
-  output, and any control-character separator, with `_`. It broke `list()` on the
-  first CI run and would have mangled glyphs in attached sessions. The integration
-  test runs the server with `LANG=C` so this cannot hide on a UTF-8 laptop.
+  output with `_`. It broke `list()` on the first CI run and would have mangled
+  glyphs in attached sessions. The integration test runs the server with `LANG=C`
+  so this cannot hide on a UTF-8 laptop. Also never split `-F` output on a control
+  character: tmux 3.3 passes 0x1f through but tmux 3.4 (Ubuntu 24.04, the CI
+  runner) prints it as the literal text `\037`. `LIST_SEPARATOR` is U+241F.
+  To reproduce CI locally use an `ubuntu:24.04` container (tmux 3.4); a Debian
+  one has tmux 3.3a and hid the second bug.
 - **Launcher security**: the browser sends only `{path, launcher}`; commands come
   from config as argv arrays; paths are realpath-contained in the workspace root;
   terminals are refused on a non-loopback bind unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.

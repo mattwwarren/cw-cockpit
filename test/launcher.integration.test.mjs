@@ -5,7 +5,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -373,5 +382,35 @@ test("config editor API: refused on a non-loopback bind (it defines what the lau
     assert.equal((await api("/api/config", { method: "POST", body: { text: cfgText() } })).status, 403);
     assert.equal((await api("/api/config/validate", { method: "POST", body: { text: cfgText() } })).status, 403);
     assert.throws(() => statSync(file), /ENOENT/);
+  });
+});
+
+test("a symlinked root: the server reports the resolved root, and a session's directory matches that form", {
+  skip,
+}, async () => {
+  // tmux records a session's directory as a realpath. A UI that turns it back into a
+  // root-relative path (to split "in the same directory") must match the resolved root too,
+  // or splits silently land in the workspace root. Symlinks in the root are normal on macOS.
+  const link = join(tmp, "ws-link");
+  symlinkSync(root, link);
+  const file = join(tmp, "editor-symlink", "config.json");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({ root: link, default: "echo", launchers: [{ id: "echo", label: "Echo", command: ["cat", "-v"] }] }),
+  );
+  await withServer({ COCKPIT_CONFIG: file }, async () => {
+    const info = await (await api("/api/launchers")).json();
+    assert.equal(info.root, link, "the configured root is reported as configured");
+    assert.equal(info.rootReal, realpathSync(root));
+    assert.notEqual(info.rootReal, info.root);
+
+    const res = await api("/api/launch", { method: "POST", body: { path: "proj", launcher: "echo" } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const { name } = await res.json();
+    const term = (await (await api("/api/terminals")).json()).terminals.find((x) => x.name === name);
+    assert.ok(term.dir.startsWith(`${info.rootReal}/`), `${term.dir} should sit under the resolved root`);
+    assert.ok(!term.dir.startsWith(`${info.root}/`), "and not under the symlinked path");
+    await api("/api/terminals/kill", { method: "POST", body: { name } });
   });
 });

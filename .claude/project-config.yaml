@@ -1,0 +1,23 @@
+# Project tooling config read by /prep-pr, /ship-it and related skills.
+# cw-cockpit tracks work in GitHub Issues, not Linear.
+
+tracking:
+  primary:
+    system: github-issues
+    tool: gh
+    scope: "technical efforts: bugs, features, implementation tasks"
+    auto_create_issues: false
+    auto_close_on_complete: true
+
+review:
+  self_review: true
+  max_cycles: 3
+
+pr:
+  tool: gh
+  auto_create: false
+  # This private repo has no branch protection or required checks yet, so
+  # `gh pr merge --auto` would merge immediately instead of arming a pending
+  # merge. Leave PRs open and merge by hand until protection is enabled; then
+  # flip this to true.
+  auto_merge: false

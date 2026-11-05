@@ -100,6 +100,7 @@
   .tab .x { align-self: stretch; min-width: 30px; background: transparent; border: 0;
             border-left: 1px solid var(--line-soft); color: var(--muted); cursor: pointer; font-size: 16px; }
   .tab .x:hover { background: var(--warn); color: #fff; }
+  .xterm-viewport { scrollbar-color: var(--line) var(--term-bg); }
   #panes { flex: 1; position: relative; background: var(--term-bg); }
   .pane { position: absolute; inset: 0; padding: 6px; display: none; }
   .pane.active { display: block; }
@@ -109,6 +110,56 @@
   .banner.show { display: block; }
   #empty { margin: 24px; padding: 16px; color: var(--muted); border: 1px dashed var(--line); }
 
+  /* workspace tree sidebar */
+  #tree { width: 250px; min-width: 200px; background: var(--panel); border-right: 2px solid var(--line);
+          display: flex; flex-direction: column; }
+  #tree h1 { font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace; margin: 0; padding: 0 0 0 12px;
+             letter-spacing: .12em; text-transform: uppercase; color: var(--muted); min-height: 44px;
+             border-bottom: 2px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+  #treecollapse { align-self: stretch; min-width: 44px; background: transparent; border: 0;
+                  border-left: 1px solid var(--line-soft); font-size: 18px; cursor: pointer; }
+  #treecollapse:hover, #treeopen:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  #treeopen { display: none; width: 34px; flex: none; background: var(--panel); border: 0;
+              border-right: 2px solid var(--line); cursor: pointer; padding: 10px 0; }
+  #treeopen span { writing-mode: vertical-rl; font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+                   letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  body.tree-collapsed #tree { display: none; }
+  body.tree-collapsed #treeopen { display: flex; flex-direction: column; align-items: center; }
+  #treemsg:empty { display: none; }
+  #treemsg { padding: 6px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); word-break: break-word; }
+  #treemsg.bad { color: var(--bad); }
+  #treelist { overflow: auto; flex: 1; background: var(--bg); }
+  .noderow { display: flex; border-bottom: 1px solid var(--line-soft); }
+  .node { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 34px; text-align: left;
+          background: transparent; border: 0; cursor: pointer; padding-right: 8px; user-select: none; }
+  .node:hover, .noderow.menuopen .node { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .node .caret { width: 16px; flex: none; text-align: center; color: var(--muted); font-size: 11px; }
+  .node .nname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .node.isroot .nname { font: 600 12px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace; }
+  .more { flex: none; min-width: 36px; background: transparent; border: 0; border-left: 1px solid var(--line-soft);
+          color: var(--muted); cursor: pointer; font-size: 16px; }
+  .more:hover { background: var(--accent); color: #fff; }
+  .nodeerr { padding: 4px 12px; font-size: 11px; color: var(--bad); border-bottom: 1px solid var(--line-soft); }
+  /* context menu: a framed box, every item a boxed target */
+  #menu { position: fixed; z-index: 20; min-width: 190px; max-width: 280px; background: var(--panel);
+          border: 2px solid var(--line); box-shadow: 4px 4px 0 rgba(0,0,0,.25); }
+  #menu[hidden] { display: none; }
+  #menu .menuhead { padding: 7px 10px; font: 11px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
+                    border-bottom: 1px solid var(--line); word-break: break-all; }
+  #menu button { display: flex; width: 100%; justify-content: space-between; gap: 12px; align-items: center;
+                 min-height: 40px; padding: 0 12px; text-align: left; background: var(--bg); border: 0;
+                 border-bottom: 1px solid var(--line-soft); cursor: pointer; }
+  #menu button:last-child { border-bottom: 0; }
+  #menu button:hover:not(:disabled), #menu button:focus-visible { background: var(--accent); color: #fff; }
+  #menu button:disabled { color: var(--muted); cursor: not-allowed; }
+  #menu .hint2 { font-size: 11px; opacity: .8; }
+  #menu .menunote { padding: 10px 12px; font-size: 12px; color: var(--muted); }
+  /* terminal rows in the rail: row + a boxed end button */
+  .rowwrap { display: flex; border-bottom: 1px solid var(--line-soft); }
+  .rowwrap .row { border-bottom: 0; flex: 1; min-width: 0; width: auto; }
+  .endbtn { flex: none; min-width: 38px; background: transparent; border: 0; border-left: 1px solid var(--line-soft);
+            color: var(--muted); cursor: pointer; font-size: 16px; }
+  .endbtn:hover { background: var(--bad); color: #fff; }
   #keys { display: none; padding: 6px; background: var(--panel); border-top: 2px solid var(--line);
           overflow-x: auto; }
   #keys button { flex: none; min-width: 46px; min-height: 42px; padding: 0 10px; margin-right: -1px;
@@ -116,14 +167,24 @@
   #keys button:active { background: var(--accent); color: #fff; border-color: var(--accent); }
   @media (max-width: 700px), (pointer: coarse) {
     body { flex-direction: column; }
+    #tree { width: 100%; min-width: 0; max-height: 40%; border-right: 0; border-bottom: 2px solid var(--line); }
+    #treeopen { width: 100%; flex-direction: row !important; justify-content: space-between; padding: 0 12px; min-height: 40px;
+                border-right: 0; border-bottom: 2px solid var(--line); }
+    #treeopen span { writing-mode: horizontal-tb; margin: 0; }
     aside { width: 100%; min-width: 0; max-height: 34%; border-right: 0; border-bottom: 2px solid var(--line); }
     #keys { display: flex; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
 <body>
+  <nav id="tree" aria-label="workspace">
+    <h1><span>workspace</span><button id="treecollapse" type="button" title="collapse workspace">‹</button></h1>
+    <div id="treemsg"></div>
+    <div id="treelist" role="tree"></div>
+  </nav>
+  <button id="treeopen" type="button" title="open workspace" aria-label="open workspace"><span>workspace</span> ›</button>
   <aside>
-    <h1><span>cockpit</span><span id="count" title="active tickets + other sessions"></span></h1>
+    <h1><span>cockpit</span><span id="count" title="active tickets + terminals + other sessions"></span></h1>
     <div id="cwstatus">cw: loading…</div>
     <div id="err"></div>
     <div id="list"></div>
@@ -144,6 +205,7 @@
       <button data-k="ctrl-z">^Z</button>
     </div>
   </main>
+  <div id="menu" role="menu" hidden></div>
   <script src="/vendor/xterm.js?t=__T__"></script>
   <script src="/vendor/addon-fit.js?t=__T__"></script>
   <script src="/vendor/addon-webgl.js?t=__T__"></script>

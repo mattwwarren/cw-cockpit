@@ -1,4 +1,4 @@
-"""PTY bridge: run `claude attach <id>` on a pseudo-terminal, stdio <-> pty.
+"""PTY bridge: run a fixed attach command on a pseudo-terminal, stdio <-> pty.
 
 Why Python and not node-pty: node-pty needs a native build (make + toolchain)
 and this spike should run with zero native deps. stdlib `pty` is enough.
@@ -8,7 +8,13 @@ Protocol (parent is server.mjs):
   stdout  bytes read from the pty master -> terminal output
   fd 3    control lines, e.g. "R <rows> <cols>\n" -> TIOCSWINSZ + SIGWINCH
 
-Usage: python3 -I pty_bridge.py <8-hex-session-id> [rows cols]
+Usage: python3 -I pty_bridge.py claude <8-hex-session-id> [rows cols]
+       python3 -I pty_bridge.py tmux   <cockpit-session-name> [rows cols]
+
+The bridge builds the argv itself from one of two fixed modes, so a caller can
+never make it run an arbitrary command: only a validated id or session name
+varies. The tmux mode talks to the private cw-cockpit tmux server (socket name
+from COCKPIT_TMUX_SOCKET) using this repo's tmux.conf.
 """
 
 import fcntl
@@ -23,6 +29,22 @@ import termios
 
 CONTROL_FD = 3
 SESSION_ID = re.compile(r"^[0-9a-f]{8}$")
+TMUX_SESSION = re.compile(r"^cockpit-[a-z0-9-]{1,40}$")
+TMUX_SOCKET = re.compile(r"^[a-z0-9-]{1,40}$")
+TMUX_CONF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tmux.conf")
+
+
+def build_argv(mode: str, target: str) -> list[str] | None:
+    """The one place a command line is made. None means the request is refused."""
+    if mode == "claude" and SESSION_ID.match(target):
+        return ["claude", "attach", target]
+    if mode == "tmux" and TMUX_SESSION.match(target):
+        socket = os.environ.get("COCKPIT_TMUX_SOCKET", "cw-cockpit")
+        if not TMUX_SOCKET.match(socket):
+            return None
+        # `=` makes the match exact, so a name can never prefix-match another session.
+        return ["tmux", "-L", socket, "-f", TMUX_CONF, "attach-session", "-t", "=" + target]
+    return None
 
 
 def set_size(fd: int, rows: int, cols: int) -> None:
@@ -30,17 +52,17 @@ def set_size(fd: int, rows: int, cols: int) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) < 2 or not SESSION_ID.match(sys.argv[1]):
-        print("usage: pty_bridge.py <8-hex-id> [rows cols]", file=sys.stderr)
+    argv = build_argv(sys.argv[1], sys.argv[2]) if len(sys.argv) >= 3 else None
+    if argv is None:
+        print("usage: pty_bridge.py claude <8-hex-id> | tmux <cockpit-name> [rows cols]", file=sys.stderr)
         return 2
-    session = sys.argv[1]
-    rows = int(sys.argv[2]) if len(sys.argv) > 3 else 30
-    cols = int(sys.argv[3]) if len(sys.argv) > 3 else 100
+    rows = int(sys.argv[3]) if len(sys.argv) > 4 else 30
+    cols = int(sys.argv[4]) if len(sys.argv) > 4 else 100
 
     pid, master = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "xterm-256color"
-        os.execvp("claude", ["claude", "attach", session])
+        os.execvp(argv[0], argv)
     set_size(master, rows, cols)
 
     def shutdown(_signum: int, _frame: object) -> None:

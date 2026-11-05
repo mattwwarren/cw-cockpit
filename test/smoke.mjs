@@ -30,12 +30,12 @@ const open = (query, origin) =>
     ws.on("error", () => resolve(null));
   });
 
-check("ws hostile origin rejected", (await open(`id=${id}&t=${TOKEN}`, "http://evil.example")) === null);
-check("ws no origin rejected", (await open(`id=${id}&t=${TOKEN}`, undefined)) === null);
-check("ws bad id rejected", (await open(`id=../../x&t=${TOKEN}`, `http://${base}`)) === null);
-check("ws bad token rejected", (await open(`id=${id}&t=zzz`, `http://${base}`)) === null);
+check("ws hostile origin rejected", (await open(`kind=claude&id=${id}&t=${TOKEN}`, "http://evil.example")) === null);
+check("ws no origin rejected", (await open(`kind=claude&id=${id}&t=${TOKEN}`, undefined)) === null);
+check("ws bad id rejected", (await open(`kind=claude&id=../../x&t=${TOKEN}`, `http://${base}`)) === null);
+check("ws bad token rejected", (await open(`kind=claude&id=${id}&t=zzz`, `http://${base}`)) === null);
 
-const ws = await open(`id=${id}&rows=30&cols=100&t=${TOKEN}`, `http://${base}`);
+const ws = await open(`kind=claude&id=${id}&rows=30&cols=100&t=${TOKEN}`, `http://${base}`);
 check("ws attach opens", ws !== null);
 if (ws) {
   let bytes = 0;

@@ -27,9 +27,38 @@ The phone/LAN server is separate: `COCKPIT_HOST=<lan-ip> node server.mjs`.
 Gotcha: Electron holds `ready` until an ESM entry finishes evaluating, so
 `main.mjs` must not top-level-await `app.whenReady()` (it hangs silently).
 
+## Launcher
+
+A collapsible **workspace** sidebar shows the directory tree under `root`
+(default `~/workspace`; one level loaded at a time, dot-dirs and `node_modules`
+hidden, git repos tagged). There are no projects or workspaces as entities: the
+directory layout is the model.
+
+- click: expand / collapse
+- double-click (double-tap): launch the **default** preset in that directory
+- right-click / long-press / the `⋯` button: pick any preset
+
+Presets live in `~/.config/cw-cockpit/config.json` (see `config.example.json`;
+defaults are Claude, Codex, OpenCode and Terminal, and only the ones installed
+here are enabled). `command` is an **argv array**, never a shell string; `null`
+means your login shell. Edits apply the next time you open a menu. Bad config
+never locks you out: problems become warnings in the sidebar and defaults apply.
+
+Launched sessions are real interactive terminals (so Monitor and orchestrators
+work), held by a **private tmux server** (`tmux -L cw-cockpit`, config in
+`tmux.conf`). You never see tmux: no status bar, no prefix key. Sessions survive
+closing the tab, restarting the app or server, and phone disconnects; they show
+in the rail's **terminals** section. `x` there ends (kills) one; closing a tab
+only detaches. Your own tmux server is never touched. Needs `tmux` installed.
+
+Security: the browser sends only `{path, launcher}`; the command comes from
+config. `path` is realpath-resolved and must stay inside `root` (no `..`, no
+symlink escape). Terminals are shell access, so launching and attaching are
+refused when bound to a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.
+
 ## Security
 
-The server can type into your agents. It binds 127.0.0.1, requires a random
+The server can type into your agents and open shells. It binds 127.0.0.1, requires a random
 per-run token on every request, rejects WebSocket upgrades whose Origin is not
 itself, and only spawns for ids matching `^[0-9a-f]{8}$`.
 
@@ -54,5 +83,6 @@ sources down is an outage, never an empty board.
 
 ## Not done yet
 
+- CI and quality gates (#2).
 - Message box via `cw session send`.
 - Markdown / HTML preview pane.

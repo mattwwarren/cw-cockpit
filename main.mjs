@@ -63,12 +63,19 @@ async function main() {
 
   if (process.env.COCKPIT_SMOKE === "1") {
     await new Promise((r) => setTimeout(r, 11000)); // let the agents poll and the first cw refresh render
+    if (process.env.COCKPIT_SMOKE_JS) {
+      await win.webContents.executeJavaScript(process.env.COCKPIT_SMOKE_JS); // e.g. expand a node, open the menu
+      await new Promise((r) => setTimeout(r, 1500));
+    }
     const title = await win.webContents.executeJavaScript("document.title");
     const rows = await win.webContents.executeJavaScript("document.querySelectorAll('.row').length");
     const clients = await win.webContents.executeJavaScript("document.querySelectorAll('.client').length");
+    const tabCount = await win.webContents.executeJavaScript("document.querySelectorAll('.tab').length");
+    const termRows = await win.webContents.executeJavaScript("document.querySelectorAll('.rowwrap').length");
+    const treeRows = await win.webContents.executeJavaScript("document.querySelectorAll('.noderow').length");
     const cwStatus = await win.webContents.executeJavaScript("document.getElementById('cwstatus').textContent");
     const hasTerm = await win.webContents.executeJavaScript("typeof Terminal + '/' + typeof WebglAddon");
-    console.log(`SMOKE title=${title} rows=${rows} clients=${clients} cw=[${cwStatus}] xterm/webgl=${hasTerm} electron=${process.versions.electron}`);
+    console.log(`SMOKE title=${title} rows=${rows} clients=${clients} tree=${treeRows} tabs=${tabCount} terminals=${termRows} cw=[${cwStatus}] xterm/webgl=${hasTerm} electron=${process.versions.electron}`);
     if (process.env.COCKPIT_SHOT) writeFileSync(process.env.COCKPIT_SHOT, (await win.webContents.capturePage()).toPNG());
     app.quit();
   }

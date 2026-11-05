@@ -1,20 +1,27 @@
-// Spike server: lists Claude sessions, bridges `claude attach <id>` to xterm.js.
+// cw-cockpit server: lists Claude sessions and the cw queue, bridges
+// `claude attach <id>` and cockpit-hosted tmux terminals to xterm.js, and
+// launches configured agents/terminals in workspace directories.
 //
-// Security model (this endpoint can type into your agents, so it matters):
-//  - binds 127.0.0.1 only
+// Security model (this server can type into your agents and open shells):
+//  - binds 127.0.0.1 by default
 //  - every request needs the random per-run token printed at startup
-//  - WebSocket upgrades also require a same-origin Origin header, which stops
-//    a hostile web page from opening a socket to localhost (CSWSH)
-//  - session ids must match ^[0-9a-f]{8}$ before anything is spawned
+//  - the Host header must be one we serve (blocks DNS rebinding)
+//  - WebSocket upgrades and POSTs also require a same-origin Origin header,
+//    which stops a hostile web page from reaching localhost (CSWSH/CSRF)
+//  - session ids / names are validated before anything is spawned
+//  - launching and attaching terminals (shell access) is refused when bound to
+//    a non-loopback address unless COCKPIT_ALLOW_LAN_LAUNCH=1
 
 import { execFile, spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createFeed } from "./cw_feed.mjs";
+import { commandAvailable, createTmux, listDir, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 4777);
@@ -26,6 +33,14 @@ const ID_RE = /^[0-9a-f]{8}$/;
 // Host allowlist (blocks DNS rebinding) and the matching same-origin set.
 const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
+
+const CONFIG_PATH = process.env.COCKPIT_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "config.json");
+const TMUX_SOCKET = process.env.COCKPIT_TMUX_SOCKET ?? "cw-cockpit";
+const IS_LOOPBACK = HOST === "localhost" || HOST === "::1" || HOST.startsWith("127.");
+// A plain-terminal launch is a shell. Over the LAN that is one leaked token
+// away from a stranger's shell, so it is opt-in there.
+const SHELL_ACCESS = IS_LOOPBACK || process.env.COCKPIT_ALLOW_LAN_LAUNCH === "1";
+const tmux = createTmux({ socket: TMUX_SOCKET, conf: join(HERE, "tmux.conf") });
 
 const STATIC = {
   "/": ["public/index.html", "text/html; charset=utf-8"],
@@ -92,6 +107,90 @@ const cwFeed = createFeed({
   intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,
 });
 
+function sendJson(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req, max = 4096) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > max) throw new RequestError("body too large", 413);
+    chunks.push(chunk);
+  }
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+    return parsed;
+  } catch {
+    throw new RequestError("body must be a JSON object");
+  }
+}
+
+// State-changing requests: JSON content type (forces a CORS preflight for
+// cross-origin callers) and a same-origin Origin header.
+function requireSameOriginJsonPost(req) {
+  if (req.method !== "POST") throw new RequestError("POST required", 405);
+  if (!(req.headers["content-type"] ?? "").startsWith("application/json")) throw new RequestError("content-type must be application/json", 415);
+  if (!ALLOWED_ORIGINS.has(req.headers.origin ?? "")) throw new RequestError("bad origin", 403);
+}
+
+function requireShellAccess() {
+  if (!SHELL_ACCESS) {
+    throw new RequestError("terminals are disabled while bound to a non-loopback address; set COCKPIT_ALLOW_LAN_LAUNCH=1 to allow", 403);
+  }
+}
+
+function errorBody(err) {
+  if (err instanceof RequestError) return [err.status, { error: err.message }];
+  if (err?.code === "ENOENT") return [502, { error: "tmux is not installed (needed to host terminals)" }];
+  return [502, { error: String(err?.stderr || err?.message || err).trim().slice(0, 300) }];
+}
+
+// Launcher API. Returns true when it handled the request.
+async function handleLauncherApi(req, res, url) {
+  const path = url.pathname;
+  if (!path.startsWith("/api/launch") && !path.startsWith("/api/tree") && !path.startsWith("/api/terminals")) return false;
+  try {
+    if (path === "/api/launchers") {
+      const cfg = await loadConfig(CONFIG_PATH);
+      const launchers = await Promise.all(
+        cfg.launchers.map(async (l) => ({ id: l.id, label: l.label, available: await commandAvailable(l.command) })),
+      );
+      sendJson(res, 200, { root: cfg.root, default: cfg.default, launchers, warnings: cfg.warnings, shellAccess: SHELL_ACCESS, source: cfg.source });
+    } else if (path === "/api/tree") {
+      const cfg = await loadConfig(CONFIG_PATH);
+      sendJson(res, 200, await listDir(cfg.root, url.searchParams.get("path") ?? ""));
+    } else if (path === "/api/terminals") {
+      sendJson(res, 200, { terminals: SHELL_ACCESS ? await tmux.list() : [] });
+    } else if (path === "/api/launch") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      const body = await readJson(req);
+      const cfg = await loadConfig(CONFIG_PATH);
+      const launcher = cfg.launchers.find((l) => l.id === body.launcher);
+      if (!launcher) throw new RequestError(`unknown launcher ${JSON.stringify(body.launcher)}`);
+      if (!(await commandAvailable(launcher.command))) throw new RequestError(`${launcher.command[0]} was not found on PATH`);
+      const { abs } = await resolveInRoot(cfg.root, body.path ?? "");
+      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher }));
+    } else if (path === "/api/terminals/kill") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      const body = await readJson(req);
+      await tmux.kill(typeof body.name === "string" ? body.name : "");
+      sendJson(res, 200, { ok: true });
+    } else {
+      sendJson(res, 404, { error: "not found" });
+    }
+  } catch (err) {
+    const [status, body] = errorBody(err);
+    sendJson(res, status, body);
+  }
+  return true;
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
   if (!ALLOWED_HOSTS.has(req.headers.host ?? "") || !tokenOk(url.searchParams.get("t"))) {
@@ -109,6 +208,7 @@ const server = createServer(async (req, res) => {
     }
     return;
   }
+  if (await handleLauncherApi(req, res, url)) return;
   if (url.pathname === "/api/cw") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify(await cwFeed.get()));
@@ -135,25 +235,30 @@ const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
   const id = url.searchParams.get("id") ?? "";
+  const kind = url.searchParams.get("kind") ?? "";
+  // claude: an 8-hex daemon session id. tmux: a cockpit-hosted terminal, which
+  // is shell access and so follows the SHELL_ACCESS rule.
+  const targetOk = kind === "claude" ? ID_RE.test(id) : kind === "tmux" ? SHELL_ACCESS && SESSION_RE.test(id) : false;
   if (
     url.pathname !== "/pty" ||
     !ALLOWED_HOSTS.has(req.headers.host ?? "") ||
     !tokenOk(url.searchParams.get("t")) ||
     !ALLOWED_ORIGINS.has(req.headers.origin ?? "") ||
-    !ID_RE.test(id)
+    !targetOk
   ) {
     socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
     socket.destroy();
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => attach(ws, id, url));
+  wss.handleUpgrade(req, socket, head, (ws) => attach(ws, kind, id, url));
 });
 
-function attach(ws, id, url) {
+function attach(ws, kind, id, url) {
   const rows = Math.max(5, Math.min(Number(url.searchParams.get("rows")) || 30, 200));
   const cols = Math.max(20, Math.min(Number(url.searchParams.get("cols")) || 100, 400));
-  const child = spawn("python3", ["-I", join(HERE, "pty_bridge.py"), id, String(rows), String(cols)], {
+  const child = spawn("python3", ["-I", join(HERE, "pty_bridge.py"), kind, id, String(rows), String(cols)], {
     stdio: ["pipe", "pipe", "pipe", "pipe"],
+    env: { ...process.env, COCKPIT_TMUX_SOCKET: TMUX_SOCKET },
   });
   const control = child.stdio[3];
   let stderr = "";
@@ -181,7 +286,7 @@ function attach(ws, id, url) {
       control.write(`R ${msg.rows} ${msg.cols}\n`);
     }
   });
-  // Closing the socket detaches; the Claude daemon keeps the session running.
+  // Closing the socket detaches; the Claude daemon (or tmux) keeps the session running.
   const stop = () => child.kill("SIGTERM");
   ws.on("close", stop);
   ws.on("error", stop);
@@ -189,4 +294,5 @@ function attach(ws, id, url) {
 
 server.listen(PORT, HOST, () => {
   console.log(`cw-cockpit listening: http://${HOST}:${PORT}/?t=${TOKEN}`);
+  if (!SHELL_ACCESS) console.log("terminals disabled (non-loopback bind); COCKPIT_ALLOW_LAN_LAUNCH=1 enables them");
 });

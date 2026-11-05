@@ -1,0 +1,11 @@
+{
+  "root": "~/workspace",
+  "default": "claude",
+  "launchers": [
+    { "id": "claude", "label": "Claude", "command": ["claude"] },
+    { "id": "claude-auto", "label": "Claude (auto mode)", "command": ["claude", "--permission-mode", "auto"] },
+    { "id": "codex", "label": "Codex", "command": ["codex"] },
+    { "id": "opencode", "label": "OpenCode", "command": ["opencode"] },
+    { "id": "terminal", "label": "Terminal", "command": null }
+  ]
+}

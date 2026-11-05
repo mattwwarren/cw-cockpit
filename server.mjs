@@ -72,6 +72,7 @@ const tmux = createTmux({ socket: TMUX_SOCKET, conf: join(HERE, "tmux.conf") });
 const STATIC = {
   "/": ["public/index.html", "text/html; charset=utf-8"],
   "/app.js": ["public/app.js", "text/javascript; charset=utf-8"],
+  "/config-dialog.js": ["public/config-dialog.js", "text/javascript; charset=utf-8"],
   "/vendor/xterm.js": ["node_modules/@xterm/xterm/lib/xterm.js", "text/javascript; charset=utf-8"],
   "/vendor/xterm.css": ["node_modules/@xterm/xterm/css/xterm.css", "text/css; charset=utf-8"],
   "/vendor/addon-fit.js": ["node_modules/@xterm/addon-fit/lib/addon-fit.js", "text/javascript; charset=utf-8"],

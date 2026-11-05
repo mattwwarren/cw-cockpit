@@ -3,5 +3,5 @@
   "compilerOptions": {
     "strict": true
   },
-  "include": ["*.mjs", "public/globals.d.ts"]
+  "include": ["*.mjs", "bin/*.mjs", "public/globals.d.ts"]
 }

@@ -17,6 +17,8 @@ varies. The tmux mode talks to the private cw-cockpit tmux server (socket name
 from COCKPIT_TMUX_SOCKET) using this repo's tmux.conf.
 """
 
+from __future__ import annotations
+
 import fcntl
 import os
 import pty

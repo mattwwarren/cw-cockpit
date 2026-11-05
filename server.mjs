@@ -14,8 +14,9 @@
 
 import { execFile, spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,15 +69,30 @@ const SHELL_ACCESS = IS_LOOPBACK || process.env.COCKPIT_ALLOW_LAN_LAUNCH === "1"
 const CONFIG_BODY_MAX = 256 * 1024;
 const tmux = createTmux({ socket: TMUX_SOCKET, conf: join(HERE, "tmux.conf") });
 
+const require = createRequire(import.meta.url);
+/**
+ * A file inside an installed dependency, found through Node's own resolution so it works
+ * wherever the package manager put it: pnpm nests dependencies under this directory, but
+ * an npm/npx/global install hoists them NEXT TO this package, where a fixed
+ * `node_modules/...` path would 404.
+ * @param {string} pkg
+ * @param {string} rel
+ */
+const vendorFile = (pkg, rel) => join(dirname(require.resolve(`${pkg}/package.json`)), rel);
+/** @param {string} rel */
+const appFile = (rel) => join(HERE, rel);
+
+const JS = "text/javascript; charset=utf-8";
+/** Absolute paths, resolved once at startup: a missing dependency fails loudly here, not as a 404 later. */
 /** @type {Record<string, [path: string, contentType: string] | undefined>} */
 const STATIC = {
-  "/": ["public/index.html", "text/html; charset=utf-8"],
-  "/app.js": ["public/app.js", "text/javascript; charset=utf-8"],
-  "/config-dialog.js": ["public/config-dialog.js", "text/javascript; charset=utf-8"],
-  "/vendor/xterm.js": ["node_modules/@xterm/xterm/lib/xterm.js", "text/javascript; charset=utf-8"],
-  "/vendor/xterm.css": ["node_modules/@xterm/xterm/css/xterm.css", "text/css; charset=utf-8"],
-  "/vendor/addon-fit.js": ["node_modules/@xterm/addon-fit/lib/addon-fit.js", "text/javascript; charset=utf-8"],
-  "/vendor/addon-webgl.js": ["node_modules/@xterm/addon-webgl/lib/addon-webgl.js", "text/javascript; charset=utf-8"],
+  "/": [appFile("public/index.html"), "text/html; charset=utf-8"],
+  "/app.js": [appFile("public/app.js"), JS],
+  "/config-dialog.js": [appFile("public/config-dialog.js"), JS],
+  "/vendor/xterm.js": [vendorFile("@xterm/xterm", "lib/xterm.js"), JS],
+  "/vendor/xterm.css": [vendorFile("@xterm/xterm", "css/xterm.css"), "text/css; charset=utf-8"],
+  "/vendor/addon-fit.js": [vendorFile("@xterm/addon-fit", "lib/addon-fit.js"), JS],
+  "/vendor/addon-webgl.js": [vendorFile("@xterm/addon-webgl", "lib/addon-webgl.js"), JS],
 };
 
 /** @param {unknown} candidate */
@@ -232,6 +248,9 @@ async function handleLauncherApi(req, res, url) {
       );
       sendJson(res, 200, {
         root: cfg.root,
+        // tmux records each session's directory as a realpath, so a UI that turns a session's
+        // directory back into a root-relative path needs to match this form as well.
+        rootReal: await realpath(cfg.root).catch(() => cfg.root),
         default: cfg.default,
         launchers,
         warnings: cfg.warnings,
@@ -314,7 +333,7 @@ const server = createServer(async (req, res) => {
   }
   try {
     /** @type {Buffer | string} */
-    let body = await readFile(join(HERE, entry[0]));
+    let body = await readFile(entry[0]);
     // The page's own <script>/<link> URLs need the token too; inject it here.
     if (url.pathname === "/") body = body.toString().replaceAll("__T__", TOKEN);
     res.writeHead(200, { "content-type": entry[1], "cache-control": "no-store" });

@@ -9,7 +9,6 @@
 
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkElectron, checkEnvironment, formatFindings, hasFatal } from "../preflight.mjs";
@@ -37,33 +36,16 @@ if (args.includes("--version") || args.includes("-v")) {
   process.exit(0);
 }
 
-const findings = [
-  ...checkEnvironment(),
-  checkElectron({ installScript: join(root, "node_modules", "electron", "install.js") }),
-];
+const electron = checkElectron();
+const findings = [...checkEnvironment(), electron];
 if (args.includes("--check")) {
   for (const line of formatFindings(findings, { all: true })) console.log(line);
   process.exit(hasFatal(findings) ? 1 : 0);
 }
 for (const line of formatFindings(findings)) console.error(line);
-if (hasFatal(findings)) process.exit(1);
+if (hasFatal(findings) || electron.path === undefined) process.exit(1);
 
-// The electron package exports the path of its binary (the type declarations describe the
-// in-app API instead, hence require rather than import).
-let electronPath;
-try {
-  electronPath = createRequire(import.meta.url)("electron");
-} catch (err) {
-  console.error(`Electron is not installed correctly: ${err instanceof Error ? err.message : err}`);
-  console.error("Try: npm rebuild electron   (or reinstall cw-cockpit)");
-  process.exit(1);
-}
-if (typeof electronPath !== "string") {
-  console.error("Could not locate the Electron binary.");
-  process.exit(1);
-}
-
-const child = spawn(electronPath, [root, ...args], { stdio: "inherit" });
+const child = spawn(electron.path, [root, ...args], { stdio: "inherit" });
 child.on("error", (err) => {
   console.error(`could not start Electron: ${err.message}`);
   process.exit(1);

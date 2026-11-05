@@ -7,8 +7,9 @@
 //  - claude: not fatal, the Claude presets just show "not installed".
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 
 /** @typedef {{ major: number, minor: number }} Version */
 /** @typedef {{ tool: string, level: "ok" | "warn" | "fatal", message: string }} Finding */
@@ -163,28 +164,62 @@ export function checkEnvironment({ run = defaultRun, platform = process.platform
 }
 
 /**
- * Whether the Electron binary is actually there. The most likely failure on a clean machine is
- * a skipped download: `ignore-scripts=true` in .npmrc, a package manager that blocks dependency
- * build scripts, or an offline install. The tmux/python/claude checks cannot see that, so
- * without this `--check` would print all-clear and the real launch would then fail.
- * @param {{ load?: () => unknown, exists?: (p: string) => boolean, installScript?: string }} [opts]
- * @returns {Finding}
+ * Where the Electron binary should be, found by reading the files Electron's own installer
+ * writes, WITHOUT loading `electron` itself. Loading it is not a check: its index.js starts a
+ * blocking download when the binary is missing, so a "--check" built on it would reach for the
+ * network, hang on a bad connection, and could never report "missing". This mirrors its lookup
+ * (path.txt, dist/, ELECTRON_OVERRIDE_DIST_PATH).
+ * @param {{ packageDir: string, env?: NodeJS.ProcessEnv, exists?: (p: string) => boolean, readFile?: (p: string) => string }} opts
+ * @returns {string | null}
  */
-export function checkElectron({ load, exists = existsSync, installScript = "node_modules/electron/install.js" } = {}) {
-  const hint = `its download did not run (check for ignore-scripts in .npmrc, or a package manager that blocks build scripts); fetch it with: node ${installScript}`;
-  try {
-    const electronPath = (load ?? (() => createRequire(import.meta.url)("electron")))();
-    if (typeof electronPath !== "string") {
-      return { tool: "electron", level: "fatal", message: `could not locate the Electron binary: ${hint}` };
+export function locateElectron({
+  packageDir,
+  env = process.env,
+  exists = existsSync,
+  readFile = (p) => readFileSync(p, "utf8"),
+}) {
+  const pathFile = join(packageDir, "path.txt");
+  const relative = exists(pathFile) ? readFile(pathFile).trim() : "";
+  if (env.ELECTRON_OVERRIDE_DIST_PATH) return join(env.ELECTRON_OVERRIDE_DIST_PATH, relative || "electron");
+  return relative ? join(packageDir, "dist", relative) : null;
+}
+
+/**
+ * Whether the Electron binary is actually there. The most likely failure on a clean machine is a
+ * skipped download: `ignore-scripts=true` in .npmrc, a package manager that blocks dependency
+ * build scripts, or an offline install. The tmux/python/claude checks cannot see that, so
+ * without this `--check` would print all-clear and the real launch would then fail. On success
+ * the finding carries the binary's path, so the launcher spawns exactly what was checked.
+ * @param {{ packageDir?: string, env?: NodeJS.ProcessEnv, exists?: (p: string) => boolean, readFile?: (p: string) => string }} [opts]
+ * @returns {Finding & { path?: string }}
+ */
+export function checkElectron({ packageDir, env, exists = existsSync, readFile } = {}) {
+  let dir = packageDir;
+  if (dir === undefined) {
+    try {
+      // resolve() finds the package without running it
+      dir = dirname(createRequire(import.meta.url).resolve("electron/package.json"));
+    } catch {
+      return {
+        tool: "electron",
+        level: "fatal",
+        message: "the electron package is not installed: reinstall cw-cockpit",
+      };
     }
-    if (!exists(electronPath)) {
-      return { tool: "electron", level: "fatal", message: `Electron binary missing at ${electronPath}: ${hint}` };
-    }
-    return { tool: "electron", level: "ok", message: "electron" };
-  } catch (err) {
-    const why = err instanceof Error ? err.message : String(err);
-    return { tool: "electron", level: "fatal", message: `Electron is not installed correctly (${why}): ${hint}` };
   }
+  const hint = `its download did not run (check for ignore-scripts in .npmrc, or a package manager that blocks build scripts); fetch it with: node ${join(dir, "install.js")}`;
+  const binary = locateElectron({ packageDir: dir, env, exists, readFile });
+  if (binary === null) {
+    return {
+      tool: "electron",
+      level: "fatal",
+      message: `Electron's binary was never downloaded (no path.txt): ${hint}`,
+    };
+  }
+  if (!exists(binary)) {
+    return { tool: "electron", level: "fatal", message: `Electron binary missing at ${binary}: ${hint}` };
+  }
+  return { tool: "electron", level: "ok", message: "electron", path: binary };
 }
 
 /** @param {Finding[]} findings */

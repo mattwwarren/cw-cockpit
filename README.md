@@ -89,7 +89,9 @@ typo like `"lauchers"` would otherwise silently drop every preset. Save is atomi
 mode 0600 (env values can be sensitive). It keeps `config.json.bak` (the previous version) and
 `config.json.orig` (the first version it ever overwrote, never touched again, so a hand-written
 config survives any number of edits), both 0600. A config that is a symlink (say, into a
-dotfiles repo) is written through to the real file instead of being replaced by a copy. The
+dotfiles repo) is written through to the real file instead of being replaced by a copy.
+**The backups then sit beside the real file**, and env values (profile names, possibly keys) are
+in them: if that directory is a git repo, ignore `config.json.bak` and `config.json.orig` there. The
 menu picks the change up immediately.
 
 A `command` is an argv array and is executed directly, never by a shell (tmux would otherwise
@@ -121,7 +123,11 @@ right-click or a long-press opens the launcher menu to choose something else. **
 of the tab bar adds a tab (launcher menu for the focused pane's directory). Dragging a divider
 resizes; closing a pane only detaches it (the session keeps running in tmux, and is ended from
 the rail's `x`). Opening a session that is already on screen focuses its pane. The arrangement
-survives a reload; panes whose sessions no longer exist are dropped.
+survives a reload and an app restart (the window uses a stable port for exactly this); panes
+whose sessions no longer exist are dropped. If a saved pane cannot be restored because its
+_source_ is unavailable (say `claude` is not installed but a saved pane was a Claude session),
+restore waits up to 15s for the source, restores what it can, and then **does not save layout
+changes for that session**, so the stored layout is never overwritten with a reduced one.
 
 ## Quality gate
 

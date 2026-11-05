@@ -9,7 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { app, BrowserWindow, Menu, shell } from "electron";
-import { DEFAULT_DESKTOP_PORT, pickPort } from "./ports.mjs";
+import { parsePreferredPort, pickPort } from "./ports.mjs";
 
 // Not a top-level await: Electron holds 'ready' until an ESM entry finishes evaluating, so
 // awaiting whenReady() at the top level never resolves.
@@ -18,7 +18,9 @@ async function main() {
 
   // A stable port keeps the window's origin, and so its saved pane layout, across launches
   // (see ports.mjs). COCKPIT_DESKTOP_PORT overrides it; a taken port falls back to any free one.
-  const port = await pickPort(Number(process.env.COCKPIT_DESKTOP_PORT ?? DEFAULT_DESKTOP_PORT));
+  const preferred = parsePreferredPort(process.env.COCKPIT_DESKTOP_PORT);
+  if (preferred.warning) console.warn(preferred.warning);
+  const port = await pickPort(preferred.port);
   const token = randomBytes(16).toString("hex");
   process.env.PORT = String(port);
   process.env.COCKPIT_HOST = "127.0.0.1";

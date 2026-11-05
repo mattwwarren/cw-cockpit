@@ -175,33 +175,74 @@ test("preflight: python3 failing (the macOS stub without the command line tools)
   assert.match(by(f, "python3")?.message ?? "", /xcode-select/);
 });
 
-test("electron check: a skipped download is fatal with a fix that mentions ignore-scripts", () => {
-  const hint = /ignore-scripts.*node \/opt\/cw\/node_modules\/electron\/install\.js/;
-  const installScript = "/opt/cw/node_modules/electron/install.js";
-  const ok = checkElectron({ load: () => "/bin/electron", exists: () => true, installScript });
-  assert.equal(ok.level, "ok");
-  // the package throws when its binary was never downloaded
-  const threw = checkElectron({
-    load: () => {
-      throw new Error(
-        "Electron failed to install correctly, please delete node_modules/electron and try installing again",
-      );
-    },
-    installScript,
-  });
-  assert.equal(threw.level, "fatal");
-  assert.match(threw.message, /Electron failed to install correctly/);
-  assert.match(threw.message, hint);
-  // path.txt exists but the binary does not
-  const missing = checkElectron({ load: () => "/nope/electron", exists: () => false, installScript });
-  assert.equal(missing.level, "fatal");
-  assert.match(missing.message, /binary missing at \/nope\/electron/);
-  assert.match(missing.message, hint);
-  // not a path at all
-  assert.equal(checkElectron({ load: () => ({ app: {} }), installScript }).level, "fatal");
+/**
+ * A fake Electron package directory: which files exist and what path.txt says. The env is empty
+ * so an ambient ELECTRON_OVERRIDE_DIST_PATH on the machine running the tests cannot redirect the lookup.
+ */
+const fakeElectronPkg = (files) => ({
+  packageDir: "/opt/cw/node_modules/electron",
+  env: {},
+  exists: (p) => p in files,
+  readFile: (p) => files[p] ?? "",
 });
 
-test("cli: --check reports Electron too, so an install without the binary cannot read as all-clear", () => {
+test("electron check: finds the binary the way Electron's installer lays it out, without loading electron", () => {
+  const dir = "/opt/cw/node_modules/electron";
+  const ok = checkElectron(fakeElectronPkg({ [`${dir}/path.txt`]: "electron\n", [`${dir}/dist/electron`]: "" }));
+  assert.equal(ok.level, "ok");
+  assert.equal(ok.path, `${dir}/dist/electron`, "the launcher spawns exactly the path that was checked");
+  // macOS stores a nested path in path.txt
+  const mac = checkElectron(
+    fakeElectronPkg({
+      [`${dir}/path.txt`]: "Electron.app/Contents/MacOS/Electron",
+      [`${dir}/dist/Electron.app/Contents/MacOS/Electron`]: "",
+    }),
+  );
+  assert.equal(mac.level, "ok");
+  assert.equal(mac.path, `${dir}/dist/Electron.app/Contents/MacOS/Electron`);
+});
+
+test("electron check: a skipped download is fatal and says how to fetch it, naming the real install script", () => {
+  const dir = "/opt/cw/node_modules/electron";
+  const hint = /ignore-scripts.*node \/opt\/cw\/node_modules\/electron\/install\.js/;
+  // no path.txt at all: the postinstall never ran (ELECTRON_SKIP_BINARY_DOWNLOAD, ignore-scripts, pnpm)
+  const noPathTxt = checkElectron(fakeElectronPkg({}));
+  assert.equal(noPathTxt.level, "fatal");
+  assert.match(noPathTxt.message, /never downloaded/);
+  assert.match(noPathTxt.message, hint);
+  assert.equal(noPathTxt.path, undefined);
+  // path.txt exists but the binary does not
+  const noBinary = checkElectron(fakeElectronPkg({ [`${dir}/path.txt`]: "electron" }));
+  assert.equal(noBinary.level, "fatal");
+  assert.match(noBinary.message, /binary missing at \/opt\/cw\/node_modules\/electron\/dist\/electron/);
+  assert.match(noBinary.message, hint);
+});
+
+test("electron check: ELECTRON_OVERRIDE_DIST_PATH is honoured, as Electron's own lookup does", () => {
+  const found = checkElectron({
+    ...fakeElectronPkg({ "/custom/dist/electron": "" }),
+    env: { ELECTRON_OVERRIDE_DIST_PATH: "/custom/dist" },
+  });
+  assert.equal(found.level, "ok");
+  assert.equal(found.path, "/custom/dist/electron");
+  const missing = checkElectron({ ...fakeElectronPkg({}), env: { ELECTRON_OVERRIDE_DIST_PATH: "/custom/dist" } });
+  assert.equal(missing.level, "fatal");
+});
+
+test("cli: --check always reports Electron (ok where it is installed, FAIL where it is not, e.g. CI)", () => {
+  // CI sets ELECTRON_SKIP_BINARY_DOWNLOAD, so the binary may legitimately be absent there. This
+  // pins that Electron is CHECKED and reported, not that it is present.
   const r = cli(["--check"], process.env);
-  assert.match(r.stdout, /ok +electron/);
+  assert.match(r.stdout, /^(ok|FAIL) +[Ee]lectron/m);
+});
+
+test("cli: a missing Electron binary fails --check fast with a fix and no download attempt", () => {
+  const env = { ...process.env, ELECTRON_OVERRIDE_DIST_PATH: join(tmpdir(), "cockpit-no-such-electron-dist") };
+  const started = Date.now();
+  const r = cli(["--check"], env);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /FAIL +Electron binary missing at/);
+  assert.match(r.stdout, /node .*install\.js/);
+  assert.doesNotMatch(r.stdout + r.stderr, /Downloading Electron/, "a check must not start a download");
+  assert.ok(Date.now() - started < 5000, "reporting a missing binary must not wait on the network");
 });

@@ -111,9 +111,10 @@ test("package: electron is an exact-pinned runtime dependency, and engines.node 
 });
 
 test("package: pty_bridge.py parses as Python 3.9 syntax (macOS's system python3)", { skip: pythonMissing() }, () => {
-  // A syntax-level guard (match statements, parenthesised context managers, ...). The runtime
-  // 3.9 import was verified once in a python:3.9 container; `from __future__ import annotations`
-  // is what makes `list[str] | None` importable there, so it is pinned separately in preflight tests.
+  // A syntax-level guard: `feature_version=(3, 9)` rejects `match` and `except*`, but NOT every 3.10
+  // construct (it accepts parenthesised context managers and the walrus). The runtime 3.9 import
+  // was verified once in a python:3.9 container; `from __future__ import annotations` is what
+  // makes `list[str] | None` importable there, so it is pinned separately in preflight tests.
   execFileSync("python3", [
     "-c",
     "import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3, 9))",
@@ -123,10 +124,13 @@ test("package: pty_bridge.py parses as Python 3.9 syntax (macOS's system python3
 
 function pythonMissing() {
   try {
-    execFileSync("python3", ["--version"], { stdio: "ignore" });
+    // feature_version needs Python 3.8+; older interpreters would raise instead of checking.
+    execFileSync("python3", ["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)"], {
+      stdio: "ignore",
+    });
     return false;
   } catch {
-    return "python3 not installed";
+    return "python3 3.8+ not available";
   }
 }
 
@@ -181,12 +185,18 @@ test("package: a hoisted install (dependencies BESIDE the package, not inside it
       out += d;
     });
     await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`server did not start: ${out}`)), 8000);
       child?.stdout?.on("data", (d) => {
         out += d;
-        if (out.includes("listening")) resolve(undefined);
+        if (out.includes("listening")) {
+          clearTimeout(timer); // an uncleared 8s timer made this file take 8s on every run
+          resolve(undefined);
+        }
       });
-      child?.once("exit", (code) => reject(new Error(`server exited early (${code}): ${out}`)));
-      setTimeout(() => reject(new Error(`server did not start: ${out}`)), 8000);
+      child?.once("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`server exited early (${code}): ${out}`));
+      });
     });
 
     const get = (path) => fetch(`http://127.0.0.1:${port}${path}${path.includes("?") ? "&" : "?"}t=${token}`);

@@ -46,3 +46,20 @@ export async function pickPort(preferred = DEFAULT_DESKTOP_PORT, host = "127.0.0
   }
   return probe(0, host);
 }
+
+/**
+ * Interpret COCKPIT_DESKTOP_PORT. Unset means the default; anything that is not a usable port
+ * is reported instead of silently becoming a random port (which would lose the saved layout
+ * with no explanation).
+ * @param {string | undefined} raw
+ * @returns {{ port: number, warning?: string }}
+ */
+export function parsePreferredPort(raw) {
+  if (raw === undefined) return { port: DEFAULT_DESKTOP_PORT };
+  const port = Number(raw);
+  if (raw.trim() !== "" && Number.isInteger(port) && port > 0 && port < 65536) return { port };
+  return {
+    port: DEFAULT_DESKTOP_PORT,
+    warning: `ignoring COCKPIT_DESKTOP_PORT=${JSON.stringify(raw)} (not a port number); using ${DEFAULT_DESKTOP_PORT}`,
+  };
+}

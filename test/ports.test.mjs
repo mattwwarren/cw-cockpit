@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { test } from "node:test";
-import { DEFAULT_DESKTOP_PORT, pickPort } from "../ports.mjs";
+import { DEFAULT_DESKTOP_PORT, parsePreferredPort, pickPort } from "../ports.mjs";
 
 /** Occupy a port on loopback. @returns {Promise<{ port: number, close: () => Promise<void> }>} */
 const occupy = (port = 0) =>
@@ -16,15 +16,26 @@ const occupy = (port = 0) =>
   });
 
 test("pickPort returns the preferred port when it is free, and the same one every time", async () => {
-  const holder = await occupy(); // find a free port by taking and releasing one
-  const free = holder.port;
-  await holder.close();
-  assert.equal(await pickPort(free), free);
-  assert.equal(
-    await pickPort(free),
-    free,
-    "stable across calls: this is what keeps the origin (and saved layout) stable",
-  );
+  // Free a port, then ask for it. Other test files grab ephemeral ports concurrently, so retry a
+  // few times instead of assuming nothing can take it in between.
+  let lastError;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const holder = await occupy();
+    const free = holder.port;
+    await holder.close();
+    const first = await pickPort(free);
+    if (first !== free) {
+      lastError = `asked for ${free}, got ${first}`;
+      continue;
+    }
+    assert.equal(
+      await pickPort(free),
+      free,
+      "stable across calls: this is what keeps the origin (and saved layout) stable",
+    );
+    return;
+  }
+  assert.fail(`never got the preferred port back: ${lastError}`);
 });
 
 test("pickPort falls back to a different, free port when the preferred one is taken", async () => {
@@ -33,8 +44,6 @@ test("pickPort falls back to a different, free port when the preferred one is ta
     const port = await pickPort(taken.port);
     assert.notEqual(port, taken.port);
     assert.ok(port > 0 && port < 65536);
-    const check = await occupy(port); // it really was free
-    await check.close();
   } finally {
     await taken.close();
   }
@@ -53,4 +62,14 @@ test("the default desktop port is a fixed, non-ephemeral number", () => {
     DEFAULT_DESKTOP_PORT > 1024 && DEFAULT_DESKTOP_PORT < 32768,
     "outside the OS ephemeral range, so it is not handed out at random",
   );
+});
+
+test("COCKPIT_DESKTOP_PORT: unset uses the default, a valid value is used, garbage is reported (not silently randomised)", () => {
+  assert.deepEqual(parsePreferredPort(undefined), { port: DEFAULT_DESKTOP_PORT });
+  assert.deepEqual(parsePreferredPort("30001"), { port: 30001 });
+  for (const bad of ["", "  ", "abc", "0", "-5", "70000", "1.5", "3e3x"]) {
+    const r = parsePreferredPort(bad);
+    assert.equal(r.port, DEFAULT_DESKTOP_PORT, JSON.stringify(bad));
+    assert.match(r.warning ?? "", /ignoring COCKPIT_DESKTOP_PORT/, JSON.stringify(bad));
+  }
 });

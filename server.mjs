@@ -14,6 +14,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { createFeed } from "./cw_feed.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 4777);
@@ -71,6 +72,26 @@ function listAgents() {
   return agentsCache.inflight;
 }
 
+// cw enrichment. Each cw call is a ~0.5s Python process, so the feed is
+// demand-driven and shared by every viewer: one process per source per
+// interval, and none at all while nobody is looking.
+function runCw(args) {
+  return new Promise((resolve, reject) => {
+    execFile("cw", args, { timeout: 25000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
+      if (err) return reject(err);
+      try {
+        resolve(JSON.parse(stdout));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
+}
+const cwFeed = createFeed({
+  run: runCw,
+  intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,
+});
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
   if (!ALLOWED_HOSTS.has(req.headers.host ?? "") || !tokenOk(url.searchParams.get("t"))) {
@@ -86,6 +107,11 @@ const server = createServer(async (req, res) => {
       res.writeHead(502, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: String(e.message ?? e) }));
     }
+    return;
+  }
+  if (url.pathname === "/api/cw") {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(await cwFeed.get()));
     return;
   }
   const entry = STATIC[url.pathname];

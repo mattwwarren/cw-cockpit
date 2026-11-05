@@ -6,7 +6,8 @@
   "description": "Spike: browser cockpit that lists Claude background sessions and attaches to them in xterm.js",
   "scripts": {
     "start": "node server.mjs",
-    "desktop": "electron ."
+    "desktop": "electron .",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.10.0",
@@ -17,10 +18,5 @@
   "main": "main.mjs",
   "devDependencies": {
     "electron": "45.0.0"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "electron"
-    ]
   }
 }

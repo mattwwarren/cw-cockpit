@@ -7,6 +7,7 @@
 // window always talks to its own loopback server on a free port.
 
 import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { app, BrowserWindow, Menu, shell } from "electron";
 
@@ -61,11 +62,14 @@ async function main() {
   await win.loadURL(`${origin}/?t=${token}`);
 
   if (process.env.COCKPIT_SMOKE === "1") {
-    await new Promise((r) => setTimeout(r, 4000)); // let the first agents poll render
+    await new Promise((r) => setTimeout(r, 11000)); // let the agents poll and the first cw refresh render
     const title = await win.webContents.executeJavaScript("document.title");
     const rows = await win.webContents.executeJavaScript("document.querySelectorAll('.row').length");
+    const clients = await win.webContents.executeJavaScript("document.querySelectorAll('.client').length");
+    const cwStatus = await win.webContents.executeJavaScript("document.getElementById('cwstatus').textContent");
     const hasTerm = await win.webContents.executeJavaScript("typeof Terminal + '/' + typeof WebglAddon");
-    console.log(`SMOKE title=${title} rows=${rows} xterm/webgl=${hasTerm} electron=${process.versions.electron}`);
+    console.log(`SMOKE title=${title} rows=${rows} clients=${clients} cw=[${cwStatus}] xterm/webgl=${hasTerm} electron=${process.versions.electron}`);
+    if (process.env.COCKPIT_SHOT) writeFileSync(process.env.COCKPIT_SHOT, (await win.webContents.capturePage()).toPNG());
     app.quit();
   }
 }

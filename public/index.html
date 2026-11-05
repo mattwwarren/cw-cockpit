@@ -11,14 +11,14 @@
     --bg: #f1f1ef; --panel: #e4e4e1; --fg: #1b1b1d; --muted: #5d5d66;
     --line: #8d8d97;        /* structural rules: panel edges, tab boxes, buttons */
     --line-soft: #c3c3ca;   /* row separators */
-    --accent: #2f5fd0; --working: #2f5fd0; --idle: #8d8d97; --done: #2e8b57; --warn: #b86f00;
+    --accent: #2f5fd0; --working: #2f5fd0; --idle: #8d8d97; --done: #2e8b57; --warn: #b86f00; --bad: #c0392b;
     --term-bg: #ffffff; --term-fg: #1b1b1d;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #0f0f11; --panel: #19191d; --fg: #e8e8ec; --muted: #9a9aa6;
       --line: #5a5a66; --line-soft: #2e2e36;
-      --accent: #6c93f0; --working: #6c93f0; --idle: #6e6e7a; --done: #4fbf86; --warn: #e0a030;
+      --accent: #6c93f0; --working: #6c93f0; --idle: #6e6e7a; --done: #4fbf86; --warn: #e0a030; --bad: #ff6b5e;
       --term-bg: #0a0a0c; --term-fg: #e8e8ec;
     }
   }
@@ -35,6 +35,9 @@
              letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
              border-bottom: 2px solid var(--line); display: flex; justify-content: space-between; }
   #err:empty { display: none; }
+  #cwstatus { padding: 6px 12px; font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
+              border-bottom: 1px solid var(--line); }
+  #cwstatus.bad { color: var(--warn); }
   #err { padding: 8px 12px; color: var(--warn); font-size: 12px; border-bottom: 1px solid var(--line); }
   #list { overflow: auto; flex: 1; background: var(--bg); }
 
@@ -52,13 +55,33 @@
   .row.locked .name { color: var(--muted); }
   .row.s-working { border-left-color: var(--working); }
   .row.s-done { border-left-color: var(--done); }
-  .row.s-blocked { border-left-color: var(--warn); }
+  .row.s-blocked, .row.s-warn { border-left-color: var(--warn); }
+  .row.s-bad { border-left-color: var(--bad); }
   .dot { width: 10px; height: 10px; border: 1px solid var(--line); background: var(--idle); flex: none; }
   .dot.working { background: var(--working); border-color: var(--working); animation: pulse 1.4s ease-in-out infinite; }
   .dot.done { background: var(--done); border-color: var(--done); }
   .dot.blocked { background: var(--warn); border-color: var(--warn); }
+  .dot.bad { background: var(--bad); border-color: var(--bad); }
   @keyframes pulse { 50% { opacity: .35; } }
   @media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }
+  /* cw client header: a bordered bar with an attention lamp */
+  .client { padding: 8px 12px; background: var(--panel); border-top: 2px solid var(--line);
+            border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+  .client:first-child { border-top: 0; }
+  .lamp { width: 12px; height: 12px; border: 1px solid var(--line); background: var(--done); flex: none; }
+  .lamp.needs_you { background: var(--warn); border-color: var(--warn); }
+  .lamp.blocked { background: var(--bad); border-color: var(--bad); }
+  .lamp.blocked.laneCap { background: var(--warn); border-color: var(--warn); }
+  .client .cname { flex: 1; min-width: 0; font: 600 12px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace;
+                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .client .count { font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted); }
+  .whyline { padding: 4px 12px 6px 34px; font-size: 11px; color: var(--muted); background: var(--panel);
+             border-bottom: 1px solid var(--line-soft); word-break: break-word; }
+  .section { padding: 6px 12px; font: 600 10px/1 ui-monospace, 'DejaVu Sans Mono', monospace; letter-spacing: .14em;
+             text-transform: uppercase; color: var(--muted); background: var(--bg);
+             border-top: 2px solid var(--line); border-bottom: 1px solid var(--line-soft); }
+  .tag.bad { color: #fff; background: var(--bad); border-color: var(--bad); }
+  .tag.warn { color: #fff; background: var(--warn); border-color: var(--warn); }
   .rowtext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { font-size: 11px; color: var(--muted); }
@@ -100,7 +123,8 @@
 </head>
 <body>
   <aside>
-    <h1><span>sessions</span><span id="count"></span></h1>
+    <h1><span>cockpit</span><span id="count" title="active tickets + other sessions"></span></h1>
+    <div id="cwstatus">cw: loading…</div>
     <div id="err"></div>
     <div id="list"></div>
   </aside>

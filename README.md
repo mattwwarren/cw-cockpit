@@ -33,14 +33,26 @@ The server can type into your agents. It binds 127.0.0.1, requires a random
 per-run token on every request, rejects WebSocket upgrades whose Origin is not
 itself, and only spawns for ids matching `^[0-9a-f]{8}$`.
 
+## cw enrichment
+
+`/api/cw` (token-gated) serves a joined view of the cw queue: per-client
+attention (BLOCKED > NEEDS_YOU > FINE, an unknown `skip_reason` reads BLOCKED),
+and per-ticket stage, lane, attempts, PR state and peek verdict. Sources, all
+read-only: `cw dev-queue tasks|status --json`, `cw queue peek --json`,
+`cw session list --json` (the bridge: cw session id -> `surface_ref`, which is
+the id `claude agents` / `claude attach` use). Never poll `cw list` / `cw status`:
+they run a full `reconcile()`.
+
+Demand-driven: nothing runs unless a viewer asks, and N viewers share one
+process per source per interval (`COCKPIT_CW_INTERVAL_S`, default 20, min 5).
+Failed refreshes keep the last good data and mark the source; both ticket
+sources down is an outage, never an empty board.
+
+    pnpm test                 # unit tests on captured, redacted cw fixtures
+    COCKPIT_LIVE=1 pnpm test  # also parse this machine's real cw output
+    COCKPIT_SMOKE=1 COCKPIT_SHOT=/tmp/shot.png pnpm desktop   # window + screenshot
+
 ## Not done yet
 
-- cw enrichment (ticket, lane, stage, PR state, attention lamp) from
-  `cw dev-queue tasks --json` / `cw queue peek --json` / `cw dev-queue status --json`
-  (see agentic-dev-squad `source.py`); each call is a ~2s Python process, so
-  cache server-side on a slow interval.
-- Join key between cw rows and `claude agents` ids (cw stores the 8-hex short id
-  as `Session.surface_ref`).
 - Message box via `cw session send`.
 - Markdown / HTML preview pane.
-- Tauri or Electron shell once the spike answers the xterm.js question.

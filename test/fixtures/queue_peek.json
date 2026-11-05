@@ -1,0 +1,50 @@
+[
+  {
+    "ticket": "1001",
+    "session": "a1b2c3d4",
+    "client": "client-a",
+    "attempts": 4,
+    "age_min": 10.2,
+    "idle_min": 8.6,
+    "stage": null,
+    "status": null,
+    "pr": null,
+    "pr_state": null,
+    "recommend": "STOP",
+    "reason": "attempt 4 \u2014 systemic, not transient",
+    "signal_source": "transcript",
+    "jsonl_idle_min": null
+  },
+  {
+    "ticket": "1002",
+    "session": "e5f6a7b8",
+    "client": "client-a",
+    "attempts": 3,
+    "age_min": 29.0,
+    "idle_min": 4.7,
+    "stage": null,
+    "status": null,
+    "pr": null,
+    "pr_state": null,
+    "recommend": "STOP",
+    "reason": "attempt 3 \u2014 systemic, not transient",
+    "signal_source": "transcript",
+    "jsonl_idle_min": null
+  },
+  {
+    "ticket": "1003",
+    "session": "c9d0e1f2",
+    "client": "client-a",
+    "attempts": 4,
+    "age_min": 8.9,
+    "idle_min": 0.2,
+    "stage": null,
+    "status": null,
+    "pr": null,
+    "pr_state": null,
+    "recommend": "STOP",
+    "reason": "attempt 4 \u2014 systemic, not transient",
+    "signal_source": "transcript",
+    "jsonl_idle_min": null
+  }
+]

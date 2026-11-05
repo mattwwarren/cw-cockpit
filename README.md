@@ -61,14 +61,29 @@ One script is the merge gate, and CI runs the same one:
 
     scripts/ci-local.sh
 
-In order, failing fast and naming the step: no suppression comments
-(`@ts-ignore`, `biome-ignore`, `# noqa`, `# type: ignore`, ...), `uv lock --check`,
-Biome (lint + format + imports, warnings are errors), `tsc` over all JS
-(baseline), `tsc --strict` over the server modules (`tsconfig.strict.json`),
-`ruff check`, `ruff format --check`, `mypy --strict` for `pty_bridge.py`, and
-the tests. Needs node + pnpm, uv and tmux. Tool versions are pinned and were at
-least two weeks old when added (`uv` resolution is capped by `exclude-newer` in
-`pyproject.toml`); GitHub Actions are pinned to commit SHAs.
+It first checks that node, pnpm, uv and **tmux** are present (the launcher
+integration test skips itself without tmux, and a gate that silently skips a test
+is not a gate), then installs from the lockfiles so a local run cannot pass
+against stale dependencies. After that, in order, failing fast and naming the
+step: no suppression comments (`@ts-ignore`, `@ts-expect-error`, `biome-ignore`,
+`# noqa`, `# ruff: noqa`, `# type: ignore`, `# fmt: off`, ...; the scanner fails
+closed), `uv lock --check`, Biome (lint + format + imports, warnings are errors),
+`tsc` over all JS (baseline), `tsc --strict` over every root `*.mjs` module
+(`tsconfig.strict.json`), `ruff check` (including `ARG`), `ruff format --check`,
+`mypy --strict` for `pty_bridge.py`, and the tests. The gate scripts have their
+own tests (`test/gate-scripts.test.mjs`).
+
+**Pinning and the two-week rule.** Tool versions are exact-pinned and were at
+least two weeks old when added. New ones are held to it: `uv` by `exclude-newer`
+in `pyproject.toml`, JS packages by `minimumReleaseAge` in `pnpm-workspace.yaml`,
+and GitHub Actions by Dependabot's 14-day cooldown (`.github/dependabot.yml`).
+Actions are pinned to commit SHAs; `uv` and Node are pinned in the workflow
+(`.node-version`).
+
+**Not covered by the gate:** the Electron shell. It needs a display, so it is a
+manual pre-release check: `COCKPIT_SMOKE=1 pnpm desktop` (add
+`COCKPIT_SHOT=/tmp/shot.png` to save a screenshot) must print a `SMOKE` line with
+`rows`, `clients`, `tree` and `cw=[cw: ok ...]`.
 
 The browser script (`public/app.js`) and the tests are only checked in
 non-strict mode for now; tightening them is tracked in #4.

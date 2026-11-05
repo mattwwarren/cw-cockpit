@@ -17,7 +17,6 @@ scripts/ci-local.sh
 It needs node + pnpm, uv and tmux. It fails fast and names the failing step.
 GitHub Actions minutes may be unavailable on this account, so the local script is
 the source of truth and the workflow is a thin wrapper.
-
 - No suppression comments (`@ts-ignore`, `@ts-expect-error`, `biome-ignore`,
   `# noqa`, `# type: ignore`, ...) without explicit approval; the gate enforces it.
 - Server modules (`cw_feed.mjs`, `launcher.mjs`, `server.mjs`, `main.mjs`) are

@@ -1,0 +1,4 @@
+# pnpm 11 reads settings from here, not from package.json.
+# Two-week rule for JS dependencies: refuse versions published less than 14 days
+# ago (minutes). Verified: adding a newer version is rejected, an older one works.
+minimumReleaseAge: 20160

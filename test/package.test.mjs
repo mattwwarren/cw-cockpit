@@ -1,35 +1,60 @@
-// What a git-URL / npx / global install actually ships. Installing from a URL packs the
-// repo with `npm pack` rules, so a runtime file missing from `files` only shows up on the
-// machine you install it on. This runs the real packer (offline) and checks the result.
+// What a git-URL / npx / global install actually ships and whether it works. Installing from a
+// URL packs the repo with `npm pack` rules, so a runtime file missing from `files` only shows up
+// on the machine you install it on. This runs the real packer (offline) and then boots the
+// server from a copy of exactly the packed files in a hoisted layout.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { execFileSync, spawn } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, normalize } from "node:path";
+import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** @returns {string[]} */
-function packedFiles() {
+/** @type {{ path: string, mode: number }[]} */
+let packed = [];
+/** @type {string[]} */
+let files = [];
+
+// Packed lazily, so a missing or broken npm fails the tests that need it instead of the whole file.
+before(() => {
   const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
     cwd: ROOT,
     encoding: "utf8",
     env: { ...process.env, npm_config_loglevel: "error" },
   });
-  const [info] = JSON.parse(out);
-  return info.files.map((f) => f.path);
-}
+  packed = JSON.parse(out)[0].files;
+  files = packed.map((f) => f.path);
+});
 
-const files = packedFiles();
-
-test("package: every runtime module in the repo root is shipped", () => {
+test("package: every root module, and everything those modules import, is shipped", () => {
   const rootModules = readdirSync(ROOT).filter((f) => f.endsWith(".mjs"));
-  for (const required of ["server.mjs", "main.mjs", "launcher.mjs", "preflight.mjs"]) {
+  for (const required of ["server.mjs", "main.mjs", "launcher.mjs", "preflight.mjs", "ports.mjs"]) {
     assert.ok(rootModules.includes(required), `expected ${required} in the repo root, found ${rootModules.join(", ")}`);
   }
-  for (const f of rootModules) assert.ok(files.includes(f), `${f} is imported at runtime but not packed`);
+  // Follow the real relative imports of every shipped module rather than trusting a glob: a new
+  // import of a .json or .cjs file (or a file outside the `files` globs) is caught here.
+  for (const f of files.filter((p) => p.endsWith(".mjs"))) {
+    const src = readFileSync(join(ROOT, f), "utf8");
+    for (const m of src.matchAll(/(?:from|import\()\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+      const target = normalize(join(dirname(f), m[1] ?? ""));
+      assert.ok(files.includes(target), `${f} imports ${m[1]} but ${target} is not packed`);
+    }
+  }
+  for (const f of rootModules) assert.ok(files.includes(f), `${f} is not packed`);
 });
 
 test("package: the PTY bridge, tmux config, UI and launcher entry point are shipped", () => {
@@ -56,18 +81,128 @@ test("package: tests, CI, local tooling and agent state are not shipped", () => 
   }
 });
 
-test("package: the bin entry exists, has a shebang, and is executable in git", () => {
+test("package: the bin entry exists, has a shebang, and is executable IN THE PACKAGE (not just this checkout)", () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   const bin = pkg.bin?.["cw-cockpit"];
   assert.equal(bin, "bin/cw-cockpit.mjs");
-  assert.ok(existsSync(join(ROOT, bin)));
   assert.match(readFileSync(join(ROOT, bin), "utf8"), /^#!\/usr\/bin\/env node\n/);
-  assert.ok((statSync(join(ROOT, bin)).mode & 0o111) !== 0, "bin script must be executable");
+  // The mode npm will put in the tarball, so a checkout with core.fileMode=false or on a
+  // filesystem without an exec bit cannot make this pass or fail by accident.
+  const entry = packed.find((f) => f.path === bin);
+  assert.ok(entry, `${bin} is not in the pack`);
+  assert.ok((entry.mode & 0o111) !== 0, `${bin} would be packed non-executable (mode ${entry.mode.toString(8)})`);
 });
 
-test("package: electron is a runtime dependency (a global install must get the binary)", () => {
+test("package: electron is an exact-pinned runtime dependency, and engines.node satisfies Electron's own", () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   assert.ok(pkg.dependencies?.electron, "electron must be in dependencies, not devDependencies");
   assert.equal(pkg.devDependencies?.electron, undefined);
   assert.match(pkg.dependencies.electron, /^\d+\.\d+\.\d+$/, "electron must be exact-pinned");
+  // `npm install` of this package warns (and Electron's install script targets) its own minimum.
+  const electronEngine = JSON.parse(readFileSync(join(ROOT, "node_modules", "electron", "package.json"), "utf8"))
+    .engines?.node;
+  const min = (range) => (/(\d+)\.(\d+)/.exec(range ?? "") ?? []).slice(1, 3).map(Number);
+  const [eMajor = 0, eMinor = 0] = min(electronEngine);
+  const [pMajor = 0, pMinor = 0] = min(pkg.engines?.node);
+  assert.ok(
+    pMajor > eMajor || (pMajor === eMajor && pMinor >= eMinor),
+    `engines.node ${pkg.engines?.node} is looser than electron's ${electronEngine}: a user on a Node that Electron rejects would get a confusing failure`,
+  );
+});
+
+test("package: pty_bridge.py parses as Python 3.9 syntax (macOS's system python3)", { skip: pythonMissing() }, () => {
+  // A syntax-level guard (match statements, parenthesised context managers, ...). The runtime
+  // 3.9 import was verified once in a python:3.9 container; `from __future__ import annotations`
+  // is what makes `list[str] | None` importable there, so it is pinned separately in preflight tests.
+  execFileSync("python3", [
+    "-c",
+    "import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3, 9))",
+    join(ROOT, "pty_bridge.py"),
+  ]);
+});
+
+function pythonMissing() {
+  try {
+    execFileSync("python3", ["--version"], { stdio: "ignore" });
+    return false;
+  } catch {
+    return "python3 not installed";
+  }
+}
+
+// ---- a hoisted install, automated ----
+
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const addr = s.address();
+      if (addr === null || typeof addr === "string") return reject(new Error("no address"));
+      s.close(() => resolve(addr.port));
+    });
+  });
+
+test("package: a hoisted install (dependencies BESIDE the package, not inside it) serves the UI and every asset", async () => {
+  // npm/npx/global installs put dependencies next to the package; a fixed `node_modules/...` path
+  // inside it would 404 every vendor asset. Copy exactly what npm would ship, symlink the
+  // dependencies beside it, and boot the real server from there.
+  const base = mkdtempSync(join(tmpdir(), "cockpit-hoist-"));
+  /** @type {import("node:child_process").ChildProcess | undefined} */
+  let child;
+  try {
+    const pkgDir = join(base, "node_modules", "cw-cockpit");
+    for (const f of files) {
+      mkdirSync(dirname(join(pkgDir, f)), { recursive: true });
+      copyFileSync(join(ROOT, f), join(pkgDir, f));
+    }
+    const req = createRequire(join(ROOT, "package.json"));
+    for (const dep of ["ws", "@xterm/xterm", "@xterm/addon-fit", "@xterm/addon-webgl"]) {
+      const dest = join(base, "node_modules", dep);
+      mkdirSync(dirname(dest), { recursive: true });
+      symlinkSync(dirname(req.resolve(`${dep}/package.json`)), dest);
+    }
+    assert.ok(!existsSync(join(pkgDir, "node_modules")), "the package must have no node_modules of its own");
+
+    const port = await freePort();
+    const token = "hoisttok";
+    child = spawn(process.execPath, [join(pkgDir, "server.mjs")], {
+      env: {
+        ...process.env,
+        PORT: String(port),
+        COCKPIT_TOKEN: token,
+        COCKPIT_CONFIG: join(base, "config.json"),
+        COCKPIT_TMUX_SOCKET: "cw-cockpit-hoist-test",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stderr?.on("data", (d) => {
+      out += d;
+    });
+    await new Promise((resolve, reject) => {
+      child?.stdout?.on("data", (d) => {
+        out += d;
+        if (out.includes("listening")) resolve(undefined);
+      });
+      child?.once("exit", (code) => reject(new Error(`server exited early (${code}): ${out}`)));
+      setTimeout(() => reject(new Error(`server did not start: ${out}`)), 8000);
+    });
+
+    const get = (path) => fetch(`http://127.0.0.1:${port}${path}${path.includes("?") ? "&" : "?"}t=${token}`);
+    const index = await get("/");
+    assert.equal(index.status, 200);
+    const html = await index.text();
+    assert.doesNotMatch(html, /__T__/, "the page's token placeholders must be filled in");
+    const urls = [...html.matchAll(/(?:src|href)="(\/[^"?]+)/g)].map((m) => m[1]);
+    assert.ok(urls.length >= 4, `expected the page's scripts and styles, found ${urls.join(", ")}`);
+    for (const url of [...new Set([...urls, "/vendor/xterm.css"])]) {
+      const res = await get(url);
+      assert.equal(res.status, 200, `${url} should be served from the hoisted layout`);
+      assert.ok((await res.text()).length > 100, `${url} should not be empty`);
+    }
+  } finally {
+    child?.kill("SIGKILL");
+    rmSync(base, { recursive: true, force: true });
+  }
 });

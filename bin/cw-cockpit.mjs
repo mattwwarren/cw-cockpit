@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkEnvironment, formatFindings, hasFatal } from "../preflight.mjs";
+import { checkElectron, checkEnvironment, formatFindings, hasFatal } from "../preflight.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -37,7 +37,10 @@ if (args.includes("--version") || args.includes("-v")) {
   process.exit(0);
 }
 
-const findings = checkEnvironment();
+const findings = [
+  ...checkEnvironment(),
+  checkElectron({ installScript: join(root, "node_modules", "electron", "install.js") }),
+];
 if (args.includes("--check")) {
   for (const line of formatFindings(findings, { all: true })) console.log(line);
   process.exit(hasFatal(findings) ? 1 : 0);

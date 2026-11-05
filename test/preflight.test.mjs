@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   atLeast,
+  checkElectron,
   checkEnvironment,
   formatFindings,
   hasFatal,
@@ -43,6 +44,7 @@ test("atLeast compares major then minor, not lexically (3.10 is newer than 3.9)"
 /** Fake tools: name -> {status, stdout} or "missing". */
 const fakeRun = (tools) => (cmd) => {
   const t = tools[cmd];
+  if (t === "timeout") return { status: null, stdout: "", missing: false, timedOut: true };
   if (t === undefined || t === "missing") return { status: null, stdout: "", missing: true };
   return { status: t.status ?? 0, stdout: t.stdout, missing: false };
 };
@@ -127,7 +129,7 @@ test("cli: --check fails with an actionable message when tmux and python3 are no
     const r = cli(["--check"], { PATH: empty });
     assert.equal(r.status, 1);
     assert.match(r.stdout, /FAIL .*tmux not found/);
-    assert.match(r.stdout, /FAIL .*python3 not found/);
+    assert.match(r.stdout, /FAIL .*python3 not usable/);
     assert.match(r.stdout, /warn .*claude not found/);
   } finally {
     rmSync(empty, { recursive: true, force: true });
@@ -149,4 +151,57 @@ test("pty_bridge.py stays importable on Python 3.9 (macOS system python): annota
   // `list[str] | None` in a signature raises TypeError at import on 3.9 unless annotations are
   // postponed. Verified in a python:3.9 container; this pins the line that makes it work.
   assert.match(readFileSync(join(ROOT, "pty_bridge.py"), "utf8"), /^from __future__ import annotations$/m);
+});
+
+test("preflight: a timeout is a warning, not 'not found' (a cold python3/claude on a loaded Mac is slow, not missing)", () => {
+  for (const tool of ["tmux", "python3", "claude"]) {
+    const f = run({ [tool]: "timeout" });
+    assert.equal(by(f, tool)?.level, "warn", tool);
+    assert.match(by(f, tool)?.message ?? "", /did not answer .* within 5s/, tool);
+    assert.equal(hasFatal(f), false, `${tool} timing out must not block a launch`);
+  }
+});
+
+test("preflight: tmux exiting non-zero says so instead of claiming it is missing", () => {
+  const f = run({ tmux: { status: 1, stdout: "usage: tmux" } });
+  assert.equal(by(f, "tmux")?.level, "fatal");
+  assert.match(by(f, "tmux")?.message ?? "", /exited with status 1/);
+  assert.doesNotMatch(by(f, "tmux")?.message ?? "", /not found/);
+});
+
+test("preflight: python3 failing (the macOS stub without the command line tools) points at xcode-select", () => {
+  const f = run({ python3: { status: 1, stdout: "xcode-select: note: no developer tools were found" } });
+  assert.equal(by(f, "python3")?.level, "fatal");
+  assert.match(by(f, "python3")?.message ?? "", /xcode-select/);
+});
+
+test("electron check: a skipped download is fatal with a fix that mentions ignore-scripts", () => {
+  const hint = /ignore-scripts.*node \/opt\/cw\/node_modules\/electron\/install\.js/;
+  const installScript = "/opt/cw/node_modules/electron/install.js";
+  const ok = checkElectron({ load: () => "/bin/electron", exists: () => true, installScript });
+  assert.equal(ok.level, "ok");
+  // the package throws when its binary was never downloaded
+  const threw = checkElectron({
+    load: () => {
+      throw new Error(
+        "Electron failed to install correctly, please delete node_modules/electron and try installing again",
+      );
+    },
+    installScript,
+  });
+  assert.equal(threw.level, "fatal");
+  assert.match(threw.message, /Electron failed to install correctly/);
+  assert.match(threw.message, hint);
+  // path.txt exists but the binary does not
+  const missing = checkElectron({ load: () => "/nope/electron", exists: () => false, installScript });
+  assert.equal(missing.level, "fatal");
+  assert.match(missing.message, /binary missing at \/nope\/electron/);
+  assert.match(missing.message, hint);
+  // not a path at all
+  assert.equal(checkElectron({ load: () => ({ app: {} }), installScript }).level, "fatal");
+});
+
+test("cli: --check reports Electron too, so an install without the binary cannot read as all-clear", () => {
+  const r = cli(["--check"], process.env);
+  assert.match(r.stdout, /ok +electron/);
 });

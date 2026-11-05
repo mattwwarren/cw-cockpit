@@ -4,36 +4,21 @@
 //   pnpm desktop
 //
 // The phone/LAN server is separate (COCKPIT_HOST=<lan-ip> node server.mjs); this
-// window always talks to its own loopback server on a free port.
+// window always talks to its own loopback server (on a stable port; see ports.mjs).
 
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { app, BrowserWindow, Menu, shell } from "electron";
+import { DEFAULT_DESKTOP_PORT, pickPort } from "./ports.mjs";
 
-/** @returns {Promise<number>} */
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      if (address === null || typeof address === "string") {
-        probe.close(() => reject(new Error("probe server has no TCP address")));
-        return;
-      }
-      const { port } = address;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-// Not a top-level await: Electron holds 'ready' until an ESM entry finishes
-// evaluating, so awaiting whenReady() at the top level never resolves.
+// Not a top-level await: Electron holds 'ready' until an ESM entry finishes evaluating, so
+// awaiting whenReady() at the top level never resolves.
 async function main() {
   await app.whenReady();
 
-  const port = await freePort();
+  // A stable port keeps the window's origin, and so its saved pane layout, across launches
+  // (see ports.mjs). COCKPIT_DESKTOP_PORT overrides it; a taken port falls back to any free one.
+  const port = await pickPort(Number(process.env.COCKPIT_DESKTOP_PORT ?? DEFAULT_DESKTOP_PORT));
   const token = randomBytes(16).toString("hex");
   process.env.PORT = String(port);
   process.env.COCKPIT_HOST = "127.0.0.1";

@@ -1,0 +1,48 @@
+// Port choice for the desktop window.
+//
+// The window loads its UI from http://127.0.0.1:<port>, and browser storage (localStorage,
+// where the pane layout is saved) is keyed by ORIGIN, port included. A random port per launch
+// meant a new origin every time, so the saved layout survived an in-window reload but never an
+// app restart. Prefer a stable port; fall back to any free one only if it is taken.
+
+import { createServer } from "node:net";
+
+export const DEFAULT_DESKTOP_PORT = 24821; // below the ephemeral ranges (Linux 32768+, macOS 49152+)
+
+/**
+ * Bind `port` on `host` just to learn whether it is available, then release it.
+ * @param {number} port  0 asks the OS for any free port.
+ * @param {string} host
+ * @returns {Promise<number>} the port that was bound
+ */
+function probe(port, host) {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        server.close(() => reject(new Error("probe server has no TCP address")));
+        return;
+      }
+      server.close(() => resolve(address.port));
+    });
+  });
+}
+
+/**
+ * The preferred port when it is free, otherwise any free port.
+ * @param {number} [preferred]
+ * @param {string} [host]
+ * @returns {Promise<number>}
+ */
+export async function pickPort(preferred = DEFAULT_DESKTOP_PORT, host = "127.0.0.1") {
+  if (Number.isInteger(preferred) && preferred > 0 && preferred < 65536) {
+    try {
+      return await probe(preferred, host);
+    } catch {
+      /* taken (a second window, or another program): fall through to any free port */
+    }
+  }
+  return probe(0, host);
+}

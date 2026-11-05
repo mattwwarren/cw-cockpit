@@ -9,7 +9,7 @@ A cockpit for agentic work, in one window:
 
 ## Install (macOS or Linux, without cloning)
 
-Needs Node 20+, **tmux 3.2+**, **python3 3.9+** (on macOS the system one from the Xcode
+Needs Node 22.12+ (Electron's own minimum), **tmux 3.2+**, **python3 3.9+** (on macOS the system one from the Xcode
 command line tools is fine), and `claude` (optional: its presets just show "not
 installed" without it). On macOS: `brew install node tmux`.
 
@@ -24,10 +24,15 @@ Electron (about 100MB).
 missing, with the command to fix it. Update by re-running the install; remove with
 `npm rm -g cw-cockpit`.
 
-Verified here: packing the repo, installing it into a clean npm prefix, and serving the UI
-and every vendor asset from the installed layout; the launcher's checks with a stripped
-`PATH`; the PTY bridge on Python 3.9 (the macOS system version) in a container. **Not yet
-verified on a real Mac.** Without `cw` installed the rail should degrade to "cw:
+**The two-week dependency rule covers the pnpm flow only** (this repo's lockfile and
+`pnpm-workspace.yaml`). A git-URL install pins the top-level versions exactly, but the packages
+below them (Electron's own dependencies, those of `ws` and xterm) are resolved fresh on your
+machine at install time. Tracked in #11.
+
+Verified here: packing the repo, then booting the server from a copy of exactly the packed files
+in a hoisted layout and fetching every asset (an automated test); the launcher's checks with a
+stripped `PATH`; the PTY bridge on Python 3.9 (the macOS system version) in a container.
+**Not yet verified on a real Mac.** Without `cw` installed the rail should degrade to "cw:
 unavailable" while sessions and the launcher keep working (the feed's failure handling is
 tested; running the app without cw is not).
 
@@ -39,7 +44,7 @@ tested; running the app without cw is not).
 
 ## The desktop window
 
-An Electron window that runs its own loopback server on a free port. Same code on Linux and macOS. The window can only show its own origin; external
+An Electron window that runs its own loopback server on a **stable port** (24821; `COCKPIT_DESKTOP_PORT` overrides it, and a taken port falls back to any free one). The port matters: browser storage is keyed by origin, so a random port per launch would lose the saved pane layout on every restart. Same code on Linux and macOS. The window can only show its own origin; external
 links open in the system browser. It needs `claude` and `python3` on `PATH`, so
 launch it from a shell until a launcher/`.desktop` entry sets `PATH` for you.
 The phone/LAN server is separate: `COCKPIT_HOST=<lan-ip> node server.mjs`.
@@ -80,9 +85,17 @@ refused when bound to a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`
 The gear in the sidebar header (or "Edit launchers..." at the bottom of the launch menu)
 opens the config as JSON. It validates as you type, and **Save is blocked while anything is
 wrong**, which is stricter than the runtime on purpose: the runtime ignores unknown keys, so a
-typo like `"lauchers"` would otherwise silently drop every preset. Save is atomic, keeps one
-`.bak` of the previous file, and writes mode 0600 (env values can be sensitive). The menu
-picks the change up immediately. "Insert example" adds the two presets people ask for first;
+typo like `"lauchers"` would otherwise silently drop every preset. Save is atomic and writes
+mode 0600 (env values can be sensitive). It keeps `config.json.bak` (the previous version) and
+`config.json.orig` (the first version it ever overwrote, never touched again, so a hand-written
+config survives any number of edits), both 0600. A config that is a symlink (say, into a
+dotfiles repo) is written through to the real file instead of being replaced by a copy. The
+menu picks the change up immediately.
+
+A `command` is an argv array and is executed directly, never by a shell (tmux would otherwise
+hand a one-element command to `sh`, so those go through `env --`). Arguments that contain a
+NUL, or are exactly `;` or end with `;` (tmux reads that as the end of the command and would
+parse what follows as a tmux command), are rejected, as is a program name containing `=`. "Insert example" adds the two presets people ask for first;
 replace the placeholder values.
 
 Worktrees: Claude has a flag, so `{"id": "claude-worktree", "label": "Claude (worktree)",

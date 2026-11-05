@@ -7,10 +7,12 @@
 //  - claude: not fatal, the Claude presets just show "not installed".
 
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 
 /** @typedef {{ major: number, minor: number }} Version */
 /** @typedef {{ tool: string, level: "ok" | "warn" | "fatal", message: string }} Finding */
-/** @typedef {(cmd: string, args: string[]) => { status: number | null, stdout: string, missing: boolean }} Run */
+/** @typedef {(cmd: string, args: string[]) => { status: number | null, stdout: string, missing: boolean, timedOut?: boolean }} Run */
 
 /** @type {Version} */
 export const MIN_TMUX = { major: 3, minor: 2 };
@@ -63,7 +65,15 @@ export function installHint(tool, platform) {
 /** @type {Run} */
 const defaultRun = (cmd, args) => {
   const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 5000 });
-  return { status: r.status, stdout: `${r.stdout ?? ""}${r.stderr ?? ""}`, missing: r.error !== undefined };
+  const code = r.error && "code" in r.error ? r.error.code : undefined;
+  // Distinguish "not installed" from "slow": a cold python3 or claude on a loaded Mac can exceed
+  // the timeout, and calling that "not found" gives the wrong advice (or blocks a launch).
+  return {
+    status: r.status,
+    stdout: `${r.stdout ?? ""}${r.stderr ?? ""}`,
+    missing: code === "ENOENT",
+    timedOut: code === "ETIMEDOUT",
+  };
 };
 
 /**
@@ -75,8 +85,16 @@ export function checkEnvironment({ run = defaultRun, platform = process.platform
   const findings = [];
 
   const tmux = run("tmux", ["-V"]);
-  if (tmux.missing || tmux.status !== 0) {
+  if (tmux.timedOut) {
+    findings.push({ tool: "tmux", level: "warn", message: "tmux did not answer `tmux -V` within 5s; continuing" });
+  } else if (tmux.missing) {
     findings.push({ tool: "tmux", level: "fatal", message: `tmux not found: ${installHint("tmux", platform)}` });
+  } else if (tmux.status !== 0) {
+    findings.push({
+      tool: "tmux",
+      level: "fatal",
+      message: `\`tmux -V\` exited with status ${tmux.status}: ${installHint("tmux", platform)}`,
+    });
   } else {
     const v = parseTmuxVersion(tmux.stdout);
     if (v === null) {
@@ -97,11 +115,19 @@ export function checkEnvironment({ run = defaultRun, platform = process.platform
   }
 
   const python = run("python3", ["--version"]);
-  if (python.missing || python.status !== 0) {
+  if (python.timedOut) {
+    findings.push({
+      tool: "python3",
+      level: "warn",
+      message: "python3 did not answer `python3 --version` within 5s; continuing",
+    });
+  } else if (python.missing || python.status !== 0) {
+    // On macOS without the command line tools, /usr/bin/python3 is a stub that exits non-zero
+    // (and pops an install dialog), which is why this is not simply "not found".
     findings.push({
       tool: "python3",
       level: "fatal",
-      message: `python3 not found: ${installHint("python3", platform)}`,
+      message: `python3 not usable: ${installHint("python3", platform)}`,
     });
   } else {
     const v = parsePythonVersion(python.stdout);
@@ -117,7 +143,13 @@ export function checkEnvironment({ run = defaultRun, platform = process.platform
   }
 
   const claude = run("claude", ["--version"]);
-  if (claude.missing || claude.status !== 0) {
+  if (claude.timedOut) {
+    findings.push({
+      tool: "claude",
+      level: "warn",
+      message: "claude did not answer `claude --version` within 5s; continuing",
+    });
+  } else if (claude.missing || claude.status !== 0) {
     findings.push({
       tool: "claude",
       level: "warn",
@@ -128,6 +160,31 @@ export function checkEnvironment({ run = defaultRun, platform = process.platform
   }
 
   return findings;
+}
+
+/**
+ * Whether the Electron binary is actually there. The most likely failure on a clean machine is
+ * a skipped download: `ignore-scripts=true` in .npmrc, a package manager that blocks dependency
+ * build scripts, or an offline install. The tmux/python/claude checks cannot see that, so
+ * without this `--check` would print all-clear and the real launch would then fail.
+ * @param {{ load?: () => unknown, exists?: (p: string) => boolean, installScript?: string }} [opts]
+ * @returns {Finding}
+ */
+export function checkElectron({ load, exists = existsSync, installScript = "node_modules/electron/install.js" } = {}) {
+  const hint = `its download did not run (check for ignore-scripts in .npmrc, or a package manager that blocks build scripts); fetch it with: node ${installScript}`;
+  try {
+    const electronPath = (load ?? (() => createRequire(import.meta.url)("electron")))();
+    if (typeof electronPath !== "string") {
+      return { tool: "electron", level: "fatal", message: `could not locate the Electron binary: ${hint}` };
+    }
+    if (!exists(electronPath)) {
+      return { tool: "electron", level: "fatal", message: `Electron binary missing at ${electronPath}: ${hint}` };
+    }
+    return { tool: "electron", level: "ok", message: "electron" };
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    return { tool: "electron", level: "fatal", message: `Electron is not installed correctly (${why}): ${hint}` };
+  }
 }
 
 /** @param {Finding[]} findings */

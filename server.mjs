@@ -21,12 +21,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createFeed } from "./cw_feed.mjs";
+import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import {
   commandAvailable,
   createTmux,
-  errCode,
-  errMessage,
-  isJsonObject,
   listDir,
   loadConfig,
   RequestError,
@@ -198,7 +196,7 @@ function errorBody(err) {
   return [
     502,
     {
-      error: String((isJsonObject(err) ? err.stderr || err.message : undefined) || err)
+      error: String(errStderr(err) || errMessage(err))
         .trim()
         .slice(0, 300),
     },
@@ -243,7 +241,7 @@ async function handleLauncherApi(req, res, url) {
       const launcher = cfg.launchers.find((l) => l.id === body.launcher);
       if (!launcher) throw new RequestError(`unknown launcher ${JSON.stringify(body.launcher)}`);
       if (!(await commandAvailable(launcher.command)))
-        throw new RequestError(`${launcher.command?.[0]} was not found on PATH`);
+        throw new RequestError(`${launcher.command?.[0] ?? launcher.label} was not found on PATH`);
       const { abs } = await resolveInRoot(cfg.root, body.path ?? "");
       sendJson(res, 200, await tmux.launch({ cwd: abs, launcher }));
     } else if (path === "/api/terminals/kill") {

@@ -700,15 +700,17 @@
   treeList.addEventListener("click", (e) => {
     const path = pathOf(e.target);
     if (path === undefined) return;
-    if (closestFrom(e, ".more")) {
-      const rect = closestFrom(e, ".more").getBoundingClientRect();
+    const more = closestFrom(e, ".more");
+    if (more) {
+      const rect = more.getBoundingClientRect();
       showMenu(path, rect.left, rect.bottom);
       return;
     }
-    if (!closestFrom(e, ".node")) return;
+    const row = closestFrom(e, ".noderow");
+    if (!row || !closestFrom(e, ".node")) return;
     // Delay the toggle so a double-click does not also expand/collapse twice.
     clearTimeout(clickTimer);
-    if (closestFrom(e, ".noderow").dataset.leaf === "1") return; // nothing to expand
+    if (row.dataset.leaf === "1") return; // nothing to expand
     clickTimer = setTimeout(() => toggleNode(path), 220);
   });
   treeList.addEventListener("dblclick", (e) => {

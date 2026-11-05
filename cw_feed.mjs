@@ -88,6 +88,8 @@
  */
 
 /** @type {Stage[]} */
+import { errMessage, isJsonObject } from "./errors.mjs";
+
 export const STAGES = ["harden", "plan", "impl", "review", "finalize"];
 /** @type {Set<string>} */
 const RECOMMENDS = new Set(["WAIT", "PEEK", "STOP"]);
@@ -99,12 +101,6 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const BENIGN_SKIP_REASONS = new Set(["no_pending"]);
 export const LANE_CAP_SKIP_REASON = "lane_cap_blocked";
 const TAG_MAX_CHARS = 14;
-
-/**
- * @param {unknown} v
- * @returns {v is JsonObject}
- */
-const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /**
  * @param {unknown} raw
@@ -138,15 +134,6 @@ const numOr0 = (raw) => (typeof raw === "number" && Number.isFinite(raw) ? raw :
  * @returns {string | null}
  */
 const strOrNull = (raw) => (raw === null || raw === undefined ? null : String(raw));
-
-/**
- * Same text the old `String(err?.message ?? err)` produced, for an `unknown` catch value.
- * @param {unknown} err
- * @returns {string}
- */
-function errMessage(err) {
-  return String((isObj(err) ? err.message : undefined) ?? err);
-}
 
 // Preserves absent-vs-zero; a malformed value and an absent one both read null.
 // `true`/`false` are not 1/0.
@@ -241,7 +228,7 @@ function clientFromStatus(name, row) {
  * @param {[string, unknown]} entry
  * @returns {entry is [string, JsonObject]}
  */
-const isObjEntry = (entry) => isObj(entry[1]);
+const isObjEntry = (entry) => isJsonObject(entry[1]);
 
 // Pure projection from the three payloads. Reads only the keys it needs, so
 // fields cw grows later are ignored rather than rejected.
@@ -256,19 +243,19 @@ export function parseSnapshot({ tasks = [], peek = [], status = {}, sessions = [
   /** @type {Map<string, string | null>} */
   const surfaceBy = new Map();
   for (const row of sessions) {
-    if (isObj(row) && row.id != null) surfaceBy.set(String(row.id), strOrNull(row.surface_ref));
+    if (isJsonObject(row) && row.id != null) surfaceBy.set(String(row.id), strOrNull(row.surface_ref));
   }
   /** @type {Map<string, JsonObject>} */
   const peekBy = new Map();
   for (const row of peek) {
-    if (isObj(row)) peekBy.set(keyOf(String(row.ticket ?? "?"), String(row.client ?? "?")), row);
+    if (isJsonObject(row)) peekBy.set(keyOf(String(row.ticket ?? "?"), String(row.client ?? "?")), row);
   }
   /** @type {Ticket[]} */
   const tickets = [];
   /** @type {Set<string>} */
   const seen = new Set();
   for (const row of tasks) {
-    if (!isObj(row)) continue;
+    if (!isJsonObject(row)) continue;
     const ticketId = String(row.ticket_id ?? "?");
     const client = String(row.client ?? "?");
     const key = keyOf(ticketId, client);
@@ -284,7 +271,7 @@ export function parseSnapshot({ tasks = [], peek = [], status = {}, sessions = [
     if (!seen.has(key)) tickets.push(ticketFromPeekOnly(row));
   }
   for (const t of tickets) t.surface = t.session === null ? null : (surfaceBy.get(t.session) ?? null);
-  const clients = isObj(status)
+  const clients = isJsonObject(status)
     ? Object.entries(status)
         .filter(isObjEntry)
         .map(([name, row]) => clientFromStatus(name, row))
@@ -393,7 +380,7 @@ export function buildView({ tickets, clients }) {
 const SOURCES = {
   tasks: { args: ["dev-queue", "tasks", "--json"], valid: Array.isArray },
   peek: { args: ["queue", "peek", "--json"], valid: Array.isArray },
-  status: { args: ["dev-queue", "status", "--json"], valid: isObj },
+  status: { args: ["dev-queue", "status", "--json"], valid: isJsonObject },
   sessions: { args: ["session", "list", "--json"], valid: Array.isArray },
 };
 

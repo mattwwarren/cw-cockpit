@@ -13,6 +13,7 @@ import { constants } from "node:fs";
 import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, sep } from "node:path";
+import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 
 /**
  * An argv-only launch preset. `command: null` means the login shell.
@@ -47,7 +48,7 @@ import { basename, delimiter, isAbsolute, join, sep } from "node:path";
 
 /** @typedef {(file: string, args: string[], opts?: ExecOpts) => Promise<ExecResult>} Run */
 
-/** @typedef {Record<string, unknown>} JsonObject */
+/** @typedef {import("./errors.mjs").JsonObject} JsonObject */
 
 export const SESSION_RE = /^cockpit-[a-z0-9-]{1,40}$/;
 export const SOCKET_RE = /^[a-z0-9-]{1,40}$/;
@@ -65,41 +66,6 @@ function isUnsafeName(name) {
     if (ch === ";" || code < 0x20 || code === 0x7f) return true;
   }
   return false;
-}
-
-/**
- * @param {unknown} v
- * @returns {v is JsonObject}
- */
-export function isJsonObject(v) {
-  return v !== null && typeof v === "object" && !Array.isArray(v);
-}
-
-/**
- * Message of an `unknown` catch value: `String(err?.message ?? err)`.
- * @param {unknown} err
- * @returns {string}
- */
-export function errMessage(err) {
-  return String((isJsonObject(err) ? err.message : undefined) ?? err);
-}
-
-/**
- * `err.code` of an `unknown` catch value (Node system errors carry a string code).
- * @param {unknown} err
- * @returns {unknown}
- */
-export function errCode(err) {
-  return isJsonObject(err) ? err.code : undefined;
-}
-
-/**
- * `err.stderr` of an `unknown` catch value, as text ("" when absent).
- * @param {unknown} err
- * @returns {string}
- */
-export function errStderr(err) {
-  return isJsonObject(err) ? String(err.stderr ?? "") : "";
 }
 
 export class RequestError extends Error {

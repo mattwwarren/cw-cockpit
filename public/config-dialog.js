@@ -119,6 +119,12 @@
   let inFlight = 0; // validate/save requests that gate the Save button
   let saving = false;
   let timer = 0;
+  // Bumped on every open and every close. Async work captures it at start and drops its
+  // results (and its inFlight/saving bookkeeping, which open() already reset) when it changed.
+  let gen = 0;
+  // True while the file does not exist yet, or after "Reset to defaults": Save is allowed even
+  // though the text equals what was loaded, so a first-time user can write the template.
+  let forceDirty = false;
 
   function build() {
     const style = document.createElement("style");
@@ -211,7 +217,7 @@
 
   function canSave() {
     if (!ui || ui.msg.hidden === false) return false;
-    return validOk && validatedText === ui.area.value && isDirty() && inFlight === 0 && !saving;
+    return validOk && validatedText === ui.area.value && (isDirty() || forceDirty) && inFlight === 0 && !saving;
   }
 
   function refreshButtons() {
@@ -270,12 +276,13 @@
     if (!ui) return;
     const text = ui.area.value;
     const mine = ++seq;
+    const g = gen;
     inFlight++;
     refreshButtons();
     try {
       const res = await postJson(`/api/config/validate?${q}`, { text });
       const data = await res.json();
-      if (mine !== seq || !ui) return; // a newer edit superseded this response
+      if (g !== gen || mine !== seq || !ui) return; // closed/reopened, or a newer edit superseded this
       if (!res.ok && !Array.isArray(data.problems)) {
         validOk = false;
         validatedText = null;
@@ -286,13 +293,15 @@
         showResult(data);
       }
     } catch (err) {
-      if (mine !== seq) return;
+      if (g !== gen || mine !== seq) return;
       validOk = false;
       validatedText = null;
       setStatus("bad", [`could not reach the cockpit server to validate: ${errText(err)}`]);
     } finally {
-      inFlight--;
-      refreshButtons();
+      if (g === gen) {
+        inFlight--; // a previous generation's count was already reset by open()
+        refreshButtons();
+      }
     }
   }
 
@@ -356,7 +365,8 @@
     if (!ui) return;
     ui.area.value = defaultText;
     setHint("");
-    // Mark changed even when the defaults equal the loaded text.
+    // Saving must stay possible even when the defaults equal the loaded text.
+    forceDirty = true;
     onInput();
     ui.area.focus();
   }
@@ -368,8 +378,11 @@
   }
 
   function onClosed() {
+    // The close event is queued, so it can arrive after a quick reopen; that open owns the state.
+    if (ui?.dialog.open) return;
     clearTimeout(timer);
     seq++;
+    gen++;
     const back = opener;
     opener = null;
     if (back && typeof back.focus === "function" && document.contains(back)) back.focus();
@@ -378,6 +391,7 @@
   async function doSave() {
     if (!ui || !canSave()) return;
     const text = ui.area.value;
+    const g = gen;
     saving = true;
     seq++; // drop any pending validation; the save response is authoritative
     clearTimeout(timer);
@@ -387,11 +401,19 @@
       const res = await postJson(`/api/config?${q}`, { text });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.saved) {
+        if (g !== gen) {
+          // The dialog was closed (and maybe reopened) meanwhile; the file did change on disk.
+          window.dispatchEvent(new CustomEvent("cockpit:config-saved"));
+          return;
+        }
         loadedText = text; // so closing does not ask about discarding
+        forceDirty = false;
+        saving = false;
         ui.dialog.close();
         window.dispatchEvent(new CustomEvent("cockpit:config-saved"));
         return;
       }
+      if (g !== gen) return;
       validOk = false;
       validatedText = null;
       if (Array.isArray(data.problems) && data.problems.length) {
@@ -400,10 +422,13 @@
         setStatus("bad", [data.error ?? `save failed (HTTP ${res.status})`]);
       }
     } catch (err) {
+      if (g !== gen) return;
       setStatus("bad", [`could not reach the cockpit server to save: ${errText(err)}`]);
     } finally {
-      saving = false;
-      refreshButtons();
+      if (g === gen) {
+        saving = false;
+        refreshButtons();
+      }
     }
   }
 
@@ -427,7 +452,9 @@
     validatedText = null;
     inFlight = 0;
     saving = false;
+    forceDirty = false;
     seq++;
+    const g = ++gen;
     ui.msg.hidden = true;
     ui.body.hidden = false;
     ui.save.hidden = false;
@@ -444,7 +471,7 @@
     try {
       const res = await fetch(`/api/config?${q}`);
       const data = await res.json().catch(() => ({}));
-      if (!ui) return;
+      if (!ui || g !== gen) return; // closed or reopened while loading
       if (!res.ok) {
         ui.path.textContent = "";
         showBlocked(data.error ?? `could not load the config (HTTP ${res.status})`);
@@ -455,6 +482,7 @@
       defaultText = data.defaultText ?? "";
       ui.path.textContent = data.path ?? "";
       ui.isNew.hidden = !!data.exists;
+      forceDirty = !data.exists; // a file that is not on disk yet can be saved as-is
       ui.area.disabled = false;
       ui.area.value = loadedText;
       ui.area.focus();
@@ -462,7 +490,7 @@
       ui.area.scrollTop = 0;
       await validateNow();
     } catch (err) {
-      if (!ui) return;
+      if (!ui || g !== gen) return;
       ui.path.textContent = "";
       showBlocked(`Could not reach the cockpit server: ${errText(err)}`);
       ui.close.focus();

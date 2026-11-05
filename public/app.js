@@ -19,12 +19,25 @@
   const tabList = []; // {el, main, dot, label, view, root, focus}
   let activeTab = null;
   let agents = [];
+  // Restore waits until each source has been ATTEMPTED once (settled), whether or not it
+  // succeeded: otherwise a user without `claude` (/api/agents answers 502) never restores
+  // or saves a layout. The *Ok flags say which sources can be trusted as "session gone".
   let agentsOk = false;
+  let agentsSettled = false;
   let terminalsOk = false;
+  let terminalsSettled = false;
+  let launchersSettled = false;
   let restored = false;
   let cw = { ready: false, stale: true, clients: [], sources: {} };
   let terminals = []; // cockpit-hosted tmux sessions
   let lastSignature = "";
+  const LAN_TERMINALS_OFF = "terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)";
+
+  // Force the next renderList() to rebuild the rail (the active-row highlight or layout changed).
+  function invalidateRail() {
+    lastSignature = "";
+    renderList();
+  }
 
   // xterm stylesheet is token-gated like everything else, so link it with the token.
   const xtermCss = document.getElementById("xtermcss");
@@ -281,12 +294,15 @@
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       agents = await r.json();
       agentsOk = true;
+      agentsSettled = true;
       errEl.textContent = "";
       renderList();
       updateTabs();
       tryRestore();
     } catch (e) {
       errEl.textContent = `agents poll failed: ${e.message}`;
+      agentsSettled = true;
+      tryRestore();
     }
   }
 
@@ -362,8 +378,8 @@
     return agents.find((x) => x.id === sid)?.cwd ?? "";
   }
 
-  // Absolute directory -> path relative to the workspace root ("" = root, also
-  // the fallback for unknown directories and ones outside the root).
+  // Absolute directory -> path relative to the workspace root. "" = the root itself (or an
+  // unknown, empty directory); null = a directory that is not under the root and cannot be mapped.
   function relDir(dir) {
     if (!dir) return "";
     // tmux records a session's directory as a realpath; the configured root may be a symlink
@@ -374,7 +390,7 @@
       if (dir === root) return "";
       if (dir.startsWith(`${root}/`)) return dir.slice(root.length + 1);
     }
-    return "";
+    return null;
   }
 
   function applyRatio(split) {
@@ -463,9 +479,15 @@
       `${proto}://${location.host}/pty?kind=${pane.kind}&id=${encodeURIComponent(pane.sid)}&${dims}&${q}`,
     );
     ws.binaryType = "arraybuffer";
+    // A reattach replaces the socket. Swap first, then close the old one; every listener
+    // ignores a socket that is no longer pane.ws, so the old socket's "close" cannot paint
+    // "connection closed" over the live session and two sockets never write into one terminal.
+    const prev = pane.ws;
     pane.ws = ws;
+    prev?.close();
     pane.banner.classList.remove("show");
     ws.addEventListener("message", (ev) => {
+      if (pane.closed || pane.ws !== ws) return;
       if (typeof ev.data === "string") {
         const msg = JSON.parse(ev.data);
         if (msg.type === "exit") {
@@ -477,6 +499,7 @@
       pane.term.write(new Uint8Array(ev.data));
     });
     ws.addEventListener("close", () => {
+      if (pane.ws !== ws) return;
       if (!pane.closed && !pane.banner.classList.contains("show")) {
         pane.banner.textContent = "connection closed. Tap here to reattach.";
         pane.banner.classList.add("show");
@@ -626,8 +649,7 @@
     if (focusTerm && tab === activeTab && pane.mounted) pane.term.focus();
     if (changed) {
       refreshTab(tab);
-      lastSignature = ""; // active row highlight changed
-      renderList();
+      invalidateRail(); // active row highlight changed
       saveLayout();
     }
   }
@@ -645,8 +667,7 @@
       tab.el.scrollIntoView({ block: "nearest", inline: "nearest" });
       focusPane(tab.focus);
     }
-    lastSignature = "";
-    renderList();
+    invalidateRail();
     saveLayout();
   }
 
@@ -678,7 +699,9 @@
     return tab;
   }
 
+  // Idempotent: removePane disposes a pane and closeTab then disposes every leaf again.
   function disposePane(pane) {
+    if (pane.closed) return;
     pane.closed = true;
     pane.ro?.disconnect();
     pane.ws?.close();
@@ -721,8 +744,7 @@
     markFocus(tab);
     refreshTab(tab);
     if (tab === activeTab && tab.focus.mounted) tab.focus.term.focus();
-    lastSignature = "";
-    renderList();
+    invalidateRail();
     saveLayout();
   }
 
@@ -796,12 +818,17 @@
     return null;
   }
 
-  // The live session behind a saved pane, or null when it is gone.
+  // The live session behind a saved pane, or null when it is gone OR its source cannot be
+  // trusted right now (agents failed, terminals failed, or terminals are off on a LAN bind
+  // where /api/terminals answers an empty list). Skipped panes are not "gone": restore never
+  // writes storage (see tryRestore), so they stay in the stored spec untouched.
   function liveSpec(kind, sid, savedLabel) {
     if (kind === "tmux") {
+      if (!terminalsOk || !launchInfo.shellAccess) return null;
       const term = terminals.find((x) => x.name === sid);
       return term ? { kind, id: sid, label: term.label, dot: "working" } : null;
     }
+    if (!agentsOk) return null;
     const a = agents.find((x) => x.id === sid);
     return a && isAttachable(a) ? { kind, id: sid, label: savedLabel, dot: dotClass(a) } : null;
   }
@@ -839,12 +866,18 @@
     if (!activeTab) activateTab(wanted ?? tabList[0] ?? null);
   }
 
-  // Restore only once both session lists have arrived, so "session gone" is a fact.
+  // Restore once every source (agents, terminals, launcher info) has been attempted. A source
+  // that failed is not treated as "session gone": its panes are skipped, not pruned.
+  // Restore deliberately does NOT call saveLayout(): the stored layout is only rewritten by a
+  // user action (split, close, resize, focus, tab switch, new tab). So a restore that skipped
+  // panes (claude missing, terminals off on a LAN bind, tmux momentarily empty at startup)
+  // never replaces the saved layout with the reduced one. `restored` flips only AFTER
+  // restoreLayout() so the activateTab() calls inside it cannot save either. Limit: once the
+  // user does change the layout, the skipped panes are no longer in what gets saved.
   function tryRestore() {
-    if (restored || !agentsOk || !terminalsOk) return;
-    restored = true;
+    if (restored || !agentsSettled || !terminalsSettled || !launchersSettled) return;
     restoreLayout();
-    saveLayout();
+    restored = true;
   }
 
   // Phone key bar: touch keyboards have no Esc / Ctrl / arrows / Shift+Tab.
@@ -874,14 +907,17 @@
   async function pollTerminals() {
     try {
       const r = await fetch(`/api/terminals?${q}`);
-      if (!r.ok) return;
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
       terminals = (await r.json()).terminals ?? [];
       terminalsOk = true;
+      terminalsSettled = true;
       renderList();
       updateTabs();
       tryRestore();
     } catch {
-      /* next poll */
+      // next poll; but the first attempt settling (even failed) lets restore proceed
+      terminalsSettled = true;
+      tryRestore();
     }
   }
 
@@ -956,10 +992,12 @@
           `config: ${launchInfo.warnings[0]}${launchInfo.warnings.length > 1 ? ` (+${launchInfo.warnings.length - 1} more)` : ""}`,
           true,
         );
-      else if (!launchInfo.shellAccess)
-        setTreeMsg("terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)");
+      else if (!launchInfo.shellAccess) setTreeMsg(LAN_TERMINALS_OFF);
     } catch (e) {
       setTreeMsg(`launchers: ${e.message}`, true);
+    } finally {
+      launchersSettled = true;
+      tryRestore();
     }
   }
 
@@ -1157,26 +1195,32 @@
     }
   }
   function launchDefault(path) {
-    if (!launchInfo.shellAccess)
-      return setTreeMsg("terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)", true);
+    if (!launchInfo.shellAccess) return setTreeMsg(LAN_TERMINALS_OFF, true);
     if (!launchInfo.default) return setTreeMsg("no default launcher configured", true);
     launch(path, launchInfo.default);
   }
 
   // -- split a pane: new session in the same directory, as a sibling in the layout --
-  // The plain "Terminal" launcher when the config has one, else the default.
-  const quickLauncher = () => (launchInfo.launchers.some((l) => l.id === "terminal") ? "terminal" : launchInfo.default);
+  // A plain login shell: the preset with id "terminal" if it is a shell, else the first shell
+  // preset. Never falls back to the config default (that may be an agent such as claude).
+  const quickLauncher = () => {
+    const shells = launchInfo.launchers.filter((l) => l.shell === true);
+    return (shells.find((l) => l.id === "terminal") ?? shells[0])?.id ?? null;
+  };
 
   async function splitPane(pane, direction, launcherId) {
-    if (!launchInfo.shellAccess)
-      return reportError("terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)");
+    if (!launchInfo.shellAccess) return reportError(LAN_TERMINALS_OFF);
     const id = launcherId ?? quickLauncher();
-    if (!id) return reportError("no default launcher configured");
-    const path = relDir(pane.dir);
-    setTreeMsg(`splitting in ${path || launchRoot}…`);
+    if (!id) return reportError("no plain terminal preset; add one with command null in Edit launchers");
+    const mapped = relDir(pane.dir);
+    const path = mapped ?? "";
+    // "Same directory" cannot be honored for a directory outside the root: say so, launch in the root.
+    const notice = mapped === null ? `${shortCwd(pane.dir)} is outside the workspace root; opened in the root` : "";
+    setTreeMsg(notice || `splitting in ${path || launchRoot}…`);
     try {
       const body = await requestLaunch(path, id);
-      setTreeMsg("");
+      if (notice) reportError(notice);
+      else setTreeMsg("");
       await pollTerminals();
       const spec = { kind: "tmux", id: body.name, label: body.label, dot: "working" };
       if (pane.closed || !pane.tab) return openSession(spec); // the source pane went away meanwhile
@@ -1230,7 +1274,7 @@
   // -- + button: pick a launcher for the focused pane's directory, open in a new tab --
   const addTabBtn = document.getElementById("addtab");
   addTabBtn.addEventListener("click", () => {
-    const path = relDir(activeTab?.focus?.dir ?? "");
+    const path = relDir(activeTab?.focus?.dir ?? "") ?? "";
     const rect = addTabBtn.getBoundingClientRect();
     showLauncherMenu({
       title: `new tab · ${path || launchRoot}`,
@@ -1241,8 +1285,15 @@
   });
 
   document.getElementById("treeconfig").addEventListener("click", openConfigEditor);
-  addEventListener("cockpit:config-saved", () => {
-    refreshLaunchers();
+  // A saved config may have changed `root`: the cached tree, the root row's name and any open
+  // launcher menu all describe the old root. refreshLaunchers() recomputes launchRoot.
+  addEventListener("cockpit:config-saved", async () => {
+    await refreshLaunchers();
+    closeMenu();
+    nodes.clear();
+    nodes.set("", { open: true, entries: [], loaded: false });
+    renderTree();
+    loadNode("");
   });
 
   // -- tree gestures: click = browse, double-click = default launcher,

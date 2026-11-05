@@ -244,7 +244,13 @@ async function handleLauncherApi(req, res, url) {
     if (path === "/api/launchers") {
       const cfg = await loadConfig(CONFIG_PATH);
       const launchers = await Promise.all(
-        cfg.launchers.map(async (l) => ({ id: l.id, label: l.label, available: await commandAvailable(l.command) })),
+        cfg.launchers.map(async (l) => ({
+          id: l.id,
+          label: l.label,
+          available: await commandAvailable(l.command),
+          // A plain login shell (`command: null`): what a one-click split should open.
+          shell: l.command === null,
+        })),
       );
       sendJson(res, 200, {
         root: cfg.root,

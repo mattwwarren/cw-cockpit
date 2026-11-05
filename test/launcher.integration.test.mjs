@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -411,6 +412,37 @@ test("a symlinked root: the server reports the resolved root, and a session's di
     const term = (await (await api("/api/terminals")).json()).terminals.find((x) => x.name === name);
     assert.ok(term.dir.startsWith(`${info.rootReal}/`), `${term.dir} should sit under the resolved root`);
     assert.ok(!term.dir.startsWith(`${info.root}/`), "and not under the symlinked path");
+    await api("/api/terminals/kill", { method: "POST", body: { name } });
+  });
+});
+
+test("a single-element command runs by direct exec, never through a shell", { skip }, async () => {
+  // tmux hands a command given as ONE argument to a shell, which would split "my tool" into
+  // `my` with argument `tool`. Direct exec runs the program actually named "my tool".
+  const binDir = join(tmp, "bin-with-space");
+  mkdirSync(binDir, { recursive: true });
+  const exe = join(binDir, "my tool");
+  writeFileSync(exe, "#!/bin/sh\necho DIRECT-EXEC-OK\nsleep 5\n");
+  chmodSync(exe, 0o755);
+  const file = join(tmp, "direct-exec", "config.json");
+  mkdirSync(join(file, ".."), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({ root, default: "sp", launchers: [{ id: "sp", label: "Space", command: ["my tool"] }] }),
+  );
+  await withServer({ COCKPIT_CONFIG: file, PATH: `${binDir}:${process.env.PATH}` }, async () => {
+    const res = await api("/api/launch", { method: "POST", body: { path: "proj", launcher: "sp" } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const { name } = await res.json();
+    let screen = "";
+    const seen = await until(() => {
+      screen = execFileSync("tmux", ["-L", SOCKET, "capture-pane", "-p", "-t", `=${name}:`], { encoding: "utf8" });
+      return screen.includes("DIRECT-EXEC-OK");
+    });
+    assert.ok(
+      seen,
+      `the program named "my tool" should have run directly; pane shows: ${JSON.stringify(screen.trim())}`,
+    );
     await api("/api/terminals/kill", { method: "POST", body: { name } });
   });
 });

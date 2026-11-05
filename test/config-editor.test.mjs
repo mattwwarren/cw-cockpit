@@ -1,5 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -120,6 +131,26 @@ test("validation: a clean config reports what it resolves to", async () => {
   });
 });
 
+test("validation: values tmux or the OS cannot take are refused (NUL, trailing ';', '=' in the program)", async () => {
+  const bad = (launcher) => problemsOf(good({ launchers: [{ id: "a", command: null, ...launcher }] }));
+  assert.match(await bad({ command: ["x\u0000y"] }), /NUL character/);
+  assert.match(await bad({ command: ["sh", "-c", "true", ";"] }), /command separator/, "a lone ';' argument");
+  assert.match(await bad({ command: ["sh", "echo hi;"] }), /command separator/, "an argument ending in ';'");
+  assert.match(await bad({ command: ["A=b", "x"] }), /may not contain '='/);
+  assert.match(await bad({ command: ["x"], env: { A: "a\u0000b" } }), /env\.A ignored \(value contains a NUL/);
+  assert.match(await bad({ command: ["x"], env: { A: "oops;" } }), /env\.A ignored \(value ends with ';'/);
+  assert.match(await bad({ command: ["x"], label: "bad\u0000label" }), /label contains a NUL/);
+  assert.equal(
+    (
+      await validateConfigText(good({ launchers: [{ id: "ok", command: ["x", "--flag=1"], env: { A: "b=c" } }] }), {
+        home,
+      })
+    ).ok,
+    true,
+    "'=' is fine in arguments and values",
+  );
+});
+
 // ---- saving ----
 
 const path = (name) => join(tmp, name, "cw-cockpit", "config.json");
@@ -133,14 +164,61 @@ test("save: writes atomically with 0600, adds a trailing newline, creates parent
   assert.deepEqual(readdirSync(join(p, "..")), ["config.json"], "no temp files left behind");
 });
 
-test("save: keeps exactly one .bak of the previous file", async () => {
+test("save: .bak is the previous version; .orig is the first version ever overwritten and never changes", async () => {
   const p = path("backup");
+  const v = [good(), good({ default: "terminal" }), good({ default: "codex" }), good({ default: "opencode" })];
+  for (const text of v) await saveConfigText(p, text, { home });
+  assert.equal(readFileSync(p, "utf8"), `${v[3]}\n`);
+  assert.equal(readFileSync(`${p}.bak`, "utf8"), `${v[2]}\n`, ".bak is the immediately previous version");
+  assert.equal(readFileSync(`${p}.orig`, "utf8"), `${v[0]}\n`, "the first version survives later saves");
+  assert.deepEqual(readdirSync(join(p, "..")).sort(), ["config.json", "config.json.bak", "config.json.orig"]);
+});
+
+test("save: backups are 0600 even when the config they copy was 0644", async () => {
+  const p = path("modes");
+  mkdirSync(join(p, ".."), { recursive: true });
+  writeFileSync(p, good());
+  chmodSync(p, 0o644);
   await saveConfigText(p, good({ default: "terminal" }), { home });
-  await saveConfigText(p, good(), { home });
-  assert.equal(readFileSync(`${p}.bak`, "utf8"), `${good({ default: "terminal" })}\n`);
-  await saveConfigText(p, good({ launchers: [{ id: "z", command: null }] }), { home });
-  assert.equal(readFileSync(`${p}.bak`, "utf8"), `${good()}\n`, "the .bak is replaced, not accumulated");
-  assert.deepEqual(readdirSync(join(p, "..")).sort(), ["config.json", "config.json.bak"]);
+  for (const f of [p, `${p}.bak`, `${p}.orig`]) assert.equal(statSync(f).mode & 0o777, 0o600, f);
+});
+
+test("save: a symlink planted at .bak or .orig is replaced, never written through", async () => {
+  const p = path("planted");
+  mkdirSync(join(p, ".."), { recursive: true });
+  writeFileSync(p, good());
+  for (const [name, victim] of [
+    ["bak", "victim-bak.txt"],
+    ["orig", "victim-orig.txt"],
+  ]) {
+    writeFileSync(join(p, "..", victim), "VICTIM");
+    symlinkSync(join(p, "..", victim), `${p}.${name}`);
+  }
+  await saveConfigText(p, good({ default: "terminal" }), { home });
+  assert.equal(
+    readFileSync(join(p, "..", "victim-bak.txt"), "utf8"),
+    "VICTIM",
+    ".bak must not write through a symlink",
+  );
+  assert.equal(lstatSync(`${p}.bak`).isSymbolicLink(), false);
+  assert.equal(readFileSync(`${p}.bak`, "utf8"), good());
+  // .orig is keep-the-first: an existing entry (here a planted link) is left alone, and nothing is written through it
+  assert.equal(readFileSync(join(p, "..", "victim-orig.txt"), "utf8"), "VICTIM");
+});
+
+test("save: a symlinked config stays a symlink and the REAL file is what changes", async () => {
+  const realDir = join(tmp, "dotfiles");
+  const linkDir = join(tmp, "linked", "cw-cockpit");
+  mkdirSync(realDir, { recursive: true });
+  mkdirSync(linkDir, { recursive: true });
+  writeFileSync(join(realDir, "target.json"), good());
+  symlinkSync(join(realDir, "target.json"), join(linkDir, "config.json"));
+  const next = good({ default: "terminal" });
+  assert.equal((await saveConfigText(join(linkDir, "config.json"), next, { home })).saved, true);
+  assert.equal(lstatSync(join(linkDir, "config.json")).isSymbolicLink(), true, "the link must survive");
+  assert.equal(readFileSync(join(realDir, "target.json"), "utf8"), `${next}\n`, "the real file is updated");
+  assert.equal(readFileSync(join(realDir, "target.json.bak"), "utf8"), good(), "backups sit beside the real file");
+  assert.deepEqual(readdirSync(linkDir), ["config.json"], "nothing is left in the link's directory");
 });
 
 test("save: invalid text never touches the file or creates a backup", async () => {

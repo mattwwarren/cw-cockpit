@@ -44,7 +44,14 @@ const freePort = () =>
 function startServer(extraEnv = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn("node", [SERVER], {
-      env: { ...process.env, PORT: String(port), COCKPIT_TOKEN: TOKEN, COCKPIT_CONFIG: configPath, COCKPIT_TMUX_SOCKET: SOCKET, ...extraEnv },
+      env: {
+        ...process.env,
+        PORT: String(port),
+        COCKPIT_TOKEN: TOKEN,
+        COCKPIT_CONFIG: configPath,
+        COCKPIT_TMUX_SOCKET: SOCKET,
+        ...extraEnv,
+      },
       stdio: ["ignore", "pipe", "pipe"],
     });
     servers.push(child);
@@ -74,7 +81,9 @@ const api = (path, { method = "GET", body, origin = base(), type = "application/
 
 function attach(name, { origin = base() } = {}) {
   return new Promise((resolve) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/pty?kind=tmux&id=${name}&rows=24&cols=80&t=${TOKEN}`, { headers: { origin } });
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/pty?kind=tmux&id=${name}&rows=24&cols=80&t=${TOKEN}`, {
+      headers: { origin },
+    });
     const session = { ws, text: "", exit: null };
     ws.on("message", (d, isBinary) => {
       if (isBinary) session.text += d.toString("utf8");
@@ -132,22 +141,43 @@ test("API guards: token, origin, content type, bad input", { skip }, async () =>
   assert.equal((await api("/api/launchers", { token: "wrong" })).status, 403);
   const post = (body, opts) => api("/api/launch", { method: "POST", body, ...opts });
   assert.equal((await post({ path: "proj", launcher: "echo" }, { origin: null })).status, 403, "no Origin");
-  assert.equal((await post({ path: "proj", launcher: "echo" }, { origin: "http://evil.example" })).status, 403, "foreign Origin");
-  assert.equal((await post({ path: "proj", launcher: "echo" }, { type: "text/plain" })).status, 415, "wrong content type");
+  assert.equal(
+    (await post({ path: "proj", launcher: "echo" }, { origin: "http://evil.example" })).status,
+    403,
+    "foreign Origin",
+  );
+  assert.equal(
+    (await post({ path: "proj", launcher: "echo" }, { type: "text/plain" })).status,
+    415,
+    "wrong content type",
+  );
   assert.equal((await post({ path: "..", launcher: "echo" })).status, 403, "path traversal");
   assert.equal((await post({ path: "/etc", launcher: "echo" })).status, 400, "absolute path");
   assert.equal((await post({ path: "proj", launcher: "rm -rf" })).status, 400, "unknown launcher");
   assert.equal((await post({ path: "proj", launcher: "ghost" })).status, 400, "command not on PATH");
-  assert.equal((await post({ path: "proj", command: ["sh"] })).status, 400, "client-supplied command is ignored (no launcher id)");
+  assert.equal(
+    (await post({ path: "proj", command: ["sh"] })).status,
+    400,
+    "client-supplied command is ignored (no launcher id)",
+  );
 });
 
 test("launchers + tree endpoints describe the workspace", { skip }, async () => {
   const l = await (await api("/api/launchers")).json();
   assert.equal(l.default, "echo");
-  assert.deepEqual(l.launchers.map((x) => [x.id, x.available]), [["echo", true], ["ghost", false]]);
+  assert.deepEqual(
+    l.launchers.map((x) => [x.id, x.available]),
+    [
+      ["echo", true],
+      ["ghost", false],
+    ],
+  );
   assert.equal(l.shellAccess, true);
   const t = await (await api("/api/tree?path=")).json();
-  assert.deepEqual(t.entries.map((e) => e.name), ["proj"]);
+  assert.deepEqual(
+    t.entries.map((e) => e.name),
+    ["proj"],
+  );
   assert.equal((await api("/api/tree?path=../..")).status, 403);
 });
 
@@ -166,7 +196,10 @@ test("launch -> attach -> detach -> server restart -> reattach: the session pers
   assert.ok(a, "attach opens");
   a.ws.send(JSON.stringify({ type: "input", data: "hello-persist\r" }));
   a.ws.send(JSON.stringify({ type: "input", data: "\u0002\r" }));
-  assert.ok(await until(() => a.text.includes("hello-persist")), `echo missing in: ${JSON.stringify(a.text.slice(-200))}`);
+  assert.ok(
+    await until(() => a.text.includes("hello-persist")),
+    `echo missing in: ${JSON.stringify(a.text.slice(-200))}`,
+  );
   assert.ok(await until(() => a.text.includes("^B")), "Ctrl-B reached the program instead of being eaten by tmux");
   a.ws.send(JSON.stringify({ type: "resize", rows: 30, cols: 100 }));
   const before = a.text.length;
@@ -175,12 +208,18 @@ test("launch -> attach -> detach -> server restart -> reattach: the session pers
   // detach: closing the socket must not end the session
   a.ws.close();
   await new Promise((r) => setTimeout(r, 400));
-  assert.ok((await (await api("/api/terminals")).json()).terminals.some((s) => s.name === name), "survives detach");
+  assert.ok(
+    (await (await api("/api/terminals")).json()).terminals.some((s) => s.name === name),
+    "survives detach",
+  );
 
   // restart the cockpit server: tmux holds the PTY, so the session survives
   await stopServer(servers[0]);
   servers[0] = await startServer();
-  assert.ok((await (await api("/api/terminals")).json()).terminals.some((s) => s.name === name), "survives server restart");
+  assert.ok(
+    (await (await api("/api/terminals")).json()).terminals.some((s) => s.name === name),
+    "survives server restart",
+  );
 
   const b = await attach(name);
   assert.ok(b, "reattach opens");
@@ -192,7 +231,10 @@ test("launch -> attach -> detach -> server restart -> reattach: the session pers
   assert.equal(kill.status, 200);
   assert.ok(!(await (await api("/api/terminals")).json()).terminals.some((s) => s.name === name), "gone after kill");
   assert.equal((await api("/api/terminals/kill", { method: "POST", body: { name } })).status, 404);
-  assert.equal((await api("/api/terminals/kill", { method: "POST", body: { name: "cockpit-x; kill-server" } })).status, 400);
+  assert.equal(
+    (await api("/api/terminals/kill", { method: "POST", body: { name: "cockpit-x; kill-server" } })).status,
+    400,
+  );
 });
 
 test("tmux attach refuses a foreign Origin and malformed names", { skip }, async () => {

@@ -50,7 +50,12 @@ export function expandHome(p, home = homedir()) {
 export async function commandAvailable(command, pathEnv = process.env.PATH ?? "") {
   if (command === null) return true;
   const bin = command[0];
-  const candidates = bin.includes("/") ? [bin] : pathEnv.split(delimiter).filter(Boolean).map((d) => join(d, bin));
+  const candidates = bin.includes("/")
+    ? [bin]
+    : pathEnv
+        .split(delimiter)
+        .filter(Boolean)
+        .map((d) => join(d, bin));
   for (const c of candidates) {
     try {
       await access(c, constants.X_OK);
@@ -101,15 +106,23 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
       }
       let command = null;
       if (l.command === null) command = null;
-      else if (Array.isArray(l.command) && l.command.length > 0 && l.command.every((a) => typeof a === "string") && l.command[0] !== "") {
+      else if (
+        Array.isArray(l.command) &&
+        l.command.length > 0 &&
+        l.command.every((a) => typeof a === "string") &&
+        l.command[0] !== ""
+      ) {
         command = l.command;
       } else {
-        warnings.push(`${where}.command must be null (login shell) or a non-empty argv array of strings, never a shell string; "${l.id}" skipped`);
+        warnings.push(
+          `${where}.command must be null (login shell) or a non-empty argv array of strings, never a shell string; "${l.id}" skipped`,
+        );
         continue;
       }
       const env = {};
       if (l.env !== undefined) {
-        if (l.env === null || typeof l.env !== "object" || Array.isArray(l.env)) warnings.push(`${where}.env must be an object; ignored`);
+        if (l.env === null || typeof l.env !== "object" || Array.isArray(l.env))
+          warnings.push(`${where}.env must be an object; ignored`);
         else {
           for (const [k, v] of Object.entries(l.env)) {
             if (ENV_KEY_RE.test(k) && typeof v === "string") env[k] = v;
@@ -140,7 +153,11 @@ export async function loadConfig(path, opts = {}) {
     text = await readFile(path, "utf8");
   } catch (err) {
     if (err.code === "ENOENT") return { ...normalizeConfig(undefined, opts), source: "defaults" };
-    return { ...normalizeConfig(undefined, opts), warnings: [`cannot read ${path}: ${err.message}`], source: "defaults" };
+    return {
+      ...normalizeConfig(undefined, opts),
+      warnings: [`cannot read ${path}: ${err.message}`],
+      source: "defaults",
+    };
   }
   try {
     return { ...normalizeConfig(JSON.parse(text), opts), source: path };
@@ -156,7 +173,8 @@ export async function loadConfig(path, opts = {}) {
 // absolute paths, `..`, NUL/control chars, ';', and symlinks that leave root.
 export async function resolveInRoot(root, rel = "") {
   if (typeof rel !== "string") throw new RequestError("path must be a string");
-  if (rel.startsWith("/") || rel.startsWith("\\")) throw new RequestError("path must be relative to the workspace root");
+  if (rel.startsWith("/") || rel.startsWith("\\"))
+    throw new RequestError("path must be relative to the workspace root");
   const parts = rel.split("/").filter((p) => p !== "" && p !== ".");
   for (const part of parts) {
     if (part === "..") throw new RequestError("path may not contain '..'", 403);
@@ -174,7 +192,8 @@ export async function resolveInRoot(root, rel = "") {
   } catch {
     throw new RequestError("no such directory", 404);
   }
-  if (abs !== realRoot && !abs.startsWith(realRoot + sep)) throw new RequestError("path escapes the workspace root", 403);
+  if (abs !== realRoot && !abs.startsWith(realRoot + sep))
+    throw new RequestError("path escapes the workspace root", 403);
   if (!(await stat(abs)).isDirectory()) throw new RequestError("not a directory", 400);
   return { abs, realRoot, rel: parts.join("/") };
 }
@@ -191,7 +210,9 @@ async function isGitRepo(abs) {
 async function hasSubdirs(abs) {
   try {
     const kids = await readdir(abs, { withFileTypes: true });
-    return kids.some((k) => k.isDirectory() && !k.name.startsWith(".") && !HIDDEN_DIRS.has(k.name) && !UNSAFE_NAME_RE.test(k.name));
+    return kids.some(
+      (k) => k.isDirectory() && !k.name.startsWith(".") && !HIDDEN_DIRS.has(k.name) && !UNSAFE_NAME_RE.test(k.name),
+    );
   } catch {
     return false;
   }
@@ -203,7 +224,9 @@ export async function listDir(root, rel = "") {
   const { abs, rel: cleanRel } = await resolveInRoot(root, rel);
   const kids = await readdir(abs, { withFileTypes: true });
   const dirs = kids
-    .filter((k) => k.isDirectory() && !k.name.startsWith(".") && !HIDDEN_DIRS.has(k.name) && !UNSAFE_NAME_RE.test(k.name))
+    .filter(
+      (k) => k.isDirectory() && !k.name.startsWith(".") && !HIDDEN_DIRS.has(k.name) && !UNSAFE_NAME_RE.test(k.name),
+    )
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
     .slice(0, MAX_ENTRIES);
   const entries = await Promise.all(
@@ -236,7 +259,11 @@ function execP(file, args, opts = {}) {
 const NO_SERVER_RE = /no server running|error connecting to|No such file or directory|failed to connect/i;
 
 export function slugOf(dirName) {
-  const slug = dirName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+  const slug = dirName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 24);
   return slug || "term";
 }
 
@@ -247,7 +274,15 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP } = {}) {
 
   async function list() {
     const sep = "\u001f";
-    const fmt = ["#{session_name}", "#{@cockpit_launcher}", "#{@cockpit_label}", "#{@cockpit_dir}", "#{session_attached}", "#{session_created}", "#{pane_current_command}"].join(sep);
+    const fmt = [
+      "#{session_name}",
+      "#{@cockpit_launcher}",
+      "#{@cockpit_label}",
+      "#{@cockpit_dir}",
+      "#{session_attached}",
+      "#{session_created}",
+      "#{pane_current_command}",
+    ].join(sep);
     let stdout;
     try {
       ({ stdout } = await tmux(["list-sessions", "-F", fmt]));
@@ -296,7 +331,10 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP } = {}) {
         alive = false;
       }
       if (alive) throw err;
-      throw new RequestError(`${launcher.label} exited immediately in ${basename(cwd)} (check the command and its auth)`, 502);
+      throw new RequestError(
+        `${launcher.label} exited immediately in ${basename(cwd)} (check the command and its auth)`,
+        502,
+      );
     }
     return { name, label };
   }

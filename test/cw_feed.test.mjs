@@ -4,15 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-  attentionOf,
-  buildView,
-  createFeed,
-  detailLines,
-  intOrNull,
-  parseSnapshot,
-  shortTag,
-} from "../cw_feed.mjs";
+import { attentionOf, buildView, createFeed, detailLines, intOrNull, parseSnapshot, shortTag } from "../cw_feed.mjs";
 
 const FIX = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const load = (name) => JSON.parse(readFileSync(join(FIX, name), "utf8"));
@@ -127,7 +119,13 @@ test("captured clients: needs_attn alone makes a client NEEDS_YOU; no_pending is
   const byName = Object.fromEntries(clients.map((c) => [c.name, c]));
   assert.equal(attentionOf(byName["client-l"], []), "needs_you");
   assert.equal(attentionOf(byName["client-f"], []), "fine");
-  assert.equal(attentionOf(null, tickets.filter((t) => t.client === "client-a")), "needs_you"); // STOP tickets
+  assert.equal(
+    attentionOf(
+      null,
+      tickets.filter((t) => t.client === "client-a"),
+    ),
+    "needs_you",
+  ); // STOP tickets
 });
 
 test("an unrecognised skip_reason reads BLOCKED, never fine", () => {
@@ -142,7 +140,13 @@ test("blocked_branch outranks needs_attn, and BLOCKED outranks ticket-driven NEE
   const { clients, tickets } = parseSnapshot(captured());
   const c = { ...clients.find((x) => x.name === "client-l"), blockedBranch: "main" };
   assert.equal(attentionOf(c, []), "blocked");
-  assert.equal(attentionOf(c, tickets.filter((t) => t.recommend === "STOP")), "blocked");
+  assert.equal(
+    attentionOf(
+      c,
+      tickets.filter((t) => t.recommend === "STOP"),
+    ),
+    "blocked",
+  );
   assert.equal(shortTag(c), "BLOCKED");
 });
 
@@ -190,7 +194,8 @@ function fakeRun(overrides = {}) {
   const data = captured();
   const run = async (args) => {
     calls.push(args.join(" "));
-    const name = args[0] === "queue" ? "peek" : args[0] === "session" ? "sessions" : args[1] === "tasks" ? "tasks" : "status";
+    const name =
+      args[0] === "queue" ? "peek" : args[0] === "session" ? "sessions" : args[1] === "tasks" ? "tasks" : "status";
     if (overrides[name]) return overrides[name](args);
     return data[name];
   };
@@ -233,7 +238,10 @@ test("feed: losing status keeps the ticket board; losing tasks keeps peek-only t
   const b = await tasksDown.get({ wait: true });
   assert.equal(b.ready, true);
   assert.deepEqual(
-    b.clients.flatMap((r) => r.tickets).map((t) => t.ticketId).sort(),
+    b.clients
+      .flatMap((r) => r.tickets)
+      .map((t) => t.ticketId)
+      .sort(),
     ["1001", "1002", "1003"],
   );
 });

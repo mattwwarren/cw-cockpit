@@ -230,7 +230,8 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000 }) {
     s.inflight = Promise.resolve()
       .then(() => run(SOURCES[name].args))
       .then((data) => {
-        if (!SOURCES[name].valid(data)) throw new Error(`unexpected payload shape from cw ${SOURCES[name].args.join(" ")}`);
+        if (!SOURCES[name].valid(data))
+          throw new Error(`unexpected payload shape from cw ${SOURCES[name].args.join(" ")}`);
         s.data = data;
         s.okAt = now();
         s.error = null;
@@ -289,7 +290,12 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000 }) {
     // wait=true resolves after in-flight refreshes settle (tests, smoke).
     async get({ wait = false } = {}) {
       touch();
-      if (wait) await Promise.all(Object.values(state).map((s) => s.inflight).filter(Boolean));
+      if (wait)
+        await Promise.all(
+          Object.values(state)
+            .map((s) => s.inflight)
+            .filter(Boolean),
+        );
       return snapshot();
     },
   };

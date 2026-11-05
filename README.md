@@ -33,7 +33,6 @@ A collapsible **workspace** sidebar shows the directory tree under `root`
 (default `~/workspace`; one level loaded at a time, dot-dirs and `node_modules`
 hidden, git repos tagged). There are no projects or workspaces as entities: the
 directory layout is the model.
-
 - click: expand / collapse
 - double-click (double-tap): launch the **default** preset in that directory
 - right-click / long-press / the `⋯` button: pick any preset

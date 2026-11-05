@@ -21,7 +21,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createFeed } from "./cw_feed.mjs";
-import { commandAvailable, createTmux, listDir, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
+import {
+  commandAvailable,
+  createTmux,
+  listDir,
+  loadConfig,
+  RequestError,
+  resolveInRoot,
+  SESSION_RE,
+} from "./launcher.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 4777);
@@ -47,14 +55,8 @@ const STATIC = {
   "/app.js": ["public/app.js", "text/javascript; charset=utf-8"],
   "/vendor/xterm.js": ["node_modules/@xterm/xterm/lib/xterm.js", "text/javascript; charset=utf-8"],
   "/vendor/xterm.css": ["node_modules/@xterm/xterm/css/xterm.css", "text/css; charset=utf-8"],
-  "/vendor/addon-fit.js": [
-    "node_modules/@xterm/addon-fit/lib/addon-fit.js",
-    "text/javascript; charset=utf-8",
-  ],
-  "/vendor/addon-webgl.js": [
-    "node_modules/@xterm/addon-webgl/lib/addon-webgl.js",
-    "text/javascript; charset=utf-8",
-  ],
+  "/vendor/addon-fit.js": ["node_modules/@xterm/addon-fit/lib/addon-fit.js", "text/javascript; charset=utf-8"],
+  "/vendor/addon-webgl.js": ["node_modules/@xterm/addon-webgl/lib/addon-webgl.js", "text/javascript; charset=utf-8"],
 };
 
 function tokenOk(candidate) {
@@ -133,33 +135,52 @@ async function readJson(req, max = 4096) {
 // cross-origin callers) and a same-origin Origin header.
 function requireSameOriginJsonPost(req) {
   if (req.method !== "POST") throw new RequestError("POST required", 405);
-  if (!(req.headers["content-type"] ?? "").startsWith("application/json")) throw new RequestError("content-type must be application/json", 415);
+  if (!(req.headers["content-type"] ?? "").startsWith("application/json"))
+    throw new RequestError("content-type must be application/json", 415);
   if (!ALLOWED_ORIGINS.has(req.headers.origin ?? "")) throw new RequestError("bad origin", 403);
 }
 
 function requireShellAccess() {
   if (!SHELL_ACCESS) {
-    throw new RequestError("terminals are disabled while bound to a non-loopback address; set COCKPIT_ALLOW_LAN_LAUNCH=1 to allow", 403);
+    throw new RequestError(
+      "terminals are disabled while bound to a non-loopback address; set COCKPIT_ALLOW_LAN_LAUNCH=1 to allow",
+      403,
+    );
   }
 }
 
 function errorBody(err) {
   if (err instanceof RequestError) return [err.status, { error: err.message }];
   if (err?.code === "ENOENT") return [502, { error: "tmux is not installed (needed to host terminals)" }];
-  return [502, { error: String(err?.stderr || err?.message || err).trim().slice(0, 300) }];
+  return [
+    502,
+    {
+      error: String(err?.stderr || err?.message || err)
+        .trim()
+        .slice(0, 300),
+    },
+  ];
 }
 
 // Launcher API. Returns true when it handled the request.
 async function handleLauncherApi(req, res, url) {
   const path = url.pathname;
-  if (!path.startsWith("/api/launch") && !path.startsWith("/api/tree") && !path.startsWith("/api/terminals")) return false;
+  if (!path.startsWith("/api/launch") && !path.startsWith("/api/tree") && !path.startsWith("/api/terminals"))
+    return false;
   try {
     if (path === "/api/launchers") {
       const cfg = await loadConfig(CONFIG_PATH);
       const launchers = await Promise.all(
         cfg.launchers.map(async (l) => ({ id: l.id, label: l.label, available: await commandAvailable(l.command) })),
       );
-      sendJson(res, 200, { root: cfg.root, default: cfg.default, launchers, warnings: cfg.warnings, shellAccess: SHELL_ACCESS, source: cfg.source });
+      sendJson(res, 200, {
+        root: cfg.root,
+        default: cfg.default,
+        launchers,
+        warnings: cfg.warnings,
+        shellAccess: SHELL_ACCESS,
+        source: cfg.source,
+      });
     } else if (path === "/api/tree") {
       const cfg = await loadConfig(CONFIG_PATH);
       sendJson(res, 200, await listDir(cfg.root, url.searchParams.get("path") ?? ""));
@@ -172,7 +193,8 @@ async function handleLauncherApi(req, res, url) {
       const cfg = await loadConfig(CONFIG_PATH);
       const launcher = cfg.launchers.find((l) => l.id === body.launcher);
       if (!launcher) throw new RequestError(`unknown launcher ${JSON.stringify(body.launcher)}`);
-      if (!(await commandAvailable(launcher.command))) throw new RequestError(`${launcher.command[0]} was not found on PATH`);
+      if (!(await commandAvailable(launcher.command)))
+        throw new RequestError(`${launcher.command[0]} was not found on PATH`);
       const { abs } = await resolveInRoot(cfg.root, body.path ?? "");
       sendJson(res, 200, await tmux.launch({ cwd: abs, launcher }));
     } else if (path === "/api/terminals/kill") {

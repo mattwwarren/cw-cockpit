@@ -55,6 +55,24 @@ config. `path` is realpath-resolved and must stay inside `root` (no `..`, no
 symlink escape). Terminals are shell access, so launching and attaching are
 refused when bound to a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.
 
+## Quality gate
+
+One script is the merge gate, and CI runs the same one:
+
+    scripts/ci-local.sh
+
+In order, failing fast and naming the step: no suppression comments
+(`@ts-ignore`, `biome-ignore`, `# noqa`, `# type: ignore`, ...), `uv lock --check`,
+Biome (lint + format + imports, warnings are errors), `tsc` over all JS
+(baseline), `tsc --strict` over the server modules (`tsconfig.strict.json`),
+`ruff check`, `ruff format --check`, `mypy --strict` for `pty_bridge.py`, and
+the tests. Needs node + pnpm, uv and tmux. Tool versions are pinned and were at
+least two weeks old when added (`uv` resolution is capped by `exclude-newer` in
+`pyproject.toml`); GitHub Actions are pinned to commit SHAs.
+
+The browser script (`public/app.js`) and the tests are only checked in
+non-strict mode for now; tightening them is tracked in #4.
+
 ## Security
 
 The server can type into your agents and open shells. It binds 127.0.0.1, requires a random
@@ -82,6 +100,5 @@ sources down is an outage, never an empty board.
 
 ## Not done yet
 
-- CI and quality gates (#2).
 - Message box via `cw session send`.
 - Markdown / HTML preview pane.

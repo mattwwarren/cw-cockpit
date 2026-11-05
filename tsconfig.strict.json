@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true
+  },
+  "include": ["cw_feed.mjs", "launcher.mjs", "server.mjs", "main.mjs", "public/globals.d.ts"]
+}

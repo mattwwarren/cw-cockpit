@@ -468,9 +468,15 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
     for (const [k, v] of Object.entries(launcher.env ?? {})) args.push("-e", `${k}=${v}`);
     // tmux runs a command given as ONE argument through a shell (verified: `$((6*7))` expands),
     // and executes several arguments directly. Routing a single element through `env --` makes
-    // it a direct exec too, so no preset is ever interpreted by a shell.
+    // it a direct exec too, so no preset is ever interpreted by a shell. `env` is named by absolute
+    // path as a cheap guard: a reviewer worried that tmux applies the preset's environment before
+    // looking `env` up, so a PATH without /usr/bin would make it unfindable. That could NOT be
+    // reproduced (tmux 3.7 resolves it with its own PATH), so this is defensive, not a proven fix.
     if (launcher.command !== null) {
-      args.push("--", ...(launcher.command.length === 1 ? ["env", "--", ...launcher.command] : launcher.command));
+      args.push(
+        "--",
+        ...(launcher.command.length === 1 ? ["/usr/bin/env", "--", ...launcher.command] : launcher.command),
+      );
     }
     await tmux(args);
     const label = `${launcher.label} · ${basename(cwd)}`;

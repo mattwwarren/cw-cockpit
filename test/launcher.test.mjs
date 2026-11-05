@@ -343,11 +343,11 @@ test("createTmux refuses a socket name that could escape the socket directory", 
   assert.throws(() => createTmux({ socket: "a b", conf: "/c" }));
 });
 
-test("a single-element command goes through `env --` so tmux never hands it to a shell", async () => {
+test("a single-element command goes through `/usr/bin/env --` so tmux never hands it to a shell", async () => {
   const { calls, tmux } = fakeTmux();
   await tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["claude"], env: {} } });
   const args = calls[0];
-  assert.deepEqual(args.slice(args.indexOf("--")), ["--", "env", "--", "claude"]);
+  assert.deepEqual(args.slice(args.indexOf("--")), ["--", "/usr/bin/env", "--", "claude"]);
   // several elements are already executed directly by tmux and are passed through untouched
   const multi = fakeTmux();
   await multi.tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["claude", "--x"], env: {} } });

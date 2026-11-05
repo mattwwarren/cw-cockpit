@@ -221,6 +221,42 @@ test("save: a symlinked config stays a symlink and the REAL file is what changes
   assert.deepEqual(readdirSync(linkDir), ["config.json"], "nothing is left in the link's directory");
 });
 
+test("save: a DANGLING symlink at .orig is replaced by a real backup (it must not block it forever)", async () => {
+  const p = path("dangling-orig");
+  mkdirSync(join(p, ".."), { recursive: true });
+  writeFileSync(p, good());
+  symlinkSync(join(p, "..", "nowhere.txt"), `${p}.orig`);
+  await saveConfigText(p, good({ default: "terminal" }), { home });
+  assert.equal(lstatSync(`${p}.orig`).isSymbolicLink(), false);
+  assert.equal(readFileSync(`${p}.orig`, "utf8"), good(), "the original is preserved");
+  assert.throws(() => statSync(join(p, "..", "nowhere.txt")), /ENOENT/, "nothing was created through the link");
+});
+
+test("save: a dangling symlinked config keeps the link and creates the real file behind it", async () => {
+  const realDir = join(tmp, "dotfiles-new");
+  const linkDir = join(tmp, "linked-new", "cw-cockpit");
+  mkdirSync(linkDir, { recursive: true });
+  symlinkSync(join(realDir, "target.json"), join(linkDir, "config.json")); // target does not exist yet
+  assert.equal((await saveConfigText(join(linkDir, "config.json"), good(), { home })).saved, true);
+  assert.equal(lstatSync(join(linkDir, "config.json")).isSymbolicLink(), true, "the link must survive");
+  assert.equal(readFileSync(join(realDir, "target.json"), "utf8"), `${good()}\n`);
+});
+
+test("save: overlapping saves are serialized (no backup-file races), and the last one wins", async () => {
+  const p = path("concurrent");
+  await saveConfigText(p, good(), { home });
+  const v = [good({ default: "terminal" }), good({ default: "codex" }), good({ default: "opencode" })];
+  const results = await Promise.all(v.map((text) => saveConfigText(p, text, { home })));
+  assert.deepEqual(
+    results.map((r) => r.saved),
+    [true, true, true],
+  );
+  assert.equal(readFileSync(p, "utf8"), `${v[2]}\n`, "the last submitted save wins");
+  assert.equal(readFileSync(`${p}.bak`, "utf8"), `${v[1]}\n`);
+  assert.equal(readFileSync(`${p}.orig`, "utf8"), `${good()}\n`);
+  assert.deepEqual(readdirSync(join(p, "..")).sort(), ["config.json", "config.json.bak", "config.json.orig"]);
+});
+
 test("save: invalid text never touches the file or creates a backup", async () => {
   const p = path("invalid");
   await saveConfigText(p, good(), { home });

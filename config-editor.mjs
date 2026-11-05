@@ -12,9 +12,22 @@
 
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, copyFile, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig, RequestError } from "./launcher.mjs";
 
@@ -125,25 +138,40 @@ export async function readEditorState(path) {
 }
 
 /**
- * Copy `src` to `dest` as a private (0600) file without ever writing THROUGH a symlink that
- * someone planted at `dest`, and without inheriting a looser mode from an older file there.
+ * Copy `src` to `dest` as a private (0600) file, never writing THROUGH a symlink planted at
+ * `dest` and never inheriting a looser mode from an older file there. The copy is made under a
+ * temporary name and moved into place, so an interrupted or out-of-space copy can never leave a
+ * truncated file at `dest`.
  * @param {string} src
  * @param {string} dest
  * @param {{ onlyIfMissing: boolean }} opts
  */
 async function copyPrivate(src, dest, { onlyIfMissing }) {
-  if (!onlyIfMissing) {
-    await unlink(dest).catch((err) => {
-      if (errCode(err) !== "ENOENT") throw err; // unlink removes a symlink itself, never its target
-    });
-  }
-  try {
-    await copyFile(src, dest, constants.COPYFILE_EXCL);
-  } catch (err) {
-    if (onlyIfMissing && errCode(err) === "EEXIST") return; // keep the one we already have
+  const existing = await lstat(dest).catch((err) => {
+    if (errCode(err) === "ENOENT") return null;
     throw err;
+  });
+  // A symlink at a backup path is never ours: replace it (unlink removes the link itself, never
+  // its target), including a dangling one that would otherwise block the backup forever.
+  if (existing?.isSymbolicLink()) await unlink(dest);
+  else if (existing && onlyIfMissing) return; // keep the one we already have
+
+  const tmp = `${dest}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await copyFile(src, tmp, constants.COPYFILE_EXCL);
+    await chmod(tmp, 0o600);
+    if (onlyIfMissing) {
+      try {
+        await link(tmp, dest); // atomic, and fails with EEXIST instead of replacing
+      } catch (err) {
+        if (errCode(err) !== "EEXIST") throw err;
+      }
+    } else {
+      await rename(tmp, dest);
+    }
+  } finally {
+    await unlink(tmp).catch(() => {});
   }
-  await chmod(dest, 0o600);
 }
 
 /**
@@ -166,16 +194,23 @@ async function backUp(target) {
 /**
  * Where to write: through a symlinked config (for example one kept in a dotfiles repo) to its
  * real file. Renaming a temp file over the symlink would replace the link and leave the real
- * file stale, a silent fork that still reports success.
+ * file stale, a silent fork that still reports success. A DANGLING link (its target does not
+ * exist yet) is followed by hand, so the target gets created and the link survives.
  * @param {string} path
  */
 async function writeTarget(path) {
   try {
     return await realpath(path);
   } catch (err) {
-    if (errCode(err) === "ENOENT") return path;
-    throw err;
+    if (errCode(err) !== "ENOENT") throw err;
   }
+  let current = path;
+  for (let hops = 0; hops < 40; hops++) {
+    const info = await lstat(current).catch(() => null);
+    if (!info?.isSymbolicLink()) return current;
+    current = resolve(dirname(current), await readlink(current));
+  }
+  throw new Error(`${path} is a symlink loop`);
 }
 
 /**
@@ -187,7 +222,23 @@ async function writeTarget(path) {
  * @param {{ home?: string }} [opts]
  * @returns {Promise<{ saved: boolean, validation: ConfigValidation }>}
  */
-export async function saveConfigText(path, text, opts = {}) {
+export function saveConfigText(path, text, opts = {}) {
+  // One save at a time: two overlapping saves would race on the backup files and the rename.
+  const run = saveQueue.then(() => saveNow(path, text, opts));
+  saveQueue = run.catch(() => {});
+  return run;
+}
+
+/** @type {Promise<unknown>} */
+let saveQueue = Promise.resolve();
+
+/**
+ * @param {string} path
+ * @param {unknown} text
+ * @param {{ home?: string }} opts
+ * @returns {Promise<{ saved: boolean, validation: ConfigValidation }>}
+ */
+async function saveNow(path, text, opts) {
   const validation = await validateConfigText(text, opts);
   if (!validation.ok || typeof text !== "string") return { saved: false, validation };
 

@@ -428,9 +428,9 @@ test("a single-element command runs by direct exec, never through a shell", { sk
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(
     file,
-    JSON.stringify({ root, default: "sp", launchers: [{ id: "sp", label: "Space", command: ["my tool"] }] }),
+    JSON.stringify({ root, default: "sp", launchers: [{ id: "sp", label: "Space", command: [exe] }] }),
   );
-  await withServer({ COCKPIT_CONFIG: file, PATH: `${binDir}:${process.env.PATH}` }, async () => {
+  await withServer({ COCKPIT_CONFIG: file }, async () => {
     const res = await api("/api/launch", { method: "POST", body: { path: "proj", launcher: "sp" } });
     assert.equal(res.status, 200, await res.clone().text());
     const { name } = await res.json();
@@ -443,6 +443,39 @@ test("a single-element command runs by direct exec, never through a shell", { sk
       seen,
       `the program named "my tool" should have run directly; pane shows: ${JSON.stringify(screen.trim())}`,
     );
+    await api("/api/terminals/kill", { method: "POST", body: { name } });
+  });
+});
+
+test("a preset whose own PATH omits /usr/bin still launches (env is found by absolute path)", { skip }, async () => {
+  // Behavior check: a single-element preset whose env sets PATH to one directory still launches.
+  // (A reviewer feared a bare `env` would then be unfindable; that could not be reproduced on
+  // tmux 3.7, so this does not distinguish /usr/bin/env from env. It guards the behavior.)
+  const binDir = join(tmp, "bin-restricted");
+  mkdirSync(binDir, { recursive: true });
+  const exe = join(binDir, "mytool2");
+  writeFileSync(exe, "#!/bin/sh\necho RESTRICTED-PATH-OK\nsleep 5\n");
+  chmodSync(exe, 0o755);
+  const file = join(tmp, "restricted-path", "config.json");
+  mkdirSync(join(file, ".."), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      root,
+      default: "rp",
+      launchers: [{ id: "rp", label: "Restricted", command: [exe], env: { PATH: binDir } }],
+    }),
+  );
+  await withServer({ COCKPIT_CONFIG: file }, async () => {
+    const res = await api("/api/launch", { method: "POST", body: { path: "proj", launcher: "rp" } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const { name } = await res.json();
+    let screen = "";
+    const seen = await until(() => {
+      screen = execFileSync("tmux", ["-L", SOCKET, "capture-pane", "-p", "-t", `=${name}:`], { encoding: "utf8" });
+      return screen.includes("RESTRICTED-PATH-OK");
+    });
+    assert.ok(seen, `launch with PATH=${binDir} only should work; pane shows ${JSON.stringify(screen.trim())}`);
     await api("/api/terminals/kill", { method: "POST", body: { name } });
   });
 });

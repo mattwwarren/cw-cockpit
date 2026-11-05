@@ -445,6 +445,7 @@
   async function open() {
     if (!ui) build();
     if (!ui || ui.dialog.open) return;
+    clearTimeout(timer); // a validate timer left by a previous session must not fire into this one
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     loadedText = "";
     defaultText = "";

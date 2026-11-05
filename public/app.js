@@ -28,6 +28,8 @@
   let terminalsSettled = false;
   let launchersSettled = false;
   let restored = false;
+  let restoreSince = null; // when every source first settled (starts the restore grace period)
+  let layoutFrozen = false; // see restoreLayout(): saved panes were skipped, never overwrite storage
   let cw = { ready: false, stale: true, clients: [], sources: {} };
   let terminals = []; // cockpit-hosted tmux sessions
   let lastSignature = "";
@@ -339,6 +341,7 @@
   const MIN_PANE = 120; // px: the smallest a split child may be dragged to
   const DIVIDER = 8; // px: divider thickness (keep in sync with .divider in index.html)
   const LAYOUT_KEY = "cockpit.layout.v1";
+  const RESTORE_GRACE_MS = 15000; // how long restore waits for a failed source to recover
 
   const paneKey = (kind, sid) => (kind === "tmux" ? `tmux:${sid}` : sid);
   // The rail highlights the session whose pane has focus in the visible tab.
@@ -791,7 +794,7 @@
   }
 
   function saveLayout() {
-    if (!restored) return; // never overwrite the saved layout with the pre-restore empty state
+    if (!restored || layoutFrozen) return; // pre-restore state and a reduced restored layout must not overwrite the saved one
     store.set(
       LAYOUT_KEY,
       JSON.stringify({
@@ -818,17 +821,28 @@
     return null;
   }
 
-  // The live session behind a saved pane, or null when it is gone OR its source cannot be
-  // trusted right now (agents failed, terminals failed, or terminals are off on a LAN bind
-  // where /api/terminals answers an empty list). Skipped panes are not "gone": restore never
-  // writes storage (see tryRestore), so they stay in the stored spec untouched.
+  // Sources a saved layout leaf can be missing because of, not because its session ended.
+  // Filled while restoring: a leaf whose source is down is "skipped", a leaf whose source is up
+  // but whose session is absent is "gone" (correctly pruned).
+  const unavailable = new Set();
+  const built = []; // panes created by the restore in progress, for cleanup if it throws
+
+  // The live session behind a saved pane, or null when it is gone, or when its source cannot be
+  // trusted right now (agents failed, terminals failed, or terminals are off on a LAN bind where
+  // /api/terminals answers an empty list): then it is recorded in `unavailable` instead.
   function liveSpec(kind, sid, savedLabel) {
     if (kind === "tmux") {
-      if (!terminalsOk || !launchInfo.shellAccess) return null;
+      if (!terminalsOk || !launchInfo.shellAccess) {
+        unavailable.add("terminals");
+        return null;
+      }
       const term = terminals.find((x) => x.name === sid);
       return term ? { kind, id: sid, label: term.label, dot: "working" } : null;
     }
-    if (!agentsOk) return null;
+    if (!agentsOk) {
+      unavailable.add("agents");
+      return null;
+    }
     const a = agents.find((x) => x.id === sid);
     return a && isAttachable(a) ? { kind, id: sid, label: savedLabel, dot: dotClass(a) } : null;
   }
@@ -838,7 +852,9 @@
     if (spec.t === "p") {
       const live = liveSpec(spec.k, spec.id, spec.label);
       if (!live || panes.has(paneKey(live.kind, live.id))) return null;
-      return createPane(live).node;
+      const pane = createPane(live);
+      built.push(pane);
+      return pane.node;
     }
     const a = buildSpec(spec.a);
     const b = buildSpec(spec.b);
@@ -846,38 +862,76 @@
     return makeSplit(spec.d, spec.r, a, b);
   }
 
-  function restoreLayout() {
+  // The saved layout as {active, tabs:[{spec, focus}]}; malformed tabs are dropped.
+  function readSaved() {
     let saved = null;
     try {
       saved = JSON.parse(store.get(LAYOUT_KEY) ?? "null");
     } catch {
       saved = null;
     }
-    if (saved?.v !== 1 || !Array.isArray(saved.tabs)) return;
+    if (saved?.v !== 1 || !Array.isArray(saved.tabs)) return { active: -1, tabs: [] };
+    const tabs = saved.tabs.map((t) => ({ spec: cleanSpec(t?.root), focus: t?.focus }));
+    return { active: saved.active, tabs };
+  }
+
+  const specLeaves = (spec) => (spec.t === "p" ? [spec] : [...specLeaves(spec.a), ...specLeaves(spec.b)]);
+
+  // True when the source behind a saved leaf kind has an answer we can act on: agents answered
+  // OK, or terminals answered OK / are permanently off on this bind (waiting would not help).
+  const sourceDecided = (kind) => (kind === "tmux" ? terminalsOk || !launchInfo.shellAccess : agentsOk);
+
+  function restoreLayout(saved) {
+    unavailable.clear();
+    built.length = 0;
     let wanted = null;
-    for (const [i, rawTab] of saved.tabs.entries()) {
-      const spec = cleanSpec(rawTab?.root);
-      const root = spec ? buildSpec(spec) : null;
-      if (!root) continue;
-      const ls = leavesOf(root);
-      const tab = createTab(root, ls.find((p) => p.key === rawTab.focus) ?? ls[0]);
-      if (i === saved.active) wanted = tab;
+    try {
+      for (const [i, { spec, focus }] of saved.tabs.entries()) {
+        const root = spec ? buildSpec(spec) : null;
+        if (!root) continue;
+        const ls = leavesOf(root);
+        const tab = createTab(root, ls.find((p) => p.key === focus) ?? ls[0]);
+        if (i === saved.active) wanted = tab;
+      }
+    } catch (e) {
+      // No half-built tab: dispose panes that never reached a tab. The layout is then partial,
+      // so freeze saving rather than overwrite the stored one with it.
+      for (const p of built) if (!p.tab) disposePane(p);
+      layoutFrozen = true;
+      throw e;
+    }
+    if (unavailable.size) {
+      // FREEZE: some saved panes were skipped because their SOURCE was down (not because the
+      // session ended). saveLayout() serializes only the live tabs, so the first click would
+      // erase those panes from storage for good, and a tab whose panes were all skipped would
+      // vanish. While frozen the stored layout is never rewritten, so the next launch (with
+      // the source back) restores everything. Do not remove this as "dead weight".
+      layoutFrozen = true;
+      const down = [...unavailable].join(" and ");
+      reportError(
+        `some saved panes could not be restored because ${down} ${unavailable.size > 1 ? "are" : "is"} unavailable; layout changes are not saved this session`,
+      );
     }
     if (!activeTab) activateTab(wanted ?? tabList[0] ?? null);
   }
 
-  // Restore once every source (agents, terminals, launcher info) has been attempted. A source
-  // that failed is not treated as "session gone": its panes are skipped, not pruned.
-  // Restore deliberately does NOT call saveLayout(): the stored layout is only rewritten by a
-  // user action (split, close, resize, focus, tab switch, new tab). So a restore that skipped
-  // panes (claude missing, terminals off on a LAN bind, tmux momentarily empty at startup)
-  // never replaces the saved layout with the reduced one. `restored` flips only AFTER
-  // restoreLayout() so the activateTab() calls inside it cannot save either. Limit: once the
-  // user does change the layout, the skipped panes are no longer in what gets saved.
+  // Restore once every source has been attempted (settled) AND every source the saved layout
+  // uses has answered OK, or RESTORE_GRACE_MS has passed since then (a source that failed once
+  // and recovers on the next poll is therefore still restored). A source the layout does not
+  // use never delays anything. `restored` flips only AFTER restoreLayout(), so the
+  // activateTab() calls inside it cannot save; the finally keeps a throw from retrying on
+  // every later poll.
   function tryRestore() {
     if (restored || !agentsSettled || !terminalsSettled || !launchersSettled) return;
-    restoreLayout();
-    restored = true;
+    restoreSince ??= Date.now();
+    const saved = readSaved();
+    const kinds = new Set(saved.tabs.flatMap((t) => (t.spec ? specLeaves(t.spec).map((l) => l.k) : [])));
+    if (![...kinds].every(sourceDecided) && Date.now() - restoreSince < RESTORE_GRACE_MS) return;
+    try {
+      restoreLayout(saved);
+    } finally {
+      restored = true;
+    }
   }
 
   // Phone key bar: touch keyboards have no Esc / Ctrl / arrows / Shift+Tab.

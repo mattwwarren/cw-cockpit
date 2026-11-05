@@ -77,6 +77,10 @@ own tests (`test/gate-scripts.test.mjs`).
 least two weeks old when added. New ones are held to it: `uv` by `exclude-newer`
 in `pyproject.toml`, JS packages by `minimumReleaseAge` in `pnpm-workspace.yaml`,
 and GitHub Actions by Dependabot's 14-day cooldown (`.github/dependabot.yml`).
+pnpm re-checks _every_ lockfile entry (transitive ones too) on every install,
+including CI's frozen install, so a freshly bumped lockfile fails the install step
+until each entry in it is 14 days old. That is the rule working, not flakiness:
+wait, or pin the previous release.
 Actions are pinned to commit SHAs; `uv` and Node are pinned in the workflow
 (`.node-version`).
 

@@ -15,6 +15,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = join(HERE, "..", "scripts");
 const marker = (...parts) => parts.join("");
 
+// Child processes must not inherit GIT_DIR / GIT_INDEX_FILE etc. (e.g. when the gate is
+// run from a git hook), or the scanner tests would operate on the outer repository.
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+// Resolve tools through the shell rather than hardcoding paths (/bin/bash, which).
+const resolve = (tool) => execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim();
+const BASH = resolve("bash");
+
 let work;
 before(() => {
   work = mkdtempSync(join(tmpdir(), "cockpit-gate-"));
@@ -26,15 +33,15 @@ function scanRepo(name, files) {
   const dir = join(work, name);
   mkdirSync(join(dir, "scripts"), { recursive: true });
   copyFileSync(join(SCRIPTS, "check-no-suppressions.sh"), join(dir, "scripts", "check-no-suppressions.sh"));
-  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("git", ["init", "-q"], { cwd: dir, env: cleanEnv });
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), content);
   }
   return dir;
 }
-const scan = (dir) =>
-  spawnSync("bash", [join(dir, "scripts", "check-no-suppressions.sh")], { cwd: dir, encoding: "utf8" });
+const scan = (dir, env = cleanEnv) =>
+  spawnSync(BASH, [join(dir, "scripts", "check-no-suppressions.sh")], { cwd: dir, encoding: "utf8", env });
 
 test("scanner: a clean tree passes", () => {
   const dir = scanRepo("clean", { "a.mjs": "export const x = 1;\n", "b.py": "x = 1\n" });
@@ -86,7 +93,7 @@ test("scanner: non-ASCII file names (which git quotes without -z) are scanned an
 test("scanner: ignores the scripts directory, docs, and gitignored files", () => {
   const r = scan(
     scanRepo("excluded", {
-      "scripts/helper.sh": `# ${marker("# no", "qa")}\n`,
+      "scripts/helper.mjs": `// ${marker("@ts-", "ignore")}\n`,
       "README.md": `mentions ${marker("@ts-", "ignore")} in prose\n`,
       ".gitignore": "vendor/\n",
       "vendor/lib.mjs": `// ${marker("@ts-", "ignore")}\n`,
@@ -96,12 +103,34 @@ test("scanner: ignores the scripts directory, docs, and gitignored files", () =>
   assert.equal(r.status, 0, r.stderr);
 });
 
-test("scanner: fails closed when a file cannot be read (no silent pass)", { skip: process.getuid?.() === 0 }, () => {
-  const dir = scanRepo("unreadable", { "ok.mjs": "export {};\n", "locked.mjs": "export {};\n" });
-  chmodSync(join(dir, "locked.mjs"), 0o000);
+test("scanner: fails closed when grep cannot read a listed file (even as root)", () => {
+  const dir = scanRepo("unreadable", { "ok.mjs": "export {};\n" });
+  symlinkSync(join(dir, "does-not-exist.mjs"), join(dir, "dangling.mjs")); // listed by git, unreadable by grep
   const r = scan(dir);
   assert.notEqual(r.status, 0, "an unreadable file must not read as clean");
   assert.match(r.stderr, /refusing to call the tree clean/);
+});
+
+test("scanner: fails closed when git cannot list files (not a work tree, bad GIT_DIR)", () => {
+  // A planted violation must NOT slip through just because the listing failed.
+  const notRepo = join(work, "not-a-repo");
+  mkdirSync(join(notRepo, "scripts"), { recursive: true });
+  copyFileSync(join(SCRIPTS, "check-no-suppressions.sh"), join(notRepo, "scripts", "check-no-suppressions.sh"));
+  writeFileSync(join(notRepo, "bad.mjs"), `// ${marker("@ts-", "ignore")}\n`);
+  const a = scan(notRepo, { ...cleanEnv, GIT_CEILING_DIRECTORIES: work });
+  assert.notEqual(a.status, 0, `non-git directory must fail, got ${a.status}: ${a.stdout}`);
+  assert.doesNotMatch(a.stdout, /^no suppression comments/m);
+
+  const repo = scanRepo("bad-gitdir", { "bad.mjs": `// ${marker("@ts-", "ignore")}\n` });
+  const b = scan(repo, { ...cleanEnv, GIT_DIR: join(work, "nowhere") });
+  assert.notEqual(b.status, 0, `bad GIT_DIR must fail, got ${b.status}: ${b.stdout}`);
+  assert.doesNotMatch(b.stdout, /^no suppression comments/m);
+});
+
+test("scanner: a tree with no source files to scan is an error, not a pass", () => {
+  const r = scan(scanRepo("empty", { "README.md": "docs only\n" }));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no source files found to scan/);
 });
 
 // ---- ci-local.sh: preflight and fail-fast step naming, with stub tools ----
@@ -116,14 +145,13 @@ function gateRepo(name, stubs) {
   // A no-op suppression check keeps this test about the gate wrapper only.
   writeFileSync(join(dir, "scripts", "check-no-suppressions.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   chmodSync(join(dir, "scripts", "ci-local.sh"), 0o755);
-  for (const tool of ["dirname"])
-    symlinkSync(execFileSync("which", [tool], { encoding: "utf8" }).trim(), join(bin, tool));
+  symlinkSync(resolve("dirname"), join(bin, "dirname"));
   for (const [tool, body] of Object.entries(stubs))
     writeFileSync(join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   return { dir, bin };
 }
 const runGate = ({ dir, bin }) =>
-  spawnSync("/bin/bash", [join(dir, "scripts", "ci-local.sh")], {
+  spawnSync(BASH, [join(dir, "scripts", "ci-local.sh")], {
     cwd: dir,
     encoding: "utf8",
     env: { PATH: bin },

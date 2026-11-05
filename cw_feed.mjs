@@ -13,6 +13,8 @@
 // driven and shared: nothing runs unless something asks, and N viewers cost
 // one process per source per interval.
 
+import { errMessage, isJsonObject } from "./errors.mjs";
+
 /**
  * @typedef {"harden" | "plan" | "impl" | "review" | "finalize"} Stage
  * @typedef {"WAIT" | "PEEK" | "STOP"} Recommend
@@ -88,8 +90,6 @@
  */
 
 /** @type {Stage[]} */
-import { errMessage, isJsonObject } from "./errors.mjs";
-
 export const STAGES = ["harden", "plan", "impl", "review", "finalize"];
 /** @type {Set<string>} */
 const RECOMMENDS = new Set(["WAIT", "PEEK", "STOP"]);

@@ -20,6 +20,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import {
@@ -63,6 +64,8 @@ const IS_LOOPBACK = HOST === "localhost" || HOST === "::1" || HOST.startsWith("1
 // A plain-terminal launch is a shell. Over the LAN that is one leaked token
 // away from a stranger's shell, so it is opt-in there.
 const SHELL_ACCESS = IS_LOOPBACK || process.env.COCKPIT_ALLOW_LAN_LAUNCH === "1";
+// A 64KB config as JSON-escaped text; the default 4KB body cap would reject real configs.
+const CONFIG_BODY_MAX = 256 * 1024;
 const tmux = createTmux({ socket: TMUX_SOCKET, conf: join(HERE, "tmux.conf") });
 
 /** @type {Record<string, [path: string, contentType: string] | undefined>} */
@@ -212,8 +215,14 @@ function errorBody(err) {
  */
 async function handleLauncherApi(req, res, url) {
   const path = url.pathname;
-  if (!path.startsWith("/api/launch") && !path.startsWith("/api/tree") && !path.startsWith("/api/terminals"))
+  if (
+    !path.startsWith("/api/launch") &&
+    !path.startsWith("/api/tree") &&
+    !path.startsWith("/api/terminals") &&
+    !path.startsWith("/api/config")
+  ) {
     return false;
+  }
   try {
     if (path === "/api/launchers") {
       const cfg = await loadConfig(CONFIG_PATH);
@@ -244,6 +253,20 @@ async function handleLauncherApi(req, res, url) {
         throw new RequestError(`${launcher.command?.[0] ?? launcher.label} was not found on PATH`);
       const { abs } = await resolveInRoot(cfg.root, body.path ?? "");
       sendJson(res, 200, await tmux.launch({ cwd: abs, launcher }));
+    } else if (path === "/api/config" && req.method !== "POST") {
+      // The config defines what the launcher runs (and may hold env secrets): same gate as launching.
+      requireShellAccess();
+      sendJson(res, 200, await readEditorState(CONFIG_PATH));
+    } else if (path === "/api/config/validate") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      sendJson(res, 200, await validateConfigText((await readJson(req, CONFIG_BODY_MAX)).text));
+    } else if (path === "/api/config") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      const { saved, validation } = await saveConfigText(CONFIG_PATH, (await readJson(req, CONFIG_BODY_MAX)).text);
+      if (saved) sendJson(res, 200, { saved: true, ...validation });
+      else sendJson(res, 400, { error: "config has problems; nothing was saved", saved: false, ...validation });
     } else if (path === "/api/terminals/kill") {
       requireSameOriginJsonPost(req);
       requireShellAccess();

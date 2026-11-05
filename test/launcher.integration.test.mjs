@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -274,4 +274,104 @@ test("non-loopback bind refuses launch, list, kill and tmux attach unless explic
     servers.splice(servers.indexOf(child), 1);
     port = saved;
   }
+});
+
+// ---- config editor API (a second server per test, each with its own config file) ----
+
+async function withServer(extraEnv, fn) {
+  const saved = port;
+  port = await freePort();
+  const child = await startServer(extraEnv);
+  try {
+    await fn();
+  } finally {
+    await stopServer(child);
+    servers.splice(servers.indexOf(child), 1);
+    port = saved;
+  }
+}
+
+const cfgText = (extra = {}) =>
+  JSON.stringify({ root, default: "t", launchers: [{ id: "t", label: "T", command: null }], ...extra }, null, 2);
+
+test("config editor API: template, validate (no write), save, reflected without restart, one backup", {
+  skip,
+}, async () => {
+  const file = join(tmp, "editor", "config.json");
+  await withServer({ COCKPIT_CONFIG: file }, async () => {
+    const state = await (await api("/api/config")).json();
+    assert.equal(state.exists, false);
+    assert.equal(state.path, file);
+    assert.equal(state.text, state.defaultText);
+
+    const bad = await (await api("/api/config/validate", { method: "POST", body: { text: "{ nope" } })).json();
+    assert.equal(bad.ok, false);
+    const ok = await (await api("/api/config/validate", { method: "POST", body: { text: cfgText() } })).json();
+    assert.equal(ok.ok, true);
+    assert.equal(ok.summary.default, "t");
+    assert.throws(() => statSync(file), /ENOENT/, "validate must never write");
+
+    const saved = await api("/api/config", { method: "POST", body: { text: cfgText() } });
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).saved, true);
+    assert.equal(readFileSync(file, "utf8"), `${cfgText()}\n`);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+
+    const launchers = await (await api("/api/launchers")).json();
+    assert.deepEqual(
+      launchers.launchers.map((l) => l.id),
+      ["t"],
+    );
+    assert.equal(launchers.default, "t");
+    assert.deepEqual(launchers.warnings, []);
+
+    const second = cfgText({ launchers: [{ id: "t", label: "T2", command: null }] });
+    assert.equal((await api("/api/config", { method: "POST", body: { text: second } })).status, 200);
+    assert.equal(readFileSync(`${file}.bak`, "utf8"), `${cfgText()}\n`);
+    assert.equal((await (await api("/api/config")).json()).text, `${second}\n`);
+  });
+});
+
+test("config editor API: an invalid save is a 400 with the problems and leaves the file untouched", {
+  skip,
+}, async () => {
+  const file = join(tmp, "editor-invalid", "config.json");
+  mkdirSync(join(file, ".."), { recursive: true });
+  writeFileSync(file, cfgText());
+  await withServer({ COCKPIT_CONFIG: file }, async () => {
+    const res = await api("/api/config", { method: "POST", body: { text: cfgText({ lauchers: [] }) } });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.saved, false);
+    assert.match(body.problems.join(" | "), /unknown key "lauchers"/);
+    assert.equal(readFileSync(file, "utf8"), cfgText(), "file untouched");
+    assert.throws(() => statSync(`${file}.bak`), /ENOENT/, "no backup for a rejected save");
+
+    const missingText = await api("/api/config", { method: "POST", body: {} });
+    assert.equal(missingText.status, 400);
+  });
+});
+
+test("config editor API guards: token, origin, content type, body size", { skip }, async () => {
+  const file = join(tmp, "editor-guards", "config.json");
+  await withServer({ COCKPIT_CONFIG: file }, async () => {
+    assert.equal((await api("/api/config", { token: "wrong" })).status, 403);
+    const save = (opts) => api("/api/config", { method: "POST", body: { text: cfgText() }, ...opts });
+    assert.equal((await save({ origin: null })).status, 403, "no Origin");
+    assert.equal((await save({ origin: "http://evil.example" })).status, 403, "foreign Origin");
+    assert.equal((await save({ type: "text/plain" })).status, 415, "wrong content type");
+    const big = await api("/api/config", { method: "POST", body: { text: "x".repeat(300 * 1024) } });
+    assert.equal(big.status, 413, "oversized body");
+    assert.throws(() => statSync(file), /ENOENT/, "nothing was written by any rejected request");
+  });
+});
+
+test("config editor API: refused on a non-loopback bind (it defines what the launcher runs)", { skip }, async () => {
+  const file = join(tmp, "editor-lan", "config.json");
+  await withServer({ COCKPIT_CONFIG: file, COCKPIT_HOST: "0.0.0.0" }, async () => {
+    assert.equal((await api("/api/config")).status, 403);
+    assert.equal((await api("/api/config", { method: "POST", body: { text: cfgText() } })).status, 403);
+    assert.equal((await api("/api/config/validate", { method: "POST", body: { text: cfgText() } })).status, 403);
+    assert.throws(() => statSync(file), /ENOENT/);
+  });
 });

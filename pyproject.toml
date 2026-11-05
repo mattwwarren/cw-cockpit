@@ -1,0 +1,31 @@
+# Tooling-only project: it exists so `uv run ruff` / `uv run mypy` have a pinned,
+# reproducible environment for pty_bridge.py. Nothing here is packaged.
+[project]
+name = "cw-cockpit-tooling"
+version = "0.0.0"
+description = "Lint and type gates for pty_bridge.py"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = ["ruff==0.17.1", "mypy==2.4.0"]
+
+[tool.uv]
+package = false
+# Two-week rule: never resolve a release younger than this date.
+exclude-newer = "2026-10-21T00:00:00Z"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["node_modules"]
+
+[tool.ruff.lint]
+# ARG flags unused arguments; ruff's default dummy-variable regex treats `_`-prefixed
+# names as intentionally unused (the signal-handler args in pty_bridge.py).
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ARG"]
+
+[tool.mypy]
+strict = true
+files = ["pty_bridge.py"]
+python_version = "3.11"

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# The merge gate. Runs every check in order, fails fast, names the step that failed.
+# CI (.github/workflows/ci.yml) runs this same script, so local and CI cannot drift.
+#
+#   scripts/ci-local.sh
+#
+# Needs: node, pnpm, uv and tmux. tmux is REQUIRED: the launcher integration test
+# skips itself when tmux is missing, and a gate that silently skips a test is not
+# a gate, so the preflight below refuses to run without it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for tool in node pnpm uv tmux; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    printf 'missing required tool: %s\n' "$tool" >&2
+    exit 1
+  }
+done
+
+run() {
+  local name="$1"
+  shift
+  printf '\n==> %s\n' "$name"
+  if ! "$@"; then
+    printf '\nGATE FAILED at: %s\n' "$name" >&2
+    exit 1
+  fi
+}
+
+# Install from the lockfiles first so a local run cannot pass against stale
+# node_modules or .venv (CI relies on these steps too: one place, no drift).
+run "install: node deps (frozen lockfile)" pnpm install --frozen-lockfile
+run "install: python deps (frozen lockfile)" uv sync --frozen
+
+run "no suppression comments" scripts/check-no-suppressions.sh
+run "uv lockfile is current" uv lock --check
+run "biome: lint + format + imports (warnings are errors)" pnpm exec biome check --error-on-warnings .
+run "tsc: all JS, baseline" pnpm exec tsc -p tsconfig.json
+run "tsc: server modules, strict" pnpm exec tsc -p tsconfig.strict.json
+run "ruff: lint" uv run ruff check .
+run "ruff: format" uv run ruff format --check .
+run "mypy --strict" uv run mypy
+run "tests" pnpm test
+
+printf '\nGATE PASSED\n'

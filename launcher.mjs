@@ -9,10 +9,52 @@
 
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { constants } from "node:fs";
+import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, sep } from "node:path";
+import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
+
+/**
+ * An argv-only launch preset. `command: null` means the login shell.
+ * @typedef {object} Launcher
+ * @property {string} id
+ * @property {string} label
+ * @property {string[] | null} command
+ * @property {Record<string, string>} [env]
+ */
+
+/**
+ * @typedef {object} Config
+ * @property {string} root
+ * @property {string} default
+ * @property {Launcher[]} launchers
+ * @property {string[]} warnings
+ */
+
+/**
+ * @typedef {object} ExecResult
+ * @property {string} stdout
+ * @property {string} stderr
+ */
+
+/**
+ * @typedef {object} ExecOpts
+ * @property {string} [cwd]
+ * @property {number} [timeout]
+ * @property {number} [maxBuffer]
+ * @property {NodeJS.ProcessEnv} [env]
+ */
+
+/** @typedef {(file: string, args: string[], opts?: ExecOpts) => Promise<ExecResult>} Run */
+
+/** @typedef {import("./errors.mjs").JsonObject} JsonObject */
+
+// Field separator for `tmux list-sessions -F`. Printable and UTF-8 on purpose: a control
+// character such as 0x1f is passed through by tmux 3.3 but printed as the four literal
+// characters `\037` by tmux 3.4, so splitting on it silently found nothing on the CI runner.
+// U+241F (SYMBOL FOR UNIT SEPARATOR) survives both, given `tmux -u`.
+export const LIST_SEPARATOR = "\u241f";
 
 export const SESSION_RE = /^cockpit-[a-z0-9-]{1,40}$/;
 export const SOCKET_RE = /^[a-z0-9-]{1,40}$/;
@@ -21,10 +63,22 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HIDDEN_DIRS = new Set(["node_modules", "__pycache__"]);
 const MAX_ENTRIES = 500;
 // ';' ends a tmux command when it trails an argument, so a directory name that
-// carries one could change what tmux runs. Such names are refused outright.
-const UNSAFE_NAME_RE = /[;\u0000-\u001f\u007f]/;
+// carries one could change what tmux runs. Such names, and control characters,
+// are refused outright.
+/** @param {string} name */
+function isUnsafeName(name) {
+  for (const ch of name) {
+    const code = ch.charCodeAt(0);
+    if (ch === ";" || code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
 
 export class RequestError extends Error {
+  /**
+   * @param {string} message
+   * @param {number} [status]
+   */
   constructor(message, status = 400) {
     super(message);
     this.status = status;
@@ -33,6 +87,7 @@ export class RequestError extends Error {
 
 // ---- config ----
 
+/** @type {Launcher[]} */
 export const DEFAULT_LAUNCHERS = [
   { id: "claude", label: "Claude", command: ["claude"] },
   { id: "codex", label: "Codex", command: ["codex"] },
@@ -40,6 +95,10 @@ export const DEFAULT_LAUNCHERS = [
   { id: "terminal", label: "Terminal", command: null },
 ];
 
+/**
+ * @param {string} p
+ * @param {string} [home]
+ */
 export function expandHome(p, home = homedir()) {
   if (p === "~") return home;
   return p.startsWith("~/") ? join(home, p.slice(2)) : p;
@@ -47,10 +106,20 @@ export function expandHome(p, home = homedir()) {
 
 // Whether argv[0] resolves on PATH (or is an executable path). null command =
 // the login shell, always available.
+/**
+ * @param {string[] | null} command
+ * @param {string} [pathEnv]
+ * @returns {Promise<boolean>}
+ */
 export async function commandAvailable(command, pathEnv = process.env.PATH ?? "") {
   if (command === null) return true;
   const bin = command[0];
-  const candidates = bin.includes("/") ? [bin] : pathEnv.split(delimiter).filter(Boolean).map((d) => join(d, bin));
+  const candidates = bin.includes("/")
+    ? [bin]
+    : pathEnv
+        .split(delimiter)
+        .filter(Boolean)
+        .map((d) => join(d, bin));
   for (const c of candidates) {
     try {
       await access(c, constants.X_OK);
@@ -62,11 +131,25 @@ export async function commandAvailable(command, pathEnv = process.env.PATH ?? ""
   return false;
 }
 
+/**
+ * @param {unknown} v
+ * @returns {v is string[]}
+ */
+function isStringArray(v) {
+  return Array.isArray(v) && v.every((a) => typeof a === "string");
+}
+
 // Validates a parsed config object. Never throws: problems become warnings and
 // the offending part falls back to a default, so a typo cannot lock you out.
+/**
+ * @param {unknown} raw
+ * @param {{ home?: string }} [opts]
+ * @returns {Config}
+ */
 export function normalizeConfig(raw, { home = homedir() } = {}) {
+  /** @type {string[]} */
   const warnings = [];
-  const cfg = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const cfg = isJsonObject(raw) ? raw : {};
   if (raw !== null && raw !== undefined && cfg !== raw) warnings.push("config must be a JSON object; using defaults");
 
   let root = join(home, "workspace");
@@ -79,15 +162,19 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
     root = join(home, "workspace");
   }
 
+  /** @type {Launcher[]} */
   let launchers = DEFAULT_LAUNCHERS.map((l) => ({ ...l, env: {} }));
   if (cfg.launchers !== undefined) {
+    /** @type {Launcher[]} */
     const parsed = [];
+    /** @type {Set<string>} */
     const seen = new Set();
+    /** @type {unknown[] | null} */
     const list = Array.isArray(cfg.launchers) ? cfg.launchers : null;
     if (list === null) warnings.push("launchers must be an array; using defaults");
     for (const [i, l] of (list ?? []).entries()) {
       const where = `launchers[${i}]`;
-      if (l === null || typeof l !== "object" || Array.isArray(l)) {
+      if (!isJsonObject(l)) {
         warnings.push(`${where} must be an object; skipped`);
         continue;
       }
@@ -99,17 +186,21 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         warnings.push(`${where}.id "${l.id}" is a duplicate; skipped`);
         continue;
       }
+      /** @type {string[] | null} */
       let command = null;
       if (l.command === null) command = null;
-      else if (Array.isArray(l.command) && l.command.length > 0 && l.command.every((a) => typeof a === "string") && l.command[0] !== "") {
+      else if (isStringArray(l.command) && l.command.length > 0 && l.command[0] !== "") {
         command = l.command;
       } else {
-        warnings.push(`${where}.command must be null (login shell) or a non-empty argv array of strings, never a shell string; "${l.id}" skipped`);
+        warnings.push(
+          `${where}.command must be null (login shell) or a non-empty argv array of strings, never a shell string; "${l.id}" skipped`,
+        );
         continue;
       }
+      /** @type {Record<string, string>} */
       const env = {};
       if (l.env !== undefined) {
-        if (l.env === null || typeof l.env !== "object" || Array.isArray(l.env)) warnings.push(`${where}.env must be an object; ignored`);
+        if (!isJsonObject(l.env)) warnings.push(`${where}.env must be an object; ignored`);
         else {
           for (const [k, v] of Object.entries(l.env)) {
             if (ENV_KEY_RE.test(k) && typeof v === "string") env[k] = v;
@@ -134,19 +225,31 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
   return { root, default: def, launchers, warnings };
 }
 
+/**
+ * @param {string} path
+ * @param {{ home?: string }} [opts]
+ */
 export async function loadConfig(path, opts = {}) {
   let text;
   try {
     text = await readFile(path, "utf8");
   } catch (err) {
-    if (err.code === "ENOENT") return { ...normalizeConfig(undefined, opts), source: "defaults" };
-    return { ...normalizeConfig(undefined, opts), warnings: [`cannot read ${path}: ${err.message}`], source: "defaults" };
+    if (errCode(err) === "ENOENT") return { ...normalizeConfig(undefined, opts), source: "defaults" };
+    return {
+      ...normalizeConfig(undefined, opts),
+      warnings: [`cannot read ${path}: ${errMessage(err)}`],
+      source: "defaults",
+    };
   }
   try {
     return { ...normalizeConfig(JSON.parse(text), opts), source: path };
   } catch (err) {
     const base = normalizeConfig(undefined, opts);
-    return { ...base, warnings: [`${path} is not valid JSON (${err.message}); using defaults`], source: "defaults" };
+    return {
+      ...base,
+      warnings: [`${path} is not valid JSON (${errMessage(err)}); using defaults`],
+      source: "defaults",
+    };
   }
 }
 
@@ -154,31 +257,41 @@ export async function loadConfig(path, opts = {}) {
 
 // Resolve a root-relative path to a real directory inside root. Rejects
 // absolute paths, `..`, NUL/control chars, ';', and symlinks that leave root.
+/**
+ * @param {string} root
+ * @param {unknown} [rel]  Validated here: callers pass request-controlled values.
+ * @returns {Promise<{ abs: string, realRoot: string, rel: string }>}
+ */
 export async function resolveInRoot(root, rel = "") {
   if (typeof rel !== "string") throw new RequestError("path must be a string");
-  if (rel.startsWith("/") || rel.startsWith("\\")) throw new RequestError("path must be relative to the workspace root");
+  if (rel.startsWith("/") || rel.startsWith("\\"))
+    throw new RequestError("path must be relative to the workspace root");
   const parts = rel.split("/").filter((p) => p !== "" && p !== ".");
   for (const part of parts) {
     if (part === "..") throw new RequestError("path may not contain '..'", 403);
-    if (UNSAFE_NAME_RE.test(part)) throw new RequestError("path contains a character that is not allowed");
+    if (isUnsafeName(part)) throw new RequestError("path contains a character that is not allowed");
   }
+  /** @type {string} */
   let realRoot;
   try {
     realRoot = await realpath(root);
   } catch {
     throw new RequestError(`workspace root ${root} does not exist`, 404);
   }
+  /** @type {string} */
   let abs;
   try {
     abs = await realpath(join(realRoot, ...parts));
   } catch {
     throw new RequestError("no such directory", 404);
   }
-  if (abs !== realRoot && !abs.startsWith(realRoot + sep)) throw new RequestError("path escapes the workspace root", 403);
+  if (abs !== realRoot && !abs.startsWith(realRoot + sep))
+    throw new RequestError("path escapes the workspace root", 403);
   if (!(await stat(abs)).isDirectory()) throw new RequestError("not a directory", 400);
   return { abs, realRoot, rel: parts.join("/") };
 }
 
+/** @param {string} abs */
 async function isGitRepo(abs) {
   try {
     await stat(join(abs, ".git"));
@@ -188,10 +301,13 @@ async function isGitRepo(abs) {
   }
 }
 
+/** @param {string} abs */
 async function hasSubdirs(abs) {
   try {
     const kids = await readdir(abs, { withFileTypes: true });
-    return kids.some((k) => k.isDirectory() && !k.name.startsWith(".") && !HIDDEN_DIRS.has(k.name) && !UNSAFE_NAME_RE.test(k.name));
+    return kids.some(
+      (k) => k.isDirectory() && !k.name.startsWith(".") && !HIDDEN_DIRS.has(k.name) && !isUnsafeName(k.name),
+    );
   } catch {
     return false;
   }
@@ -199,11 +315,15 @@ async function hasSubdirs(abs) {
 
 // One level of directories. Symlinks are not followed (they could point out of
 // the root); dot-dirs, node_modules and unsafe names are hidden.
+/**
+ * @param {string} root
+ * @param {string} [rel]
+ */
 export async function listDir(root, rel = "") {
   const { abs, rel: cleanRel } = await resolveInRoot(root, rel);
   const kids = await readdir(abs, { withFileTypes: true });
   const dirs = kids
-    .filter((k) => k.isDirectory() && !k.name.startsWith(".") && !HIDDEN_DIRS.has(k.name) && !UNSAFE_NAME_RE.test(k.name))
+    .filter((k) => k.isDirectory() && !k.name.startsWith(".") && !HIDDEN_DIRS.has(k.name) && !isUnsafeName(k.name))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
     .slice(0, MAX_ENTRIES);
   const entries = await Promise.all(
@@ -222,6 +342,9 @@ export async function listDir(root, rel = "") {
 
 // ---- tmux ----
 
+/**
+ * @type {Run}
+ */
 function execP(file, args, opts = {}) {
   return new Promise((resolve, reject) => {
     execFile(file, args, { timeout: 15000, maxBuffer: 4 * 1024 * 1024, ...opts }, (err, stdout, stderr) => {
@@ -235,30 +358,53 @@ function execP(file, args, opts = {}) {
 
 const NO_SERVER_RE = /no server running|error connecting to|No such file or directory|failed to connect/i;
 
+/** @param {string} dirName */
 export function slugOf(dirName) {
-  const slug = dirName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+  const slug = dirName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 24);
   return slug || "term";
 }
 
-export function createTmux({ socket = "cw-cockpit", conf, run = execP } = {}) {
+/**
+ * @param {object} opts
+ * @param {string} [opts.socket]
+ * @param {string} opts.conf  tmux config file passed as `-f`.
+ * @param {Run} [opts.run]
+ */
+export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
   if (!SOCKET_RE.test(socket)) throw new Error(`bad tmux socket name: ${socket}`);
-  const base = ["-L", socket, "-f", conf];
+  // -u forces UTF-8. Without it, in a locale-less environment (CI, containers, a
+  // desktop-launched app) tmux replaces every non-ASCII character in its output,
+  // and the control-character separator used by list(), with "_".
+  const base = ["-u", "-L", socket, "-f", conf];
+  /** @param {string[]} args */
   const tmux = (args) => run("tmux", [...base, ...args]);
 
   async function list() {
-    const sep = "\u001f";
-    const fmt = ["#{session_name}", "#{@cockpit_launcher}", "#{@cockpit_label}", "#{@cockpit_dir}", "#{session_attached}", "#{session_created}", "#{pane_current_command}"].join(sep);
+    const fmt = [
+      "#{session_name}",
+      "#{@cockpit_launcher}",
+      "#{@cockpit_label}",
+      "#{@cockpit_dir}",
+      "#{session_attached}",
+      "#{session_created}",
+      "#{pane_current_command}",
+    ].join(LIST_SEPARATOR);
+    /** @type {string} */
     let stdout;
     try {
       ({ stdout } = await tmux(["list-sessions", "-F", fmt]));
     } catch (err) {
-      if (NO_SERVER_RE.test(`${err.stderr ?? ""}${err.message}`)) return [];
+      if (NO_SERVER_RE.test(`${errStderr(err)}${errMessage(err)}`)) return [];
       throw err;
     }
     return stdout
       .split("\n")
       .filter(Boolean)
-      .map((line) => line.split(sep))
+      .map((line) => line.split(LIST_SEPARATOR))
       .filter(([name]) => SESSION_RE.test(name))
       .map(([name, launcher, label, dir, attached, created, command]) => ({
         name,
@@ -271,6 +417,9 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP } = {}) {
       }));
   }
 
+  /**
+   * @param {{ cwd: string, launcher: Launcher }} target
+   */
   async function launch({ cwd, launcher }) {
     const name = `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
     const args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "32", "-e", "COLORTERM=truecolor"];
@@ -296,17 +445,21 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP } = {}) {
         alive = false;
       }
       if (alive) throw err;
-      throw new RequestError(`${launcher.label} exited immediately in ${basename(cwd)} (check the command and its auth)`, 502);
+      throw new RequestError(
+        `${launcher.label} exited immediately in ${basename(cwd)} (check the command and its auth)`,
+        502,
+      );
     }
     return { name, label };
   }
 
+  /** @param {string} name */
   async function kill(name) {
     if (!SESSION_RE.test(name)) throw new RequestError("bad session name");
     try {
       await tmux(["kill-session", "-t", `=${name}`]);
     } catch (err) {
-      if (NO_SERVER_RE.test(`${err.stderr ?? ""}${err.message}`) || /can't find session/i.test(err.stderr ?? "")) {
+      if (NO_SERVER_RE.test(`${errStderr(err)}${errMessage(err)}`) || /can't find session/i.test(errStderr(err))) {
         throw new RequestError("no such session", 404);
       }
       throw err;

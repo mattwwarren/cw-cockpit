@@ -52,7 +52,6 @@
   .row.active { background: color-mix(in srgb, var(--accent) 16%, transparent);
                 box-shadow: inset 0 0 0 2px var(--accent); }
   .row.locked { cursor: default; }
-  .row.locked .name { color: var(--muted); }
   .row.s-working { border-left-color: var(--working); }
   .row.s-done { border-left-color: var(--done); }
   .row.s-blocked, .row.s-warn { border-left-color: var(--warn); }
@@ -80,13 +79,14 @@
   .section { padding: 6px 12px; font: 600 10px/1 ui-monospace, 'DejaVu Sans Mono', monospace; letter-spacing: .14em;
              text-transform: uppercase; color: var(--muted); background: var(--bg);
              border-top: 2px solid var(--line); border-bottom: 1px solid var(--line-soft); }
-  .tag.bad { color: #fff; background: var(--bad); border-color: var(--bad); }
-  .tag.warn { color: #fff; background: var(--warn); border-color: var(--warn); }
   .rowtext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row.locked .name { color: var(--muted); }
   .hint { font-size: 11px; color: var(--muted); }
   .tag { font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted); flex: none;
          border: 1px solid var(--line-soft); padding: 1px 5px; }
+  .tag.bad { color: #fff; background: var(--bad); border-color: var(--bad); }
+  .tag.warn { color: #fff; background: var(--warn); border-color: var(--warn); }
 
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   #tabs { display: flex; align-items: flex-end; background: var(--panel); border-bottom: 2px solid var(--line);
@@ -168,8 +168,8 @@
   @media (max-width: 700px), (pointer: coarse) {
     body { flex-direction: column; }
     #tree { width: 100%; min-width: 0; max-height: 40%; border-right: 0; border-bottom: 2px solid var(--line); }
-    #treeopen { width: 100%; flex-direction: row !important; justify-content: space-between; padding: 0 12px; min-height: 40px;
-                border-right: 0; border-bottom: 2px solid var(--line); }
+    body.tree-collapsed #treeopen { width: 100%; flex-direction: row; justify-content: space-between; padding: 0 12px;
+                                    min-height: 40px; border-right: 0; border-bottom: 2px solid var(--line); }
     #treeopen span { writing-mode: horizontal-tb; margin: 0; }
     aside { width: 100%; min-width: 0; max-height: 34%; border-right: 0; border-bottom: 2px solid var(--line); }
     #keys { display: flex; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
@@ -192,17 +192,17 @@
   <main>
     <div id="tabs" role="tablist"></div>
     <div id="panes"><div id="empty">Pick a background session to attach.</div></div>
-    <div id="keys" aria-label="terminal keys">
-      <button data-k="esc">Esc</button>
-      <button data-k="ctrl-c">^C</button>
-      <button data-k="shift-tab">⇧Tab</button>
-      <button data-k="tab">Tab</button>
-      <button data-k="up">↑</button>
-      <button data-k="down">↓</button>
-      <button data-k="left">←</button>
-      <button data-k="right">→</button>
-      <button data-k="enter">⏎</button>
-      <button data-k="ctrl-z">^Z</button>
+    <div id="keys" role="toolbar" aria-label="terminal keys">
+      <button type="button" data-k="esc">Esc</button>
+      <button type="button" data-k="ctrl-c">^C</button>
+      <button type="button" data-k="shift-tab">⇧Tab</button>
+      <button type="button" data-k="tab">Tab</button>
+      <button type="button" data-k="up">↑</button>
+      <button type="button" data-k="down">↓</button>
+      <button type="button" data-k="left">←</button>
+      <button type="button" data-k="right">→</button>
+      <button type="button" data-k="enter">⏎</button>
+      <button type="button" data-k="ctrl-z">^Z</button>
     </div>
   </main>
   <div id="menu" role="menu" hidden></div>

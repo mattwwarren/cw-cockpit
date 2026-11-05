@@ -1,0 +1,10 @@
+# Keeps the SHA-pinned GitHub Actions current. The cooldown honors the repo's
+# two-week rule: a release is not proposed until it has been out for 14 days.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14

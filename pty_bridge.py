@@ -43,7 +43,8 @@ def build_argv(mode: str, target: str) -> list[str] | None:
         if not TMUX_SOCKET.match(socket):
             return None
         # `=` makes the match exact, so a name can never prefix-match another session.
-        return ["tmux", "-L", socket, "-f", TMUX_CONF, "attach-session", "-t", "=" + target]
+        # -u forces UTF-8: without a UTF-8 locale tmux draws every non-ASCII glyph as "_".
+        return ["tmux", "-u", "-L", socket, "-f", TMUX_CONF, "attach-session", "-t", "=" + target]
     return None
 
 
@@ -54,7 +55,10 @@ def set_size(fd: int, rows: int, cols: int) -> None:
 def main() -> int:
     argv = build_argv(sys.argv[1], sys.argv[2]) if len(sys.argv) >= 3 else None
     if argv is None:
-        print("usage: pty_bridge.py claude <8-hex-id> | tmux <cockpit-name> [rows cols]", file=sys.stderr)
+        print(
+            "usage: pty_bridge.py claude <8-hex-id> | tmux <cockpit-name> [rows cols]",
+            file=sys.stderr,
+        )
         return 2
     rows = int(sys.argv[3]) if len(sys.argv) > 4 else 30
     cols = int(sys.argv[4]) if len(sys.argv) > 4 else 100

@@ -11,12 +11,18 @@ import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { app, BrowserWindow, Menu, shell } from "electron";
 
+/** @returns {Promise<number>} */
 function freePort() {
   return new Promise((resolve, reject) => {
     const probe = createServer();
     probe.once("error", reject);
     probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address();
+      const address = probe.address();
+      if (address === null || typeof address === "string") {
+        probe.close(() => reject(new Error("probe server has no TCP address")));
+        return;
+      }
+      const { port } = address;
       probe.close(() => resolve(port));
     });
   });
@@ -75,8 +81,11 @@ async function main() {
     const treeRows = await win.webContents.executeJavaScript("document.querySelectorAll('.noderow').length");
     const cwStatus = await win.webContents.executeJavaScript("document.getElementById('cwstatus').textContent");
     const hasTerm = await win.webContents.executeJavaScript("typeof Terminal + '/' + typeof WebglAddon");
-    console.log(`SMOKE title=${title} rows=${rows} clients=${clients} tree=${treeRows} tabs=${tabCount} terminals=${termRows} cw=[${cwStatus}] xterm/webgl=${hasTerm} electron=${process.versions.electron}`);
-    if (process.env.COCKPIT_SHOT) writeFileSync(process.env.COCKPIT_SHOT, (await win.webContents.capturePage()).toPNG());
+    console.log(
+      `SMOKE title=${title} rows=${rows} clients=${clients} tree=${treeRows} tabs=${tabCount} terminals=${termRows} cw=[${cwStatus}] xterm/webgl=${hasTerm} electron=${process.versions.electron}`,
+    );
+    if (process.env.COCKPIT_SHOT)
+      writeFileSync(process.env.COCKPIT_SHOT, (await win.webContents.capturePage()).toPNG());
     app.quit();
   }
 }

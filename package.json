@@ -17,6 +17,11 @@
   },
   "main": "main.mjs",
   "devDependencies": {
-    "electron": "45.0.0"
-  }
+    "@biomejs/biome": "2.6.2",
+    "@types/node": "24.19.2",
+    "@types/ws": "8.18.1",
+    "electron": "45.0.0",
+    "typescript": "7.0.2"
+  },
+  "packageManager": "pnpm@11.9.0"
 }

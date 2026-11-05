@@ -19,7 +19,19 @@
   let lastSignature = "";
 
   // xterm stylesheet is token-gated like everything else, so link it with the token.
-  document.getElementById("xtermcss").href = `/vendor/xterm.css?${q}`;
+  const xtermCss = document.getElementById("xtermcss");
+  if (xtermCss instanceof HTMLLinkElement) xtermCss.href = `/vendor/xterm.css?${q}`;
+
+  // event.target is an EventTarget; narrow it to the nearest matching HTMLElement.
+  /**
+   * @param {Event} e
+   * @param {string} selector
+   * @returns {HTMLElement | null}
+   */
+  const closestFrom = (e, selector) => {
+    const found = e.target instanceof Element ? e.target.closest(selector) : null;
+    return found instanceof HTMLElement ? found : null;
+  };
 
   const isAttachable = (a) => a?.kind === "background" && typeof a.id === "string";
   const stateOf = (a) => a.state ?? a.status ?? "unknown";
@@ -32,7 +44,7 @@
     if (s === "blocked" || s === "needs_input") return "blocked";
     return "";
   };
-  const rank = (a) => ({ working: 0, busy: 0, blocked: 1, needs_input: 1 }[stateOf(a)] ?? 2);
+  const rank = (a) => ({ working: 0, busy: 0, blocked: 1, needs_input: 1 })[stateOf(a)] ?? 2;
   const keyOf = (a) => a.id ?? a.sessionId ?? `${a.pid}`;
   const shortCwd = (cwd) => (cwd ?? "(unknown)").replace(/^\/home\/[^/]+\//, "~/");
   const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${Math.round(m % 60)}m` : `${Math.round(m)}m`);
@@ -42,7 +54,12 @@
 
   function ticketView(t, agentById) {
     const agent = t.surface ? agentById.get(t.surface) : null;
-    const stripe = t.recommend === "STOP" ? "bad" : t.recommend === "PEEK" || TICKET_DOT[t.status] === "blocked" ? "warn" : (agent ? dotClass(agent) : TICKET_DOT[t.status] ?? "") || "idle";
+    const stripe =
+      t.recommend === "STOP"
+        ? "bad"
+        : t.recommend === "PEEK" || TICKET_DOT[t.status] === "blocked"
+          ? "warn"
+          : (agent ? dotClass(agent) : (TICKET_DOT[t.status] ?? "")) || "idle";
     const meta = [
       t.lane ? `lane ${t.lane}` : null,
       t.attempts ? `try ${t.attempts}` : null,
@@ -54,11 +71,16 @@
     ].filter(Boolean);
     return {
       agent,
-      dot: agent ? dotClass(agent) : TICKET_DOT[t.status] ?? "",
+      dot: agent ? dotClass(agent) : (TICKET_DOT[t.status] ?? ""),
       stripe,
       title: `#${t.ticketId}${t.stage ? ` · ${t.stage}` : ""}`,
       meta: meta.join(" · "),
-      badge: t.recommend === "STOP" ? ["STOP", "bad"] : t.recommend === "PEEK" ? ["PEEK", "warn"] : [t.live ? "live" : t.status.replace(/_/g, " "), ""],
+      badge:
+        t.recommend === "STOP"
+          ? ["STOP", "bad"]
+          : t.recommend === "PEEK"
+            ? ["PEEK", "warn"]
+            : [t.live ? "live" : t.status.replace(/_/g, " "), ""],
       reason: t.recommend !== "WAIT" ? t.reason : "",
     };
   }
@@ -95,8 +117,15 @@
     return e;
   }
 
+  /**
+   * @param {{ attachKey: string | null, kind?: string, id?: string, label: string, stripe: string,
+   *   dot: string, title: string, sub: string, badge: string[], tip: string }} spec
+   */
   function row({ attachKey, kind = "claude", id, label, stripe, dot, title, sub, badge, tip }) {
-    const b = el("button", `row s-${stripe || "idle"}${attachKey ? "" : " locked"}${attachKey && attachKey === active ? " active" : ""}`);
+    const b = el(
+      "button",
+      `row s-${stripe || "idle"}${attachKey ? "" : " locked"}${attachKey && attachKey === active ? " active" : ""}`,
+    );
     b.type = "button";
     if (attachKey) {
       b.dataset.attach = attachKey;
@@ -116,7 +145,18 @@
     const model = buildModel();
     // Skip the DOM rebuild when nothing visible changed: rebuilding on every
     // poll dropped taps that landed mid-render and reset the scroll position.
-    const signature = JSON.stringify([terminals.map((x) => [x.name, x.label, x.attached, x.command]), model.clients.map((c) => [c.name, c.attention, c.tag, c.detail, c.rows.map(({ t, v }) => [t, v.agent && stateOf(v.agent)])]), model.sessions.map((g) => [g.cwd, g.items.map((a) => [keyOf(a), a.name, a.kind, stateOf(a)])]), active]);
+    const signature = JSON.stringify([
+      terminals.map((x) => [x.name, x.label, x.attached, x.command]),
+      model.clients.map((c) => [
+        c.name,
+        c.attention,
+        c.tag,
+        c.detail,
+        c.rows.map(({ t, v }) => [t, v.agent && stateOf(v.agent)]),
+      ]),
+      model.sessions.map((g) => [g.cwd, g.items.map((a) => [keyOf(a), a.name, a.kind, stateOf(a)])]),
+      active,
+    ]);
     if (signature === lastSignature) return;
     lastSignature = signature;
 
@@ -145,7 +185,11 @@
             title: v.title,
             sub: v.reason ? `${v.meta}${v.meta ? " · " : ""}${v.reason}` : v.meta,
             badge: v.badge,
-            tip: isAttachable(v.agent) ? "attach" : t.live ? "running, but no attachable daemon session" : "not running",
+            tip: isAttachable(v.agent)
+              ? "attach"
+              : t.live
+                ? "running, but no attachable daemon session"
+                : "not running",
           }),
         );
       }
@@ -201,7 +245,7 @@
 
   // One delegated handler: rows are rebuilt, the listener is not.
   listEl.addEventListener("click", (e) => {
-    const r = e.target.closest(".row");
+    const r = closestFrom(e, ".row");
     if (!r?.dataset.attach) return;
     const { attach: key, kind, id, label } = r.dataset;
     if (kind === "tmux") return openTab({ key, kind, id, label, dot: "working" });
@@ -234,13 +278,20 @@
   }
 
   function renderCwStatus() {
-    const down = Object.entries(cw.sources ?? {}).filter(([, s]) => !s.ok).map(([n]) => n);
-    const age = (cw.sources?.tasks?.okAt ?? cw.sources?.peek?.okAt) ? Math.round((Date.now() - (cw.sources.tasks?.okAt ?? cw.sources.peek.okAt)) / 1000) : null;
+    const down = Object.entries(cw.sources ?? {})
+      .filter(([, s]) => !s.ok)
+      .map(([n]) => n);
+    const age =
+      (cw.sources?.tasks?.okAt ?? cw.sources?.peek?.okAt)
+        ? Math.round((Date.now() - (cw.sources.tasks?.okAt ?? cw.sources.peek.okAt)) / 1000)
+        : null;
     cwStatusEl.className = cw.ready && !cw.stale && !down.length ? "" : "bad";
     cwStatusEl.textContent = !cw.ready
       ? `cw: ${down.length ? "unavailable" : "loading…"}`
       : `cw: ${cw.stale ? "STALE" : "ok"}${age !== null ? ` · ${age}s ago` : ""}${down.length ? ` · ${down.join(", ")} down` : ""}`;
-    cwStatusEl.title = Object.entries(cw.sources ?? {}).map(([n, s]) => `${n}: ${s.ok ? "ok" : s.error ?? "never fetched"}`).join("\n");
+    cwStatusEl.title = Object.entries(cw.sources ?? {})
+      .map(([n, s]) => `${n}: ${s.ok ? "ok" : (s.error ?? "never fetched")}`)
+      .join("\n");
   }
 
   async function pollCw() {
@@ -275,7 +326,9 @@
   function connect(t) {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const dims = `rows=${t.term.rows}&cols=${t.term.cols}`;
-    const ws = new WebSocket(`${proto}://${location.host}/pty?kind=${t.kind}&id=${encodeURIComponent(t.id)}&${dims}&${q}`);
+    const ws = new WebSocket(
+      `${proto}://${location.host}/pty?kind=${t.kind}&id=${encodeURIComponent(t.id)}&${dims}&${q}`,
+    );
     ws.binaryType = "arraybuffer";
     t.ws = ws;
     t.banner.classList.remove("show");
@@ -283,7 +336,7 @@
       if (typeof ev.data === "string") {
         const msg = JSON.parse(ev.data);
         if (msg.type === "exit") {
-          t.banner.textContent = `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? " " + msg.stderr : ""}`;
+          t.banner.textContent = `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? ` ${msg.stderr}` : ""}`;
           t.banner.classList.add("show");
         }
         return;
@@ -353,7 +406,10 @@
     fit.fit();
 
     term.onData((data) => t.ws?.readyState === WebSocket.OPEN && t.ws.send(JSON.stringify({ type: "input", data })));
-    term.onResize(({ rows, cols }) => t.ws?.readyState === WebSocket.OPEN && t.ws.send(JSON.stringify({ type: "resize", rows, cols })));
+    term.onResize(
+      ({ rows, cols }) =>
+        t.ws?.readyState === WebSocket.OPEN && t.ws.send(JSON.stringify({ type: "resize", rows, cols })),
+    );
     new ResizeObserver(() => active === key && fit.fit()).observe(pane);
 
     main.addEventListener("click", () => setActive(key));
@@ -375,11 +431,19 @@
 
   // Phone key bar: touch keyboards have no Esc / Ctrl / arrows / Shift+Tab.
   const KEYS = {
-    esc: "\x1b", "ctrl-c": "\x03", "ctrl-z": "\x1a", tab: "\t", "shift-tab": "\x1b[Z",
-    up: "\x1b[A", down: "\x1b[B", right: "\x1b[C", left: "\x1b[D", enter: "\r",
+    esc: "\x1b",
+    "ctrl-c": "\x03",
+    "ctrl-z": "\x1a",
+    tab: "\t",
+    "shift-tab": "\x1b[Z",
+    up: "\x1b[A",
+    down: "\x1b[B",
+    right: "\x1b[C",
+    left: "\x1b[D",
+    enter: "\r",
   };
   document.getElementById("keys").addEventListener("pointerdown", (e) => {
-    const btn = e.target.closest("button[data-k]");
+    const btn = closestFrom(e, "button[data-k]");
     if (!btn) return;
     e.preventDefault(); // keep terminal focus so the soft keyboard stays up
     const t = tabs.get(active);
@@ -428,8 +492,20 @@
   let menuPath = null;
 
   const store = {
-    get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
-    set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+    get: (k) => {
+      try {
+        return localStorage.getItem(k);
+      } catch {
+        return null;
+      }
+    },
+    set: (k, v) => {
+      try {
+        localStorage.setItem(k, v);
+      } catch {
+        /* private mode */
+      }
+    },
   };
   function applyCollapsed(collapsed) {
     document.body.classList.toggle("tree-collapsed", collapsed);
@@ -437,7 +513,10 @@
     for (const t of tabs.values()) if (t.key === active) requestAnimationFrame(() => t.fit.fit());
   }
   const stored = store.get("cockpit.tree.collapsed");
-  document.body.classList.toggle("tree-collapsed", stored === null ? matchMedia("(max-width: 700px)").matches : stored === "1");
+  document.body.classList.toggle(
+    "tree-collapsed",
+    stored === null ? matchMedia("(max-width: 700px)").matches : stored === "1",
+  );
   document.getElementById("treecollapse").addEventListener("click", () => applyCollapsed(true));
   document.getElementById("treeopen").addEventListener("click", () => applyCollapsed(false));
 
@@ -452,8 +531,13 @@
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       launchInfo = await r.json();
       launchRoot = launchInfo.root.split("/").filter(Boolean).pop() ?? "workspace";
-      if (launchInfo.warnings?.length) setTreeMsg(`config: ${launchInfo.warnings[0]}${launchInfo.warnings.length > 1 ? ` (+${launchInfo.warnings.length - 1} more)` : ""}`, true);
-      else if (!launchInfo.shellAccess) setTreeMsg("terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)");
+      if (launchInfo.warnings?.length)
+        setTreeMsg(
+          `config: ${launchInfo.warnings[0]}${launchInfo.warnings.length > 1 ? ` (+${launchInfo.warnings.length - 1} more)` : ""}`,
+          true,
+        );
+      else if (!launchInfo.shellAccess)
+        setTreeMsg("terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)");
     } catch (e) {
       setTreeMsg(`launchers: ${e.message}`, true);
     }
@@ -548,7 +632,10 @@
         b.type = "button";
         b.setAttribute("role", "menuitem");
         b.disabled = !l.available;
-        b.append(el("span", "", l.label), el("span", "hint2", !l.available ? "not installed" : l.id === launchInfo.default ? "default" : ""));
+        b.append(
+          el("span", "", l.label),
+          el("span", "hint2", !l.available ? "not installed" : l.id === launchInfo.default ? "default" : ""),
+        );
         b.addEventListener("click", () => {
           closeMenu();
           launch(path, l.id);
@@ -563,12 +650,22 @@
     menuEl.style.left = `${Math.max(4, Math.min(x, innerWidth - w - 4))}px`;
     menuEl.style.top = `${Math.max(4, Math.min(y, innerHeight - h - 4))}px`;
     renderTree();
-    menuEl.querySelector("button:not(:disabled)")?.focus();
+    const firstItem = menuEl.querySelector("button:not(:disabled)");
+    if (firstItem instanceof HTMLElement) firstItem.focus();
     // pick up config edits made since the page loaded
     refreshLaunchers().then(() => menuPath === path && !menuEl.hidden && draw());
   }
-  document.addEventListener("pointerdown", (e) => { if (!menuEl.hidden && !menuEl.contains(e.target) && !e.target.closest(".more")) closeMenu(); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!menuEl.hidden && !(e.target instanceof Node && menuEl.contains(e.target)) && !closestFrom(e, ".more"))
+        closeMenu();
+    },
+    true,
+  );
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMenu();
+  });
   addEventListener("blur", closeMenu);
   addEventListener("resize", closeMenu);
 
@@ -591,7 +688,8 @@
     }
   }
   function launchDefault(path) {
-    if (!launchInfo.shellAccess) return setTreeMsg("terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)", true);
+    if (!launchInfo.shellAccess)
+      return setTreeMsg("terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)", true);
     if (!launchInfo.default) return setTreeMsg("no default launcher configured", true);
     launch(path, launchInfo.default);
   }
@@ -602,20 +700,22 @@
   treeList.addEventListener("click", (e) => {
     const path = pathOf(e.target);
     if (path === undefined) return;
-    if (e.target.closest(".more")) {
-      const rect = e.target.closest(".more").getBoundingClientRect();
+    const more = closestFrom(e, ".more");
+    if (more) {
+      const rect = more.getBoundingClientRect();
       showMenu(path, rect.left, rect.bottom);
       return;
     }
-    if (!e.target.closest(".node")) return;
+    const row = closestFrom(e, ".noderow");
+    if (!row || !closestFrom(e, ".node")) return;
     // Delay the toggle so a double-click does not also expand/collapse twice.
     clearTimeout(clickTimer);
-    if (e.target.closest(".noderow").dataset.leaf === "1") return; // nothing to expand
+    if (row.dataset.leaf === "1") return; // nothing to expand
     clickTimer = setTimeout(() => toggleNode(path), 220);
   });
   treeList.addEventListener("dblclick", (e) => {
     const path = pathOf(e.target);
-    if (path === undefined || !e.target.closest(".node")) return;
+    if (path === undefined || !closestFrom(e, ".node")) return;
     clearTimeout(clickTimer);
     launchDefault(path);
   });
@@ -632,12 +732,19 @@
     const path = pathOf(e.target);
     if (path === undefined) return;
     const { clientX: x, clientY: y } = e;
-    pressTimer = setTimeout(() => { clearTimeout(clickTimer); showMenu(path, x, y); }, 500);
+    pressTimer = setTimeout(() => {
+      clearTimeout(clickTimer);
+      showMenu(path, x, y);
+    }, 500);
   });
-  for (const ev of ["pointerup", "pointercancel", "pointermove"]) treeList.addEventListener(ev, () => clearTimeout(pressTimer));
+  for (const ev of ["pointerup", "pointercancel", "pointermove"])
+    treeList.addEventListener(ev, () => clearTimeout(pressTimer));
 
   nodes.set("", { open: true, entries: [], loaded: false });
-  refreshLaunchers().then(() => { renderTree(); loadNode(""); });
+  refreshLaunchers().then(() => {
+    renderTree();
+    loadNode("");
+  });
 
   pollAgents();
   pollCw();

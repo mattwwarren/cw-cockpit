@@ -1,0 +1,49 @@
+# cw-cockpit
+
+Desktop/browser cockpit over Claude Code background sessions and the cw
+dev-queue, plus a workspace launcher for agents and terminals. See `README.md`
+for what it does; this file is only what is not obvious from the code.
+
+Global standards (`~/.claude/CLAUDE.md`) apply and are not repeated here.
+
+## Quality Gates
+
+One script is the merge gate and CI runs the same one. Run it before every push:
+
+```bash
+scripts/ci-local.sh
+```
+
+It needs node + pnpm, uv and tmux. It fails fast and names the failing step.
+GitHub Actions minutes may be unavailable on this account, so the local script is
+the source of truth and the workflow is a thin wrapper.
+- No suppression comments (`@ts-ignore`, `@ts-expect-error`, `biome-ignore`,
+  `# noqa`, `# type: ignore`, ...) without explicit approval; the gate enforces it.
+- Server modules (`cw_feed.mjs`, `launcher.mjs`, `server.mjs`, `main.mjs`) are
+  `tsc --strict`. `public/app.js` and the tests are non-strict for now (#4).
+
+## Things that bite
+
+- **cw fixtures are captures, not authored.** `test/fixtures/*.json` are redacted
+  real captures of cw output. Do not tidy them or add invented rows; when live
+  cw disagrees, capture, redact the values, and add the new capture.
+- **Never poll `cw list` / `cw status`.** They run a full reconcile (git/gh work,
+  takes a lock, can write state). Use the `--json` read commands in `cw_feed.mjs`.
+- **cw session ids are not daemon ids.** `cw session list --json` maps a cw
+  session id to `surface_ref`, which is what `claude agents` / `claude attach` use.
+- **Electron holds `ready` until an ESM entry finishes evaluating**, so
+  `main.mjs` must not top-level-await `app.whenReady()` (it hangs silently).
+- **tmux `set-option` takes a target-pane**: the exact-session form is `=name:`,
+  plain `=name` does not resolve. `attach-session` / `kill-session` take `=name`.
+- **Always run tmux with `-u`.** Without a UTF-8 locale (CI runners, containers, a
+  desktop-launched Electron app) tmux replaces every non-ASCII character in its
+  output with `_`. It broke `list()` on the first CI run and would have mangled
+  glyphs in attached sessions. The integration test runs the server with `LANG=C`
+  so this cannot hide on a UTF-8 laptop. Also never split `-F` output on a control
+  character: tmux 3.3 passes 0x1f through but tmux 3.4 (Ubuntu 24.04, the CI
+  runner) prints it as the literal text `\037`. `LIST_SEPARATOR` is U+241F.
+  To reproduce CI locally use an `ubuntu:24.04` container (tmux 3.4); a Debian
+  one has tmux 3.3a and hid the second bug.
+- **Launcher security**: the browser sends only `{path, launcher}`; commands come
+  from config as argv arrays; paths are realpath-contained in the workspace root;
+  terminals are refused on a non-loopback bind unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.

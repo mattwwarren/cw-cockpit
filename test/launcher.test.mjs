@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import {
   createTmux,
+  LIST_SEPARATOR,
   listDir,
   loadConfig,
   normalizeConfig,
@@ -20,7 +21,10 @@ const HOME = "/home/someone";
 
 test("config: defaults are claude, codex, opencode, terminal; root is ~/workspace", () => {
   const c = normalizeConfig(undefined, { home: HOME });
-  assert.deepEqual(c.launchers.map((l) => l.id), ["claude", "codex", "opencode", "terminal"]);
+  assert.deepEqual(
+    c.launchers.map((l) => l.id),
+    ["claude", "codex", "opencode", "terminal"],
+  );
   assert.equal(c.default, "claude");
   assert.equal(c.root, `${HOME}/workspace`);
   assert.deepEqual(c.warnings, []);
@@ -49,7 +53,10 @@ test("config: commands are argv arrays; shell strings, empty arrays and non-stri
     },
     { home: HOME },
   );
-  assert.deepEqual(c.launchers.map((l) => l.id), ["ok", "shell"]);
+  assert.deepEqual(
+    c.launchers.map((l) => l.id),
+    ["ok", "shell"],
+  );
   assert.match(c.warnings.join("\n"), /never a shell string/);
   assert.equal(c.warnings.length, 4);
 });
@@ -59,15 +66,27 @@ test("config: bad ids, duplicates, non-objects are skipped; all-invalid falls ba
     { launchers: [{ id: "Bad Id", command: null }, { id: "a", command: null }, { id: "a", command: null }, 7] },
     { home: HOME },
   );
-  assert.deepEqual(c.launchers.map((l) => l.id), ["a"]);
+  assert.deepEqual(
+    c.launchers.map((l) => l.id),
+    ["a"],
+  );
   assert.equal(c.warnings.length, 3);
   const none = normalizeConfig({ launchers: [{ id: "x", command: "nope" }] }, { home: HOME });
-  assert.deepEqual(none.launchers.map((l) => l.id), ["claude", "codex", "opencode", "terminal"]);
+  assert.deepEqual(
+    none.launchers.map((l) => l.id),
+    ["claude", "codex", "opencode", "terminal"],
+  );
   assert.match(none.warnings.join("\n"), /no valid launchers/);
 });
 
 test("config: default must name a configured launcher", () => {
-  const ok = normalizeConfig({ launchers: [{ id: "a", command: null }, { id: "b", command: null }], default: "b" });
+  const ok = normalizeConfig({
+    launchers: [
+      { id: "a", command: null },
+      { id: "b", command: null },
+    ],
+    default: "b",
+  });
   assert.equal(ok.default, "b");
   const bad = normalizeConfig({ launchers: [{ id: "a", command: null }], default: "zzz" });
   assert.equal(bad.default, "a");
@@ -124,7 +143,10 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 
 test("tree: dirs only, sorted case-insensitively, hides dot dirs, node_modules, symlinks and ';' names", async () => {
   const { entries } = await listDir(root);
-  assert.deepEqual(entries.map((e) => e.name), ["Alpha", "beta", "gamma", "wt"]);
+  assert.deepEqual(
+    entries.map((e) => e.name),
+    ["Alpha", "beta", "gamma", "wt"],
+  );
 });
 
 test("tree: marks git repos (dir or worktree file) and whether a dir has subdirs", async () => {
@@ -141,9 +163,15 @@ test("tree: marks git repos (dir or worktree file) and whether a dir has subdirs
 test("tree: lists a subdirectory with root-relative paths", async () => {
   const sub = await listDir(root, "gamma");
   assert.equal(sub.path, "gamma");
-  assert.deepEqual(sub.entries.map((e) => e.path), ["gamma/deep"]);
+  assert.deepEqual(
+    sub.entries.map((e) => e.path),
+    ["gamma/deep"],
+  );
   const deeper = await listDir(root, "gamma/deep/");
-  assert.deepEqual(deeper.entries.map((e) => e.path), ["gamma/deep/deeper"]);
+  assert.deepEqual(
+    deeper.entries.map((e) => e.path),
+    ["gamma/deep/deeper"],
+  );
 });
 
 test("path safety: '..', absolute paths, symlink escapes, files and bad characters are refused", async () => {
@@ -165,7 +193,8 @@ test("path safety: '..', absolute paths, symlink escapes, files and bad characte
   await refused("semi;colon", 400);
   await refused("a\u0000b", 400);
   await refused("a\nb", 400);
-  await assert.rejects(resolveInRoot(root, 42), RequestError);
+  // Deliberately the wrong type, to exercise the runtime guard (JSON.parse yields an untyped value).
+  await assert.rejects(resolveInRoot(root, JSON.parse("42")), RequestError);
 });
 
 test("path safety: normalises harmless input and resolves inside the root", async () => {
@@ -176,7 +205,10 @@ test("path safety: normalises harmless input and resolves inside the root", asyn
 });
 
 test("a missing root is a clear 404, not a crash", async () => {
-  await assert.rejects(resolveInRoot(join(tmp, "nope"), ""), (err) => err.status === 404);
+  await assert.rejects(
+    resolveInRoot(join(tmp, "nope"), ""),
+    (err) => err instanceof RequestError && err.status === 404,
+  );
 });
 
 // ---- tmux argument building (fake runner; real tmux is in the integration test) ----
@@ -206,8 +238,8 @@ test("tmux.launch: argv goes after `--` as separate args, with -c cwd, on the pr
   assert.equal(out.label, "Claude · My Repo");
   const [file, ...args] = calls[0];
   assert.equal(file, "tmux");
-  assert.deepEqual(args.slice(0, 4), ["-L", "t-sock", "-f", "/c/tmux.conf"]);
-  const after = args.slice(4);
+  assert.deepEqual(args.slice(0, 5), ["-u", "-L", "t-sock", "-f", "/c/tmux.conf"]);
+  const after = args.slice(5); // past the [-u, -L, sock, -f, conf] base
   assert.equal(after[0], "new-session");
   assert.equal(after[after.indexOf("-c") + 1], "/w/My Repo");
   assert.ok(after.includes("COLORTERM=truecolor") && after.includes("FOO=1"));
@@ -239,13 +271,19 @@ test("tmux.launch: a failure while the session is still alive surfaces the real 
   });
   await assert.rejects(
     tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["x"], env: {} } }),
-    (err) => !(err instanceof RequestError) && err.stderr === "some real tmux error",
+    (err) =>
+      !(err instanceof RequestError) &&
+      typeof err === "object" &&
+      err !== null &&
+      "stderr" in err &&
+      err.stderr === "some real tmux error",
   );
 });
 
 test("tmux.launch: a command that dies instantly is reported, not returned as a ghost session", async () => {
   const { tmux } = fakeTmux((args) => {
-    if (args.includes("set-option") || args.includes("has-session")) throw Object.assign(new Error("can't find session"), { stderr: "can't find session" });
+    if (args.includes("set-option") || args.includes("has-session"))
+      throw Object.assign(new Error("can't find session"), { stderr: "can't find session" });
     return { stdout: "", stderr: "" };
   });
   await assert.rejects(
@@ -254,9 +292,18 @@ test("tmux.launch: a command that dies instantly is reported, not returned as a 
   );
 });
 
+test("the list separator is printable: tmux 3.4 renders control characters as literal \\037", () => {
+  for (const ch of LIST_SEPARATOR) {
+    assert.ok(
+      ch.codePointAt(0) >= 0x20 && ch.codePointAt(0) !== 0x7f,
+      `control character U+${ch.codePointAt(0).toString(16)}`,
+    );
+  }
+  assert.ok(LIST_SEPARATOR.length > 0);
+});
+
 test("tmux.list: parses sessions, skips foreign names, treats 'no server' as empty", async () => {
-  const sep = "\u001f";
-  const row = (...f) => f.join(sep);
+  const row = (...f) => f.join(LIST_SEPARATOR);
   const { tmux } = fakeTmux(() => ({
     stdout: [
       row("cockpit-repo-ab12", "claude", "Claude · repo", "/w/repo", "1", "1700000000", "claude"),
@@ -266,7 +313,10 @@ test("tmux.list: parses sessions, skips foreign names, treats 'no server' as emp
     stderr: "",
   }));
   const list = await tmux.list();
-  assert.deepEqual(list.map((s) => s.name), ["cockpit-repo-ab12", "cockpit-x-0000"]);
+  assert.deepEqual(
+    list.map((s) => s.name),
+    ["cockpit-repo-ab12", "cockpit-x-0000"],
+  );
   assert.equal(list[0].attached, 1);
   assert.equal(list[0].created, 1700000000000);
   assert.equal(list[1].label, "cockpit-x-0000"); // falls back to the name

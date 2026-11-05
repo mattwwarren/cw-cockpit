@@ -33,7 +33,6 @@ A collapsible **workspace** sidebar shows the directory tree under `root`
 (default `~/workspace`; one level loaded at a time, dot-dirs and `node_modules`
 hidden, git repos tagged). There are no projects or workspaces as entities: the
 directory layout is the model.
-
 - click: expand / collapse
 - double-click (double-tap): launch the **default** preset in that directory
 - right-click / long-press / the `⋯` button: pick any preset
@@ -55,6 +54,43 @@ Security: the browser sends only `{path, launcher}`; the command comes from
 config. `path` is realpath-resolved and must stay inside `root` (no `..`, no
 symlink escape). Terminals are shell access, so launching and attaching are
 refused when bound to a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.
+
+## Quality gate
+
+One script is the merge gate, and CI runs the same one:
+
+    scripts/ci-local.sh
+
+It first checks that node, pnpm, uv and **tmux** are present (the launcher
+integration test skips itself without tmux, and a gate that silently skips a test
+is not a gate), then installs from the lockfiles so a local run cannot pass
+against stale dependencies. After that, in order, failing fast and naming the
+step: no suppression comments (`@ts-ignore`, `@ts-expect-error`, `biome-ignore`,
+`# noqa`, `# ruff: noqa`, `# type: ignore`, `# fmt: off`, ...; the scanner fails
+closed), `uv lock --check`, Biome (lint + format + imports, warnings are errors),
+`tsc` over all JS (baseline), `tsc --strict` over every root `*.mjs` module
+(`tsconfig.strict.json`), `ruff check` (including `ARG`), `ruff format --check`,
+`mypy --strict` for `pty_bridge.py`, and the tests. The gate scripts have their
+own tests (`test/gate-scripts.test.mjs`).
+
+**Pinning and the two-week rule.** Tool versions are exact-pinned and were at
+least two weeks old when added. New ones are held to it: `uv` by `exclude-newer`
+in `pyproject.toml`, JS packages by `minimumReleaseAge` in `pnpm-workspace.yaml`,
+and GitHub Actions by Dependabot's 14-day cooldown (`.github/dependabot.yml`).
+pnpm re-checks _every_ lockfile entry (transitive ones too) on every install,
+including CI's frozen install, so a freshly bumped lockfile fails the install step
+until each entry in it is 14 days old. That is the rule working, not flakiness:
+wait, or pin the previous release.
+Actions are pinned to commit SHAs; `uv` and Node are pinned in the workflow
+(`.node-version`).
+
+**Not covered by the gate:** the Electron shell. It needs a display, so it is a
+manual pre-release check: `COCKPIT_SMOKE=1 pnpm desktop` (add
+`COCKPIT_SHOT=/tmp/shot.png` to save a screenshot) must print a `SMOKE` line with
+`rows`, `clients`, `tree` and `cw=[cw: ok ...]`.
+
+The browser script (`public/app.js`) and the tests are only checked in
+non-strict mode for now; tightening them is tracked in #4.
 
 ## Security
 
@@ -83,6 +119,5 @@ sources down is an outage, never an empty board.
 
 ## Not done yet
 
-- CI and quality gates (#2).
 - Message box via `cw session send`.
 - Markdown / HTML preview pane.

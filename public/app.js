@@ -11,12 +11,35 @@
   const errEl = document.getElementById("err");
   const cwStatusEl = document.getElementById("cwstatus");
   const countEl = document.getElementById("count");
-  const tabs = new Map(); // id -> {tab, dot, label, pane, term, fit, ws, banner}
-  let active = null;
+  // A tab holds a layout tree of panes. Leaf = one terminal pane; split = two
+  // children and a draggable divider. Every pane owns its own xterm + WebSocket.
+  //   pane: {key, kind, sid, label, dir, tab, node, el, dot, labelEl, body, host, banner, term, fit, ro, ws, mounted, closed}
+  //   node: {type:"leaf", pane, el, parent} | {type:"split", dir:"row"|"col", ratio, a, b, el, parent}
+  const panes = new Map(); // key -> pane (every pane that is in a layout, mounted or not)
+  const tabList = []; // {el, main, dot, label, view, root, focus}
+  let activeTab = null;
   let agents = [];
+  // Restore waits until each source has been ATTEMPTED once (settled), whether or not it
+  // succeeded: otherwise a user without `claude` (/api/agents answers 502) never restores
+  // or saves a layout. The *Ok flags say which sources can be trusted as "session gone".
+  let agentsOk = false;
+  let agentsSettled = false;
+  let terminalsOk = false;
+  let terminalsSettled = false;
+  let launchersSettled = false;
+  let restored = false;
+  let restoreSince = null; // when every source first settled (starts the restore grace period)
+  let layoutFrozen = false; // see restoreLayout(): saved panes were skipped, never overwrite storage
   let cw = { ready: false, stale: true, clients: [], sources: {} };
   let terminals = []; // cockpit-hosted tmux sessions
   let lastSignature = "";
+  const LAN_TERMINALS_OFF = "terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)";
+
+  // Force the next renderList() to rebuild the rail (the active-row highlight or layout changed).
+  function invalidateRail() {
+    lastSignature = "";
+    renderList();
+  }
 
   // xterm stylesheet is token-gated like everything else, so link it with the token.
   const xtermCss = document.getElementById("xtermcss");
@@ -124,7 +147,7 @@
   function row({ attachKey, kind = "claude", id, label, stripe, dot, title, sub, badge, tip }) {
     const b = el(
       "button",
-      `row s-${stripe || "idle"}${attachKey ? "" : " locked"}${attachKey && attachKey === active ? " active" : ""}`,
+      `row s-${stripe || "idle"}${attachKey ? "" : " locked"}${attachKey && attachKey === activeKey() ? " active" : ""}`,
     );
     b.type = "button";
     if (attachKey) {
@@ -155,7 +178,7 @@
         c.rows.map(({ t, v }) => [t, v.agent && stateOf(v.agent)]),
       ]),
       model.sessions.map((g) => [g.cwd, g.items.map((a) => [keyOf(a), a.name, a.kind, stateOf(a)])]),
-      active,
+      activeKey(),
     ]);
     if (signature === lastSignature) return;
     lastSignature = signature;
@@ -247,21 +270,24 @@
   listEl.addEventListener("click", (e) => {
     const r = closestFrom(e, ".row");
     if (!r?.dataset.attach) return;
-    const { attach: key, kind, id, label } = r.dataset;
-    if (kind === "tmux") return openTab({ key, kind, id, label, dot: "working" });
+    const { kind, id, label } = r.dataset;
+    if (kind === "tmux") return openSession({ kind, id, label, dot: "working" });
     const a = agents.find((x) => x.id === id);
-    if (a && isAttachable(a)) openTab({ key, kind, id, label, dot: dotClass(a) });
+    if (a && isAttachable(a)) openSession({ kind, id, label, dot: dotClass(a) });
   });
 
-  function updateTabs() {
-    for (const t of tabs.values()) {
-      if (t.kind === "claude") {
-        const a = agents.find((x) => x.id === t.id);
-        t.dot.className = `dot ${a ? dotClass(a) : ""}`;
-      } else {
-        t.dot.className = `dot ${terminals.some((x) => x.name === t.id) ? "working" : "done"}`;
-      }
+  // Status dot for a pane, from the same lists the rail uses.
+  function paneDot(pane) {
+    if (pane.kind === "claude") {
+      const a = agents.find((x) => x.id === pane.sid);
+      return a ? dotClass(a) : "";
     }
+    return terminals.some((x) => x.name === pane.sid) ? "working" : "done";
+  }
+
+  function updateTabs() {
+    for (const p of panes.values()) p.dot.className = `dot ${paneDot(p)}`;
+    for (const t of tabList) refreshTab(t);
   }
 
   async function pollAgents() {
@@ -269,11 +295,16 @@
       const r = await fetch(`/api/agents?${q}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       agents = await r.json();
+      agentsOk = true;
+      agentsSettled = true;
       errEl.textContent = "";
       renderList();
       updateTabs();
+      tryRestore();
     } catch (e) {
       errEl.textContent = `agents poll failed: ${e.message}`;
+      agentsSettled = true;
+      tryRestore();
     }
   }
 
@@ -306,76 +337,237 @@
     renderList();
   }
 
-  function setActive(id) {
-    active = id;
-    for (const [tid, t] of tabs) {
-      t.tab.classList.toggle("active", tid === id);
-      t.tab.firstChild.setAttribute("aria-selected", String(tid === id));
-      t.pane.classList.toggle("active", tid === id);
-    }
-    emptyEl.style.display = tabs.size ? "none" : "";
-    const t = tabs.get(id);
-    if (t) {
-      t.fit.fit();
-      t.term.focus();
-    }
-    lastSignature = ""; // active row highlight changed
-    renderList();
+  // ---------- tabs, panes, split layouts ----------
+  const MIN_PANE = 120; // px: the smallest a split child may be dragged to
+  const DIVIDER = 8; // px: divider thickness (keep in sync with .divider in index.html)
+  const LAYOUT_KEY = "cockpit.layout.v1";
+  const RESTORE_GRACE_MS = 15000; // how long restore waits for a failed source to recover
+
+  const paneKey = (kind, sid) => (kind === "tmux" ? `tmux:${sid}` : sid);
+  // The rail highlights the session whose pane has focus in the visible tab.
+  function activeKey() {
+    return activeTab?.focus?.key ?? null;
   }
 
-  function connect(t) {
+  function leavesOf(node) {
+    return node.type === "leaf" ? [node.pane] : [...leavesOf(node.a), ...leavesOf(node.b)];
+  }
+
+  function icon(direction) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    for (const [k, v] of Object.entries({
+      viewBox: "0 0 16 16",
+      width: "14",
+      height: "14",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.5",
+      "aria-hidden": "true",
+    }))
+      svg.setAttribute(k, v);
+    const box = document.createElementNS(ns, "rect");
+    for (const [k, v] of Object.entries({ x: "1.75", y: "1.75", width: "12.5", height: "12.5" }))
+      box.setAttribute(k, v);
+    const line = document.createElementNS(ns, "path");
+    line.setAttribute("d", direction === "row" ? "M8 2v12" : "M2 8h12");
+    svg.append(box, line);
+    return svg;
+  }
+
+  // Where a session lives, from the lists the rail already polls.
+  function dirOf(kind, sid) {
+    if (kind === "tmux") return terminals.find((x) => x.name === sid)?.dir ?? "";
+    return agents.find((x) => x.id === sid)?.cwd ?? "";
+  }
+
+  // Absolute directory -> path relative to the workspace root. "" = the root itself (or an
+  // unknown, empty directory); null = a directory that is not under the root and cannot be mapped.
+  function relDir(dir) {
+    if (!dir) return "";
+    // tmux records a session's directory as a realpath; the configured root may be a symlink
+    // (or sit under one, as on macOS), so try both forms.
+    for (const raw of [launchInfo.rootReal, launchInfo.root]) {
+      const root = (raw ?? "").replace(/\/+$/, "");
+      if (!root) continue;
+      if (dir === root) return "";
+      if (dir.startsWith(`${root}/`)) return dir.slice(root.length + 1);
+    }
+    return null;
+  }
+
+  function applyRatio(split) {
+    // x1000 so flex-grow values always sum to >= 1 and fill the container.
+    split.a.el.style.flex = `${split.ratio * 1000} 1 0px`;
+    split.b.el.style.flex = `${(1 - split.ratio) * 1000} 1 0px`;
+  }
+
+  function setRatio(split, r) {
+    const rect = split.el.getBoundingClientRect();
+    const total = (split.dir === "row" ? rect.width : rect.height) - DIVIDER;
+    const min = total > 2 * MIN_PANE ? MIN_PANE / total : 0.5;
+    split.ratio = Number.isFinite(r) ? Math.min(1 - min, Math.max(min, r)) : 0.5;
+    applyRatio(split);
+  }
+
+  function wireDivider(split, divider) {
+    let dragging = false;
+    const move = (e) => {
+      const rect = split.el.getBoundingClientRect();
+      const horizontal = split.dir === "row";
+      const total = (horizontal ? rect.width : rect.height) - DIVIDER;
+      const pos = (horizontal ? e.clientX - rect.left : e.clientY - rect.top) - DIVIDER / 2;
+      setRatio(split, pos / total);
+    };
+    divider.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      divider.classList.add("drag");
+      try {
+        divider.setPointerCapture(e.pointerId);
+      } catch {
+        /* synthetic pointer ids cannot be captured; the drag still tracks the divider */
+      }
+      e.preventDefault();
+    });
+    divider.addEventListener("pointermove", (e) => {
+      if (dragging) move(e);
+    });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      divider.classList.remove("drag");
+      saveLayout();
+    };
+    divider.addEventListener("pointerup", end);
+    divider.addEventListener("pointercancel", end);
+    divider.addEventListener("keydown", (e) => {
+      const keys = split.dir === "row" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+      const i = keys.indexOf(e.key);
+      if (i < 0) return;
+      e.preventDefault();
+      setRatio(split, split.ratio + (i === 0 ? -0.03 : 0.03));
+      saveLayout();
+    });
+  }
+
+  function makeSplit(direction, ratio, a, b) {
+    const box = el("div", `split ${direction === "row" ? "h" : "v"}`);
+    const divider = el("div", `divider ${direction === "row" ? "h" : "v"}`);
+    divider.setAttribute("role", "separator");
+    divider.setAttribute("aria-orientation", direction === "row" ? "vertical" : "horizontal");
+    divider.setAttribute("aria-label", "resize panes");
+    divider.title = "drag to resize";
+    divider.tabIndex = 0;
+    const split = {
+      type: "split",
+      dir: direction,
+      ratio: Math.min(0.95, Math.max(0.05, ratio)),
+      a,
+      b,
+      el: box,
+      parent: null,
+    };
+    a.parent = split;
+    b.parent = split;
+    box.append(a.el, divider, b.el);
+    applyRatio(split);
+    wireDivider(split, divider);
+    return split;
+  }
+
+  function connect(pane) {
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const dims = `rows=${t.term.rows}&cols=${t.term.cols}`;
+    const dims = `rows=${pane.term.rows}&cols=${pane.term.cols}`;
     const ws = new WebSocket(
-      `${proto}://${location.host}/pty?kind=${t.kind}&id=${encodeURIComponent(t.id)}&${dims}&${q}`,
+      `${proto}://${location.host}/pty?kind=${pane.kind}&id=${encodeURIComponent(pane.sid)}&${dims}&${q}`,
     );
     ws.binaryType = "arraybuffer";
-    t.ws = ws;
-    t.banner.classList.remove("show");
+    // A reattach replaces the socket. Swap first, then close the old one; every listener
+    // ignores a socket that is no longer pane.ws, so the old socket's "close" cannot paint
+    // "connection closed" over the live session and two sockets never write into one terminal.
+    const prev = pane.ws;
+    pane.ws = ws;
+    prev?.close();
+    pane.banner.classList.remove("show");
     ws.addEventListener("message", (ev) => {
+      if (pane.closed || pane.ws !== ws) return;
       if (typeof ev.data === "string") {
         const msg = JSON.parse(ev.data);
         if (msg.type === "exit") {
-          t.banner.textContent = `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? ` ${msg.stderr}` : ""}`;
-          t.banner.classList.add("show");
+          pane.banner.textContent = `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? ` ${msg.stderr}` : ""}`;
+          pane.banner.classList.add("show");
         }
         return;
       }
-      t.term.write(new Uint8Array(ev.data));
+      pane.term.write(new Uint8Array(ev.data));
     });
     ws.addEventListener("close", () => {
-      if (!t.banner.classList.contains("show")) {
-        t.banner.textContent = "connection closed. Tap here to reattach.";
-        t.banner.classList.add("show");
+      if (pane.ws !== ws) return;
+      if (!pane.closed && !pane.banner.classList.contains("show")) {
+        pane.banner.textContent = "connection closed. Tap here to reattach.";
+        pane.banner.classList.add("show");
       }
     });
   }
 
-  function openTab({ key, kind, id, label: labelText, dot: dotCls }) {
-    if (tabs.has(key)) return setActive(key);
+  // Open xterm + attach once the pane has a real size (a pane in a background
+  // tab has none until that tab is shown, so its terminal is created lazily).
+  function mountPane(pane) {
+    pane.mounted = true;
+    pane.term.open(pane.host);
+    // WebGL renderer: the default DOM renderer chokes on a TUI that redraws
+    // constantly, worst on phones. Fall back silently if the GPU says no.
+    try {
+      const gl = new WebglAddon.WebglAddon();
+      gl.onContextLoss(() => gl.dispose());
+      pane.term.loadAddon(gl);
+    } catch {
+      /* stay on the DOM renderer */
+    }
+    pane.fit.fit();
+    pane.term.textarea?.addEventListener("focus", () => focusPane(pane, false));
+    connect(pane);
+    if (pane.tab === activeTab && pane.tab?.focus === pane) pane.term.focus();
+  }
 
-    // Tab = one bordered box holding two real buttons: select and close.
-    const tab = el("div", "tab");
-    tab.setAttribute("role", "presentation");
-    const main = el("button", "tabmain");
-    main.type = "button";
-    main.setAttribute("role", "tab");
-    const dot = el("span", `dot ${dotCls}`);
-    const label = el("span", "", labelText ?? id);
-    main.append(dot, label);
-    const x = el("button", "x", "×");
-    x.type = "button";
-    x.setAttribute("aria-label", `close ${labelText ?? id}`);
-    tab.append(main, x);
-
-    const pane = el("div", "pane");
+  /** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
+  function createPane({ kind, id, label, dot, dir }) {
+    const key = paneKey(kind, id);
+    const labelText = label ?? id;
+    const root = el("div", "pane");
+    root.setAttribute("role", "group");
+    root.setAttribute("aria-label", labelText);
+    const head = el("div", "phead");
+    const dotEl = el("span", `dot ${dot ?? ""}`);
+    const labelEl = el("span", "plabel", labelText);
+    const mkBtn = (cls, aria, title, content) => {
+      const b = el("button", `pbtn ${cls}`);
+      b.type = "button";
+      b.setAttribute("aria-label", aria);
+      b.title = title;
+      b.append(content);
+      return b;
+    };
+    const splitR = mkBtn(
+      "splitbtn",
+      "split right",
+      "Split right: new terminal in this directory (shift-click, right-click or long-press to choose a launcher)",
+      icon("row"),
+    );
+    const splitD = mkBtn(
+      "splitbtn",
+      "split down",
+      "Split down: new terminal in this directory (shift-click, right-click or long-press to choose a launcher)",
+      icon("col"),
+    );
+    const closeBtn = mkBtn("pclose", "close pane", "Close pane (detach only: the session keeps running)", "×");
+    head.append(dotEl, labelEl, splitR, splitD, closeBtn);
+    const body = el("div", "pbody");
+    const host = el("div", "phost");
     const banner = el("button", "banner");
     banner.type = "button";
-    const host = el("div");
-    host.style.height = "100%";
-    pane.append(host, banner);
-    tabsEl.append(tab);
-    panesEl.append(pane);
+    body.append(host, banner);
+    root.append(head, body);
 
     const cs = getComputedStyle(document.documentElement);
     const term = new Terminal({
@@ -390,43 +582,356 @@
     });
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
-    const t = { key, kind, id, tab, dot, label, pane, term, fit, ws: null, banner };
-    tabs.set(key, t);
-    setActive(key); // pane must be visible before open()/fit() can measure it
-    term.open(host);
-    // WebGL renderer: the default DOM renderer chokes on a TUI that redraws
-    // constantly, worst on phones. Fall back silently if the GPU says no.
-    try {
-      const gl = new WebglAddon.WebglAddon();
-      gl.onContextLoss(() => gl.dispose());
-      term.loadAddon(gl);
-    } catch {
-      /* stay on the DOM renderer */
-    }
-    fit.fit();
 
-    term.onData((data) => t.ws?.readyState === WebSocket.OPEN && t.ws.send(JSON.stringify({ type: "input", data })));
+    const pane = {
+      key,
+      kind,
+      sid: id,
+      label: labelText,
+      dir: dir ?? dirOf(kind, id),
+      tab: null,
+      node: null,
+      el: root,
+      dot: dotEl,
+      labelEl,
+      body,
+      host,
+      banner,
+      term,
+      fit,
+      ro: null,
+      ws: null,
+      mounted: false,
+      closed: false,
+    };
+    pane.node = { type: "leaf", pane, el: root, parent: null };
+    panes.set(key, pane);
+    labelEl.title = pane.dir ? shortCwd(pane.dir) : labelText;
+
+    term.onData(
+      (data) => pane.ws?.readyState === WebSocket.OPEN && pane.ws.send(JSON.stringify({ type: "input", data })),
+    );
     term.onResize(
       ({ rows, cols }) =>
-        t.ws?.readyState === WebSocket.OPEN && t.ws.send(JSON.stringify({ type: "resize", rows, cols })),
+        pane.ws?.readyState === WebSocket.OPEN && pane.ws.send(JSON.stringify({ type: "resize", rows, cols })),
     );
-    new ResizeObserver(() => active === key && fit.fit()).observe(pane);
+    // One observer per pane: divider drags, window resizes and tab switches all land here.
+    pane.ro = new ResizeObserver(() => {
+      if (pane.closed || !body.clientWidth || !body.clientHeight) return;
+      if (pane.mounted) pane.fit.fit();
+      else mountPane(pane);
+    });
+    pane.ro.observe(body);
 
-    main.addEventListener("click", () => setActive(key));
-    x.addEventListener("click", () => closeSession(key));
-    banner.addEventListener("click", () => connect(t));
-    connect(t);
+    root.addEventListener("pointerdown", () => focusPane(pane), true);
+    banner.addEventListener("click", () => connect(pane));
+    closeBtn.addEventListener("click", () => removePane(pane));
+    wireSplitButton(splitR, pane, "row");
+    wireSplitButton(splitD, pane, "col");
+    return pane;
   }
 
-  function closeSession(id) {
-    const t = tabs.get(id);
-    if (!t) return;
-    t.ws?.close();
-    t.term.dispose();
-    t.tab.remove();
-    t.pane.remove();
-    tabs.delete(id);
-    setActive(tabs.size ? [...tabs.keys()].pop() : null);
+  function markFocus(tab) {
+    for (const p of leavesOf(tab.root)) p.el.classList.toggle("focused", p === tab.focus);
+  }
+
+  function refreshTab(tab) {
+    const ls = leavesOf(tab.root);
+    const lead = tab.focus ?? ls[0];
+    tab.label.textContent = ls.length > 1 ? `${lead.label} +${ls.length - 1}` : lead.label;
+    tab.dot.className = lead.dot.className;
+    tab.x.setAttribute("aria-label", `close tab ${lead.label}`);
+  }
+
+  function focusPane(pane, focusTerm = true) {
+    const tab = pane.tab;
+    if (!tab || pane.closed) return;
+    const changed = tab.focus !== pane;
+    tab.focus = pane;
+    if (changed) markFocus(tab);
+    if (focusTerm && tab === activeTab && pane.mounted) pane.term.focus();
+    if (changed) {
+      refreshTab(tab);
+      invalidateRail(); // active row highlight changed
+      saveLayout();
+    }
+  }
+
+  function activateTab(tab) {
+    activeTab = tab;
+    for (const t of tabList) {
+      const on = t === tab;
+      t.el.classList.toggle("active", on);
+      t.main.setAttribute("aria-selected", String(on));
+      t.view.classList.toggle("active", on);
+    }
+    emptyEl.style.display = tabList.length ? "none" : "";
+    if (tab) {
+      tab.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      focusPane(tab.focus);
+    }
+    invalidateRail();
+    saveLayout();
+  }
+
+  // Tab = one bordered box holding two real buttons: select and close.
+  function createTab(root, focus) {
+    const box = el("div", "tab");
+    box.setAttribute("role", "presentation");
+    const main = el("button", "tabmain");
+    main.type = "button";
+    main.setAttribute("role", "tab");
+    const dot = el("span", "dot");
+    const label = el("span");
+    main.append(dot, label);
+    const x = el("button", "x", "×");
+    x.type = "button";
+    box.append(main, x);
+    const view = el("div", "tabview");
+    root.el.style.flex = "1 1 0px";
+    view.append(root.el);
+    const tab = { el: box, main, dot, label, x, view, root, focus };
+    for (const p of leavesOf(root)) p.tab = tab;
+    main.addEventListener("click", () => activateTab(tab));
+    x.addEventListener("click", () => closeTab(tab));
+    tabsEl.append(box);
+    panesEl.append(view);
+    tabList.push(tab);
+    markFocus(tab);
+    refreshTab(tab);
+    return tab;
+  }
+
+  // Idempotent: removePane disposes a pane and closeTab then disposes every leaf again.
+  function disposePane(pane) {
+    if (pane.closed) return;
+    pane.closed = true;
+    pane.ro?.disconnect();
+    pane.ws?.close();
+    pane.term.dispose();
+    panes.delete(pane.key);
+  }
+
+  function closeTab(tab) {
+    for (const p of leavesOf(tab.root)) disposePane(p);
+    tab.el.remove();
+    tab.view.remove();
+    const i = tabList.indexOf(tab);
+    tabList.splice(i, 1);
+    if (activeTab === tab) activateTab(tabList[Math.min(i, tabList.length - 1)] ?? null);
+    else saveLayout();
+  }
+
+  // Detach one pane: close its socket, dispose its terminal, let the sibling
+  // take the space. Never kills the tmux session behind it.
+  function removePane(pane) {
+    const tab = pane.tab;
+    const node = pane.node;
+    const parent = node.parent;
+    disposePane(pane);
+    if (!tab) return;
+    if (!parent) return closeTab(tab);
+    const sibling = parent.a === node ? parent.b : parent.a;
+    const grand = parent.parent;
+    sibling.parent = grand;
+    parent.el.replaceWith(sibling.el);
+    if (grand) {
+      if (grand.a === parent) grand.a = sibling;
+      else grand.b = sibling;
+      applyRatio(grand);
+    } else {
+      tab.root = sibling;
+      sibling.el.style.flex = "1 1 0px";
+    }
+    if (tab.focus === pane) tab.focus = leavesOf(sibling)[0];
+    markFocus(tab);
+    refreshTab(tab);
+    if (tab === activeTab && tab.focus.mounted) tab.focus.term.focus();
+    invalidateRail();
+    saveLayout();
+  }
+
+  function insertSplit(target, fresh, direction) {
+    const tab = target.tab;
+    const tnode = target.node;
+    const parent = tnode.parent;
+    const marker = document.createElement("div");
+    tnode.el.replaceWith(marker);
+    const split = makeSplit(direction, 0.5, tnode, fresh.node);
+    marker.replaceWith(split.el);
+    split.parent = parent;
+    if (parent) {
+      if (parent.a === tnode) parent.a = split;
+      else parent.b = split;
+      applyRatio(parent);
+    } else {
+      tab.root = split;
+      split.el.style.flex = "1 1 0px";
+    }
+    fresh.tab = tab;
+    refreshTab(tab);
+  }
+
+  // Every way of opening a session (rail, tree launch, + button) lands here.
+  // A session already on screen gets its pane focused instead of a second attach.
+  /** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
+  function openSession({ kind, id, label, dot, dir }) {
+    const existing = panes.get(paneKey(kind, id));
+    if (existing?.tab) {
+      activateTab(existing.tab);
+      focusPane(existing);
+      return existing;
+    }
+    const pane = createPane({ kind, id, label, dot, dir });
+    activateTab(createTab(pane.node, pane));
+    return pane;
+  }
+
+  // ---------- layout persistence ----------
+  function serializeNode(node) {
+    if (node.type === "leaf") return { t: "p", k: node.pane.kind, id: node.pane.sid, label: node.pane.label };
+    return { t: "s", d: node.dir, r: node.ratio, a: serializeNode(node.a), b: serializeNode(node.b) };
+  }
+
+  function saveLayout() {
+    if (!restored || layoutFrozen) return; // pre-restore state and a reduced restored layout must not overwrite the saved one
+    store.set(
+      LAYOUT_KEY,
+      JSON.stringify({
+        v: 1,
+        active: tabList.indexOf(activeTab),
+        tabs: tabList.map((t) => ({ focus: t.focus?.key ?? null, root: serializeNode(t.root) })),
+      }),
+    );
+  }
+
+  // Defensive shape check: anything malformed anywhere in a tab drops that tab.
+  function cleanSpec(raw, depth = 0) {
+    if (!raw || typeof raw !== "object" || depth > 12) return null;
+    if (raw.t === "p") {
+      if ((raw.k !== "claude" && raw.k !== "tmux") || typeof raw.id !== "string" || !raw.id) return null;
+      return { t: "p", k: raw.k, id: raw.id, label: typeof raw.label === "string" ? raw.label : raw.id };
+    }
+    if (raw.t === "s") {
+      if ((raw.d !== "row" && raw.d !== "col") || typeof raw.r !== "number" || !Number.isFinite(raw.r)) return null;
+      const a = cleanSpec(raw.a, depth + 1);
+      const b = cleanSpec(raw.b, depth + 1);
+      return a && b ? { t: "s", d: raw.d, r: raw.r, a, b } : null;
+    }
+    return null;
+  }
+
+  // Sources a saved layout leaf can be missing because of, not because its session ended.
+  // Filled while restoring: a leaf whose source is down is "skipped", a leaf whose source is up
+  // but whose session is absent is "gone" (correctly pruned).
+  const unavailable = new Set();
+  const built = []; // panes created by the restore in progress, for cleanup if it throws
+
+  // The live session behind a saved pane, or null when it is gone, or when its source cannot be
+  // trusted right now (agents failed, terminals failed, or terminals are off on a LAN bind where
+  // /api/terminals answers an empty list): then it is recorded in `unavailable` instead.
+  function liveSpec(kind, sid, savedLabel) {
+    if (kind === "tmux") {
+      if (!terminalsOk || !launchInfo.shellAccess) {
+        unavailable.add("terminals");
+        return null;
+      }
+      const term = terminals.find((x) => x.name === sid);
+      return term ? { kind, id: sid, label: term.label, dot: "working" } : null;
+    }
+    if (!agentsOk) {
+      unavailable.add("agents");
+      return null;
+    }
+    const a = agents.find((x) => x.id === sid);
+    return a && isAttachable(a) ? { kind, id: sid, label: savedLabel, dot: dotClass(a) } : null;
+  }
+
+  // Build nodes from a validated spec, skipping dead sessions and collapsing their splits.
+  function buildSpec(spec) {
+    if (spec.t === "p") {
+      const live = liveSpec(spec.k, spec.id, spec.label);
+      if (!live || panes.has(paneKey(live.kind, live.id))) return null;
+      const pane = createPane(live);
+      built.push(pane);
+      return pane.node;
+    }
+    const a = buildSpec(spec.a);
+    const b = buildSpec(spec.b);
+    if (!a || !b) return a ?? b;
+    return makeSplit(spec.d, spec.r, a, b);
+  }
+
+  // The saved layout as {active, tabs:[{spec, focus}]}; malformed tabs are dropped.
+  function readSaved() {
+    let saved = null;
+    try {
+      saved = JSON.parse(store.get(LAYOUT_KEY) ?? "null");
+    } catch {
+      saved = null;
+    }
+    if (saved?.v !== 1 || !Array.isArray(saved.tabs)) return { active: -1, tabs: [] };
+    const tabs = saved.tabs.map((t) => ({ spec: cleanSpec(t?.root), focus: t?.focus }));
+    return { active: saved.active, tabs };
+  }
+
+  const specLeaves = (spec) => (spec.t === "p" ? [spec] : [...specLeaves(spec.a), ...specLeaves(spec.b)]);
+
+  // True when the source behind a saved leaf kind has an answer we can act on: agents answered
+  // OK, or terminals answered OK / are permanently off on this bind (waiting would not help).
+  const sourceDecided = (kind) => (kind === "tmux" ? terminalsOk || !launchInfo.shellAccess : agentsOk);
+
+  function restoreLayout(saved) {
+    unavailable.clear();
+    built.length = 0;
+    let wanted = null;
+    try {
+      for (const [i, { spec, focus }] of saved.tabs.entries()) {
+        const root = spec ? buildSpec(spec) : null;
+        if (!root) continue;
+        const ls = leavesOf(root);
+        const tab = createTab(root, ls.find((p) => p.key === focus) ?? ls[0]);
+        if (i === saved.active) wanted = tab;
+      }
+    } catch (e) {
+      // No half-built tab: dispose panes that never reached a tab. The layout is then partial,
+      // so freeze saving rather than overwrite the stored one with it.
+      for (const p of built) if (!p.tab) disposePane(p);
+      layoutFrozen = true;
+      throw e;
+    }
+    if (unavailable.size) {
+      // FREEZE: some saved panes were skipped because their SOURCE was down (not because the
+      // session ended). saveLayout() serializes only the live tabs, so the first click would
+      // erase those panes from storage for good, and a tab whose panes were all skipped would
+      // vanish. While frozen the stored layout is never rewritten, so the next launch (with
+      // the source back) restores everything. Do not remove this as "dead weight".
+      layoutFrozen = true;
+      const down = [...unavailable].join(" and ");
+      reportError(
+        `some saved panes could not be restored because ${down} ${unavailable.size > 1 ? "are" : "is"} unavailable; layout changes are not saved this session`,
+      );
+    }
+    if (!activeTab) activateTab(wanted ?? tabList[0] ?? null);
+  }
+
+  // Restore once every source has been attempted (settled) AND every source the saved layout
+  // uses has answered OK, or RESTORE_GRACE_MS has passed since then (a source that failed once
+  // and recovers on the next poll is therefore still restored). A source the layout does not
+  // use never delays anything. `restored` flips only AFTER restoreLayout(), so the
+  // activateTab() calls inside it cannot save; the finally keeps a throw from retrying on
+  // every later poll.
+  function tryRestore() {
+    if (restored || !agentsSettled || !terminalsSettled || !launchersSettled) return;
+    restoreSince ??= Date.now();
+    const saved = readSaved();
+    const kinds = new Set(saved.tabs.flatMap((t) => (t.spec ? specLeaves(t.spec).map((l) => l.k) : [])));
+    if (![...kinds].every(sourceDecided) && Date.now() - restoreSince < RESTORE_GRACE_MS) return;
+    try {
+      restoreLayout(saved);
+    } finally {
+      restored = true;
+    }
   }
 
   // Phone key bar: touch keyboards have no Esc / Ctrl / arrows / Shift+Tab.
@@ -446,9 +951,9 @@
     const btn = closestFrom(e, "button[data-k]");
     if (!btn) return;
     e.preventDefault(); // keep terminal focus so the soft keyboard stays up
-    const t = tabs.get(active);
-    if (t?.ws?.readyState === WebSocket.OPEN) {
-      t.ws.send(JSON.stringify({ type: "input", data: KEYS[btn.dataset.k] }));
+    const p = activeTab?.focus;
+    if (p?.ws?.readyState === WebSocket.OPEN) {
+      p.ws.send(JSON.stringify({ type: "input", data: KEYS[btn.dataset.k] }));
     }
   });
 
@@ -456,12 +961,17 @@
   async function pollTerminals() {
     try {
       const r = await fetch(`/api/terminals?${q}`);
-      if (!r.ok) return;
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
       terminals = (await r.json()).terminals ?? [];
+      terminalsOk = true;
+      terminalsSettled = true;
       renderList();
       updateTabs();
+      tryRestore();
     } catch {
-      /* next poll */
+      // next poll; but the first attempt settling (even failed) lets restore proceed
+      terminalsSettled = true;
+      tryRestore();
     }
   }
 
@@ -474,7 +984,8 @@
         body: JSON.stringify({ name: term.name }),
       });
       if (!r.ok && r.status !== 404) throw new Error((await r.json()).error ?? `HTTP ${r.status}`);
-      closeSession(`tmux:${term.name}`);
+      const shown = panes.get(`tmux:${term.name}`);
+      if (shown) removePane(shown);
     } catch (e) {
       errEl.textContent = `end failed: ${e.message}`;
     }
@@ -510,7 +1021,6 @@
   function applyCollapsed(collapsed) {
     document.body.classList.toggle("tree-collapsed", collapsed);
     store.set("cockpit.tree.collapsed", collapsed ? "1" : "0");
-    for (const t of tabs.values()) if (t.key === active) requestAnimationFrame(() => t.fit.fit());
   }
   const stored = store.get("cockpit.tree.collapsed");
   document.body.classList.toggle(
@@ -536,10 +1046,12 @@
           `config: ${launchInfo.warnings[0]}${launchInfo.warnings.length > 1 ? ` (+${launchInfo.warnings.length - 1} more)` : ""}`,
           true,
         );
-      else if (!launchInfo.shellAccess)
-        setTreeMsg("terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)");
+      else if (!launchInfo.shellAccess) setTreeMsg(LAN_TERMINALS_OFF);
     } catch (e) {
       setTreeMsg(`launchers: ${e.message}`, true);
+    } finally {
+      launchersSettled = true;
+      tryRestore();
     }
   }
 
@@ -609,39 +1121,61 @@
     treeList.scrollTop = scroll;
   }
 
-  // -- menu --
+  // -- launcher menu: one box shared by the tree, the split buttons and the + button --
+  let menuCtx = null; // {title, onPick, treePath}
   function closeMenu() {
     if (menuEl.hidden) return;
     menuEl.hidden = true;
     menuPath = null;
+    menuCtx = null;
     renderTree();
   }
 
-  async function showMenu(path, x, y) {
-    menuPath = path;
+  // Config editor lives in public/config-dialog.js; a no-op until it has loaded.
+  function openConfigEditor() {
+    const editor = Reflect.get(window, "CockpitConfigEditor");
+    editor?.open?.();
+  }
+
+  /**
+   * @param {{ title: string, x: number, y: number, onPick: (launcherId: string) => void, treePath?: string | null }} spec
+   */
+  async function showLauncherMenu({ title, x, y, onPick, treePath = null }) {
+    const ctx = { title, onPick, treePath };
+    menuCtx = ctx;
+    menuPath = treePath;
     const draw = () => {
       menuEl.replaceChildren();
-      menuEl.append(el("div", "menuhead", path || launchRoot));
+      menuEl.append(el("div", "menuhead", title));
       if (!launchInfo.shellAccess) {
         menuEl.append(el("div", "menunote", "Terminals are disabled while the server is bound to a LAN address."));
-        return;
+      } else {
+        if (!launchInfo.launchers.length) menuEl.append(el("div", "menunote", "No launchers configured."));
+        for (const l of launchInfo.launchers) {
+          const b = el("button");
+          b.type = "button";
+          b.setAttribute("role", "menuitem");
+          b.disabled = !l.available;
+          b.append(
+            el("span", "", l.label),
+            el("span", "hint2", !l.available ? "not installed" : l.id === launchInfo.default ? "default" : ""),
+          );
+          b.addEventListener("click", () => {
+            closeMenu();
+            onPick(l.id);
+          });
+          menuEl.append(b);
+        }
       }
-      if (!launchInfo.launchers.length) menuEl.append(el("div", "menunote", "No launchers configured."));
-      for (const l of launchInfo.launchers) {
-        const b = el("button");
-        b.type = "button";
-        b.setAttribute("role", "menuitem");
-        b.disabled = !l.available;
-        b.append(
-          el("span", "", l.label),
-          el("span", "hint2", !l.available ? "not installed" : l.id === launchInfo.default ? "default" : ""),
-        );
-        b.addEventListener("click", () => {
-          closeMenu();
-          launch(path, l.id);
-        });
-        menuEl.append(b);
-      }
+      const edit = el("button", "menuedit");
+      edit.type = "button";
+      edit.setAttribute("role", "menuitem");
+      edit.append(el("span", "", "Edit launchers…"));
+      edit.addEventListener("click", () => {
+        closeMenu();
+        openConfigEditor();
+      });
+      menuEl.append(edit);
     };
     draw();
     menuEl.hidden = false;
@@ -653,12 +1187,26 @@
     const firstItem = menuEl.querySelector("button:not(:disabled)");
     if (firstItem instanceof HTMLElement) firstItem.focus();
     // pick up config edits made since the page loaded
-    refreshLaunchers().then(() => menuPath === path && !menuEl.hidden && draw());
+    refreshLaunchers().then(() => menuCtx === ctx && !menuEl.hidden && draw());
+  }
+
+  function showMenu(path, x, y) {
+    return showLauncherMenu({
+      title: path || launchRoot,
+      x,
+      y,
+      treePath: path,
+      onPick: (launcherId) => launch(path, launcherId),
+    });
   }
   document.addEventListener(
     "pointerdown",
     (e) => {
-      if (!menuEl.hidden && !(e.target instanceof Node && menuEl.contains(e.target)) && !closestFrom(e, ".more"))
+      if (
+        !menuEl.hidden &&
+        !(e.target instanceof Node && menuEl.contains(e.target)) &&
+        !closestFrom(e, ".more, .splitbtn, #addtab")
+      )
         closeMenu();
     },
     true,
@@ -670,29 +1218,137 @@
   addEventListener("resize", closeMenu);
 
   // -- launching --
+  // Launch errors go where the tree reports them; if the tree is collapsed the
+  // rail's error line shows them too (it clears on the next agents poll).
+  function reportError(message) {
+    setTreeMsg(message, true);
+    if (document.body.classList.contains("tree-collapsed")) errEl.textContent = message;
+  }
+
+  async function requestLaunch(path, launcherId) {
+    const r = await fetch(`/api/launch?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path, launcher: launcherId }),
+    });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+    return body;
+  }
+
+  // Launch in a workspace directory and open the new session in its own tab.
   async function launch(path, launcherId) {
     setTreeMsg(`launching in ${path || launchRoot}…`);
     try {
-      const r = await fetch(`/api/launch?${q}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ path, launcher: launcherId }),
-      });
-      const body = await r.json();
-      if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+      const body = await requestLaunch(path, launcherId);
       setTreeMsg("");
       await pollTerminals();
-      openTab({ key: `tmux:${body.name}`, kind: "tmux", id: body.name, label: body.label, dot: "working" });
+      openSession({ kind: "tmux", id: body.name, label: body.label, dot: "working" });
     } catch (e) {
-      setTreeMsg(e.message, true);
+      reportError(e.message);
     }
   }
   function launchDefault(path) {
-    if (!launchInfo.shellAccess)
-      return setTreeMsg("terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)", true);
+    if (!launchInfo.shellAccess) return setTreeMsg(LAN_TERMINALS_OFF, true);
     if (!launchInfo.default) return setTreeMsg("no default launcher configured", true);
     launch(path, launchInfo.default);
   }
+
+  // -- split a pane: new session in the same directory, as a sibling in the layout --
+  // A plain login shell: the preset with id "terminal" if it is a shell, else the first shell
+  // preset. Never falls back to the config default (that may be an agent such as claude).
+  const quickLauncher = () => {
+    const shells = launchInfo.launchers.filter((l) => l.shell === true);
+    return (shells.find((l) => l.id === "terminal") ?? shells[0])?.id ?? null;
+  };
+
+  async function splitPane(pane, direction, launcherId) {
+    if (!launchInfo.shellAccess) return reportError(LAN_TERMINALS_OFF);
+    const id = launcherId ?? quickLauncher();
+    if (!id) return reportError("no plain terminal preset; add one with command null in Edit launchers");
+    const mapped = relDir(pane.dir);
+    const path = mapped ?? "";
+    // "Same directory" cannot be honored for a directory outside the root: say so, launch in the root.
+    const notice = mapped === null ? `${shortCwd(pane.dir)} is outside the workspace root; opened in the root` : "";
+    setTreeMsg(notice || `splitting in ${path || launchRoot}…`);
+    try {
+      const body = await requestLaunch(path, id);
+      if (notice) reportError(notice);
+      else setTreeMsg("");
+      await pollTerminals();
+      const spec = { kind: "tmux", id: body.name, label: body.label, dot: "working" };
+      if (pane.closed || !pane.tab) return openSession(spec); // the source pane went away meanwhile
+      const fresh = panes.get(paneKey(spec.kind, spec.id)) ?? createPane(spec);
+      if (!fresh.tab) insertSplit(pane, fresh, direction);
+      focusPane(fresh);
+      saveLayout();
+    } catch (e) {
+      reportError(e.message);
+    }
+  }
+
+  function chooseLauncherFor(pane, direction, anchor) {
+    const rect = anchor.getBoundingClientRect();
+    showLauncherMenu({
+      title: `split ${direction === "row" ? "right" : "down"} · ${relDir(pane.dir) || launchRoot}`,
+      x: rect.left,
+      y: rect.bottom,
+      onPick: (launcherId) => splitPane(pane, direction, launcherId),
+    });
+  }
+
+  // click = quick split; shift-click / right-click / touch long-press = pick a launcher.
+  function wireSplitButton(btn, pane, direction) {
+    let pressTimer = null;
+    let longPressed = false;
+    btn.addEventListener("click", (e) => {
+      if (longPressed) {
+        longPressed = false; // the release after a long-press is not a click
+        return;
+      }
+      if (e.shiftKey) chooseLauncherFor(pane, direction, btn);
+      else splitPane(pane, direction);
+    });
+    btn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      chooseLauncherFor(pane, direction, btn);
+    });
+    btn.addEventListener("pointerdown", (e) => {
+      longPressed = false;
+      if (e.pointerType !== "touch") return;
+      pressTimer = setTimeout(() => {
+        longPressed = true;
+        chooseLauncherFor(pane, direction, btn);
+      }, 500);
+    });
+    for (const ev of ["pointerup", "pointercancel", "pointermove"])
+      btn.addEventListener(ev, () => clearTimeout(pressTimer));
+  }
+
+  // -- + button: pick a launcher for the focused pane's directory, open in a new tab --
+  const addTabBtn = document.getElementById("addtab");
+  addTabBtn.addEventListener("click", () => {
+    const path = relDir(activeTab?.focus?.dir ?? "") ?? "";
+    const rect = addTabBtn.getBoundingClientRect();
+    showLauncherMenu({
+      title: `new tab · ${path || launchRoot}`,
+      x: rect.left,
+      y: rect.bottom,
+      onPick: (launcherId) => launch(path, launcherId),
+    });
+  });
+
+  document.getElementById("treeconfig").addEventListener("click", openConfigEditor);
+  // A saved config may have changed `root`: the cached tree, the root row's name and any open
+  // launcher menu all describe the old root. refreshLaunchers() recomputes launchRoot.
+  addEventListener("cockpit:config-saved", async () => {
+    await refreshLaunchers();
+    closeMenu();
+    nodes.clear();
+    nodes.set("", { open: true, entries: [], loaded: false });
+    renderTree();
+    loadNode("");
+  });
 
   // -- tree gestures: click = browse, double-click = default launcher,
   //    right-click / long-press / ⋯ = choose a launcher --

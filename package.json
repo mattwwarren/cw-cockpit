@@ -1,9 +1,24 @@
 {
   "name": "cw-cockpit",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Spike: browser cockpit that lists Claude background sessions and attaches to them in xterm.js",
+  "main": "main.mjs",
+  "bin": {
+    "cw-cockpit": "bin/cw-cockpit.mjs"
+  },
+  "files": [
+    "bin",
+    "*.mjs",
+    "pty_bridge.py",
+    "tmux.conf",
+    "public",
+    "config.example.json"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "start": "node server.mjs",
     "desktop": "electron .",
@@ -13,14 +28,13 @@
     "@xterm/addon-fit": "0.10.0",
     "@xterm/addon-webgl": "0.18.0",
     "@xterm/xterm": "5.5.0",
+    "electron": "45.0.0",
     "ws": "8.18.0"
   },
-  "main": "main.mjs",
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
     "@types/node": "24.19.2",
     "@types/ws": "8.18.1",
-    "electron": "45.0.0",
     "typescript": "7.0.2"
   },
   "packageManager": "pnpm@11.9.0"

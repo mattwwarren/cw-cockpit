@@ -139,6 +139,30 @@ function isStringArray(v) {
   return Array.isArray(v) && v.every((a) => typeof a === "string");
 }
 
+/**
+ * The keys the config loader reads. Exported so the editor's stricter validation (which
+ * rejects unknown keys the loader would silently ignore) cannot drift from the loader:
+ * test/launcher.test.mjs fails if normalizeConfig reads a key that is not listed here.
+ */
+export const CONFIG_KEYS = {
+  top: ["root", "default", "launchers"],
+  launcher: ["id", "label", "command", "env"],
+};
+
+/**
+ * Why a string cannot safely reach `tmux new-session`, or null. An argument that is exactly
+ * ";" or ends in ";" is treated by tmux as the end of the command, so whatever follows would
+ * be parsed as a TMUX command (a way to smuggle one in through the config); and a NUL cannot
+ * be passed to a process at all (every launch of that preset would fail).
+ * @param {string} value
+ * @returns {string | null}
+ */
+function unsafeArg(value) {
+  if (value.includes("\u0000")) return "contains a NUL character";
+  if (value.endsWith(";")) return "ends with ';', which tmux treats as a command separator";
+  return null;
+}
+
 // Validates a parsed config object. Never throws: problems become warnings and
 // the offending part falls back to a default, so a typo cannot lock you out.
 /**
@@ -190,6 +214,16 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
       let command = null;
       if (l.command === null) command = null;
       else if (isStringArray(l.command) && l.command.length > 0 && l.command[0] !== "") {
+        const bad = l.command.map(unsafeArg).find((m) => m !== null);
+        if (bad) {
+          warnings.push(`${where}.command ${bad}; "${l.id}" skipped`);
+          continue;
+        }
+        if (l.command[0]?.includes("=")) {
+          // `env -- NAME=VALUE ...` would treat it as an assignment, not a program.
+          warnings.push(`${where}.command[0] is the program and may not contain '='; "${l.id}" skipped`);
+          continue;
+        }
         command = l.command;
       } else {
         warnings.push(
@@ -203,13 +237,21 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         if (!isJsonObject(l.env)) warnings.push(`${where}.env must be an object; ignored`);
         else {
           for (const [k, v] of Object.entries(l.env)) {
-            if (ENV_KEY_RE.test(k) && typeof v === "string") env[k] = v;
-            else warnings.push(`${where}.env.${k} ignored (bad name or non-string value)`);
+            if (!ENV_KEY_RE.test(k) || typeof v !== "string") {
+              warnings.push(`${where}.env.${k} ignored (bad name or non-string value)`);
+            } else if (unsafeArg(v)) {
+              warnings.push(`${where}.env.${k} ignored (value ${unsafeArg(v)})`);
+            } else env[k] = v;
           }
         }
       }
       seen.add(l.id);
-      parsed.push({ id: l.id, label: typeof l.label === "string" && l.label ? l.label : l.id, command, env });
+      const label = typeof l.label === "string" && l.label ? l.label : l.id;
+      if (label.includes("\u0000")) {
+        warnings.push(`${where}.label contains a NUL character; "${l.id}" skipped`);
+        continue;
+      }
+      parsed.push({ id: l.id, label, command, env });
     }
     if (list !== null) {
       if (parsed.length === 0) warnings.push("no valid launchers; using defaults");
@@ -424,8 +466,18 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
     const name = `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
     const args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "32", "-e", "COLORTERM=truecolor"];
     for (const [k, v] of Object.entries(launcher.env ?? {})) args.push("-e", `${k}=${v}`);
-    // argv goes to tmux as separate arguments after `--`: no shell is involved.
-    if (launcher.command !== null) args.push("--", ...launcher.command);
+    // tmux runs a command given as ONE argument through a shell (verified: `$((6*7))` expands),
+    // and executes several arguments directly. Routing a single element through `env --` makes
+    // it a direct exec too, so no preset is ever interpreted by a shell. `env` is named by absolute
+    // path as a cheap guard: a reviewer worried that tmux applies the preset's environment before
+    // looking `env` up, so a PATH without /usr/bin would make it unfindable. That could NOT be
+    // reproduced (tmux 3.7 resolves it with its own PATH), so this is defensive, not a proven fix.
+    if (launcher.command !== null) {
+      args.push(
+        "--",
+        ...(launcher.command.length === 1 ? ["/usr/bin/env", "--", ...launcher.command] : launcher.command),
+      );
+    }
     await tmux(args);
     const label = `${launcher.label} · ${basename(cwd)}`;
     try {

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import {
+  CONFIG_KEYS,
   createTmux,
   LIST_SEPARATOR,
   listDir,
@@ -340,4 +341,26 @@ test("tmux.kill: validates the name before running anything", async () => {
 test("createTmux refuses a socket name that could escape the socket directory", () => {
   assert.throws(() => createTmux({ socket: "../evil", conf: "/c" }));
   assert.throws(() => createTmux({ socket: "a b", conf: "/c" }));
+});
+
+test("a single-element command goes through `/usr/bin/env --` so tmux never hands it to a shell", async () => {
+  const { calls, tmux } = fakeTmux();
+  await tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["claude"], env: {} } });
+  const args = calls[0];
+  assert.deepEqual(args.slice(args.indexOf("--")), ["--", "/usr/bin/env", "--", "claude"]);
+  // several elements are already executed directly by tmux and are passed through untouched
+  const multi = fakeTmux();
+  await multi.tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["claude", "--x"], env: {} } });
+  assert.deepEqual(multi.calls[0].slice(multi.calls[0].indexOf("--")), ["--", "claude", "--x"]);
+});
+
+test("config key lists: every key normalizeConfig reads is in CONFIG_KEYS, and vice versa", () => {
+  // The editor rejects keys not in these lists (the loader ignores them, which is how a typo
+  // silently drops every preset). If the loader starts reading a new key this fails, instead
+  // of the editor rejecting valid configs.
+  const src = readFileSync(new URL("../launcher.mjs", import.meta.url), "utf8");
+  const fn = src.slice(src.indexOf("export function normalizeConfig"), src.indexOf("export async function loadConfig"));
+  const reads = (re) => [...new Set([...fn.matchAll(re)].map((m) => m[1]))].sort();
+  assert.deepEqual(reads(/\bcfg\.(\w+)/g), [...CONFIG_KEYS.top].sort());
+  assert.deepEqual(reads(/\bl\.(\w+)/g), [...CONFIG_KEYS.launcher].sort());
 });

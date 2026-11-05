@@ -370,7 +370,10 @@ export function slugOf(dirName) {
  */
 export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
   if (!SOCKET_RE.test(socket)) throw new Error(`bad tmux socket name: ${socket}`);
-  const base = ["-L", socket, "-f", conf];
+  // -u forces UTF-8. Without it, in a locale-less environment (CI, containers, a
+  // desktop-launched app) tmux replaces every non-ASCII character in its output,
+  // and the control-character separator used by list(), with "_".
+  const base = ["-u", "-L", socket, "-f", conf];
   /** @param {string[]} args */
   const tmux = (args) => run("tmux", [...base, ...args]);
 

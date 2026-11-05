@@ -237,8 +237,8 @@ test("tmux.launch: argv goes after `--` as separate args, with -c cwd, on the pr
   assert.equal(out.label, "Claude · My Repo");
   const [file, ...args] = calls[0];
   assert.equal(file, "tmux");
-  assert.deepEqual(args.slice(0, 4), ["-L", "t-sock", "-f", "/c/tmux.conf"]);
-  const after = args.slice(4);
+  assert.deepEqual(args.slice(0, 5), ["-u", "-L", "t-sock", "-f", "/c/tmux.conf"]);
+  const after = args.slice(5); // past the [-u, -L, sock, -f, conf] base
   assert.equal(after[0], "new-session");
   assert.equal(after[after.indexOf("-c") + 1], "/w/My Repo");
   assert.ok(after.includes("COLORTERM=truecolor") && after.includes("FOO=1"));

@@ -51,6 +51,10 @@ function startServer(extraEnv = {}) {
         COCKPIT_TOKEN: TOKEN,
         COCKPIT_CONFIG: configPath,
         COCKPIT_TMUX_SOCKET: SOCKET,
+        // No UTF-8 locale, like a CI runner, a container, or a desktop-launched app.
+        // Without `tmux -u`, tmux replaces non-ASCII output (and control separators) with "_".
+        LANG: "C",
+        LC_ALL: "C",
         ...extraEnv,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -194,7 +198,11 @@ test("launch -> attach -> detach -> server restart -> reattach: the session pers
   assert.equal(label, "Echo · proj");
 
   const listed = (await (await api("/api/terminals")).json()).terminals;
-  assert.ok(listed.some((s) => s.name === name && s.launcher === "echo" && s.dir.endsWith("/proj")));
+  assert.ok(
+    listed.some(
+      (s) => s.name === name && s.launcher === "echo" && s.dir.endsWith("/proj") && s.label === "Echo · proj",
+    ),
+  );
 
   // attach, type, check echo; ^B must reach the program (prefix key is unbound)
   const a = await attach(name);

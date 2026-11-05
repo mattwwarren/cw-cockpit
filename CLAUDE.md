@@ -35,6 +35,11 @@ the source of truth and the workflow is a thin wrapper.
   `main.mjs` must not top-level-await `app.whenReady()` (it hangs silently).
 - **tmux `set-option` takes a target-pane**: the exact-session form is `=name:`,
   plain `=name` does not resolve. `attach-session` / `kill-session` take `=name`.
+- **Always run tmux with `-u`.** Without a UTF-8 locale (CI runners, containers, a
+  desktop-launched Electron app) tmux replaces every non-ASCII character in its
+  output, and any control-character separator, with `_`. It broke `list()` on the
+  first CI run and would have mangled glyphs in attached sessions. The integration
+  test runs the server with `LANG=C` so this cannot hide on a UTF-8 laptop.
 - **Launcher security**: the browser sends only `{path, launcher}`; commands come
   from config as argv arrays; paths are realpath-contained in the workspace root;
   terminals are refused on a non-loopback bind unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.

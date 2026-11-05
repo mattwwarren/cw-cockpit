@@ -1,25 +1,45 @@
-# cw-cockpit (spike)
+# cw-cockpit
 
-Browser cockpit over Claude Code background sessions. Question it answers:
-can xterm.js host `claude attach <id>` well enough to build a real cockpit?
+A cockpit for agentic work, in one window:
+- a workspace sidebar that launches agents (Claude, Codex, OpenCode) or plain terminals in
+  any directory, each held by a hidden tmux so it survives closing the app;
+- every Claude Code session on the machine, with the cw dev-queue's ticket, stage, lane,
+  PR state and "what needs me" attention signal when cw is installed;
+- the same UI served to a phone over the LAN (opt-in).
 
-Persistence is not this project's job: the Claude background daemon owns the
-sessions. Closing a tab detaches; the session keeps running.
+## Install (macOS or Linux, without cloning)
 
-## Run
+Needs Node 20+, **tmux 3.2+**, **python3 3.9+** (on macOS the system one from the Xcode
+command line tools is fine), and `claude` (optional: its presets just show "not
+installed" without it). On macOS: `brew install node tmux`.
+
+    npm install -g github:mattwwarren/cw-cockpit
+    cw-cockpit
+
+or without installing: `npx github:mattwwarren/cw-cockpit`. The repo is private, so git
+must be able to reach it (an SSH key or a credential helper). The first install downloads
+Electron (about 100MB).
+
+`cw-cockpit --check` prints what it found and exits non-zero if something required is
+missing, with the command to fix it. Update by re-running the install; remove with
+`npm rm -g cw-cockpit`.
+
+Verified here: packing the repo, installing it into a clean npm prefix, and serving the UI
+and every vendor asset from the installed layout; the launcher's checks with a stripped
+`PATH`; the PTY bridge on Python 3.9 (the macOS system version) in a container. **Not yet
+verified on a real Mac.** Without `cw` installed the rail should degrade to "cw:
+unavailable" while sessions and the launcher keep working (the feed's failure handling is
+tested; running the app without cw is not).
+
+## Run from a clone
 
     pnpm install
-    pnpm start        # prints http://127.0.0.1:4777/?t=<token>
+    pnpm desktop      # the Electron window (same as `cw-cockpit`)
+    pnpm start        # server only: prints http://127.0.0.1:4777/?t=<token> for a browser
 
-Open the printed URL. Left rail: `claude agents --json` (all sessions, polled
-every 3s, grouped by cwd). Click a `bg` session to attach in a tab. `tty`
-(interactive) sessions are listed but not attachable.
+## The desktop window
 
-## Desktop window (no browser tab)
-
-    pnpm desktop      # Electron window; runs its own loopback server on a free port
-
-Same code on Linux and macOS. The window can only show its own origin; external
+An Electron window that runs its own loopback server on a free port. Same code on Linux and macOS. The window can only show its own origin; external
 links open in the system browser. It needs `claude` and `python3` on `PATH`, so
 launch it from a shell until a launcher/`.desktop` entry sets `PATH` for you.
 The phone/LAN server is separate: `COCKPIT_HOST=<lan-ip> node server.mjs`.
@@ -54,6 +74,41 @@ Security: the browser sends only `{path, launcher}`; the command comes from
 config. `path` is realpath-resolved and must stay inside `root` (no `..`, no
 symlink escape). Terminals are shell access, so launching and attaching are
 refused when bound to a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.
+
+### Editing presets in the app
+
+The gear in the sidebar header (or "Edit launchers..." at the bottom of the launch menu)
+opens the config as JSON. It validates as you type, and **Save is blocked while anything is
+wrong**, which is stricter than the runtime on purpose: the runtime ignores unknown keys, so a
+typo like `"lauchers"` would otherwise silently drop every preset. Save is atomic, keeps one
+`.bak` of the previous file, and writes mode 0600 (env values can be sensitive). The menu
+picks the change up immediately. "Insert example" adds the two presets people ask for first;
+replace the placeholder values.
+
+Worktrees: Claude has a flag, so `{"id": "claude-worktree", "label": "Claude (worktree)",
+"command": ["claude", "--worktree"]}` is a preset like any other (it needs a git repo; each
+launch makes a new worktree). Codex and OpenCode have their own worktree options: put them in
+`command`.
+
+Bedrock: give a preset an `env`, which also keeps work and personal launches separate:
+
+    { "id": "claude-bedrock", "label": "Claude (Bedrock)", "command": ["claude"],
+      "env": { "CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1", "AWS_PROFILE": "work" } }
+
+See the [Claude Code Bedrock docs](https://code.claude.com/docs/en/amazon-bedrock) for the
+variables (including model pinning). `aws sso login` is still on you. Editing this file is code
+execution (it defines what the launcher runs), so it is refused on a LAN bind just like
+launching.
+
+### Panes and tabs
+
+A tab is a layout of panes. Each pane has a header with **split right**, **split down** and
+**close**. One click on a split button opens a plain Terminal in the same directory; shift-click,
+right-click or a long-press opens the launcher menu to choose something else. **+** at the end
+of the tab bar adds a tab (launcher menu for the focused pane's directory). Dragging a divider
+resizes; closing a pane only detaches it (the session keeps running in tmux, and is ended from
+the rail's `x`). Opening a session that is already on screen focuses its pane. The arrangement
+survives a reload; panes whose sessions no longer exist are dropped.
 
 ## Quality gate
 

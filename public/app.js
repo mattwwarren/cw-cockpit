@@ -19,7 +19,19 @@
   let lastSignature = "";
 
   // xterm stylesheet is token-gated like everything else, so link it with the token.
-  document.getElementById("xtermcss").href = `/vendor/xterm.css?${q}`;
+  const xtermCss = document.getElementById("xtermcss");
+  if (xtermCss instanceof HTMLLinkElement) xtermCss.href = `/vendor/xterm.css?${q}`;
+
+  // event.target is an EventTarget; narrow it to the nearest matching HTMLElement.
+  /**
+   * @param {Event} e
+   * @param {string} selector
+   * @returns {HTMLElement | null}
+   */
+  const closestFrom = (e, selector) => {
+    const found = e.target instanceof Element ? e.target.closest(selector) : null;
+    return found instanceof HTMLElement ? found : null;
+  };
 
   const isAttachable = (a) => a?.kind === "background" && typeof a.id === "string";
   const stateOf = (a) => a.state ?? a.status ?? "unknown";
@@ -105,6 +117,10 @@
     return e;
   }
 
+  /**
+   * @param {{ attachKey: string | null, kind?: string, id?: string, label: string, stripe: string,
+   *   dot: string, title: string, sub: string, badge: string[], tip: string }} spec
+   */
   function row({ attachKey, kind = "claude", id, label, stripe, dot, title, sub, badge, tip }) {
     const b = el(
       "button",
@@ -229,7 +245,7 @@
 
   // One delegated handler: rows are rebuilt, the listener is not.
   listEl.addEventListener("click", (e) => {
-    const r = e.target.closest(".row");
+    const r = closestFrom(e, ".row");
     if (!r?.dataset.attach) return;
     const { attach: key, kind, id, label } = r.dataset;
     if (kind === "tmux") return openTab({ key, kind, id, label, dot: "working" });
@@ -320,7 +336,7 @@
       if (typeof ev.data === "string") {
         const msg = JSON.parse(ev.data);
         if (msg.type === "exit") {
-          t.banner.textContent = `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? " " + msg.stderr : ""}`;
+          t.banner.textContent = `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? ` ${msg.stderr}` : ""}`;
           t.banner.classList.add("show");
         }
         return;
@@ -427,7 +443,7 @@
     enter: "\r",
   };
   document.getElementById("keys").addEventListener("pointerdown", (e) => {
-    const btn = e.target.closest("button[data-k]");
+    const btn = closestFrom(e, "button[data-k]");
     if (!btn) return;
     e.preventDefault(); // keep terminal focus so the soft keyboard stays up
     const t = tabs.get(active);
@@ -634,14 +650,16 @@
     menuEl.style.left = `${Math.max(4, Math.min(x, innerWidth - w - 4))}px`;
     menuEl.style.top = `${Math.max(4, Math.min(y, innerHeight - h - 4))}px`;
     renderTree();
-    menuEl.querySelector("button:not(:disabled)")?.focus();
+    const firstItem = menuEl.querySelector("button:not(:disabled)");
+    if (firstItem instanceof HTMLElement) firstItem.focus();
     // pick up config edits made since the page loaded
     refreshLaunchers().then(() => menuPath === path && !menuEl.hidden && draw());
   }
   document.addEventListener(
     "pointerdown",
     (e) => {
-      if (!menuEl.hidden && !menuEl.contains(e.target) && !e.target.closest(".more")) closeMenu();
+      if (!menuEl.hidden && !(e.target instanceof Node && menuEl.contains(e.target)) && !closestFrom(e, ".more"))
+        closeMenu();
     },
     true,
   );
@@ -682,20 +700,20 @@
   treeList.addEventListener("click", (e) => {
     const path = pathOf(e.target);
     if (path === undefined) return;
-    if (e.target.closest(".more")) {
-      const rect = e.target.closest(".more").getBoundingClientRect();
+    if (closestFrom(e, ".more")) {
+      const rect = closestFrom(e, ".more").getBoundingClientRect();
       showMenu(path, rect.left, rect.bottom);
       return;
     }
-    if (!e.target.closest(".node")) return;
+    if (!closestFrom(e, ".node")) return;
     // Delay the toggle so a double-click does not also expand/collapse twice.
     clearTimeout(clickTimer);
-    if (e.target.closest(".noderow").dataset.leaf === "1") return; // nothing to expand
+    if (closestFrom(e, ".noderow").dataset.leaf === "1") return; // nothing to expand
     clickTimer = setTimeout(() => toggleNode(path), 220);
   });
   treeList.addEventListener("dblclick", (e) => {
     const path = pathOf(e.target);
-    if (path === undefined || !e.target.closest(".node")) return;
+    if (path === undefined || !closestFrom(e, ".node")) return;
     clearTimeout(clickTimer);
     launchDefault(path);
   });

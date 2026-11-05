@@ -36,8 +36,9 @@ const freePort = () =>
   new Promise((resolve) => {
     const s = createServer();
     s.listen(0, "127.0.0.1", () => {
-      const { port: p } = s.address();
-      s.close(() => resolve(p));
+      const addr = s.address();
+      if (addr === null || typeof addr === "string") throw new Error("expected a TCP address");
+      s.close(() => resolve(addr.port));
     });
   });
 
@@ -72,6 +73,10 @@ const stopServer = (child) =>
   });
 
 const base = () => `http://127.0.0.1:${port}`;
+/**
+ * @param {string} path
+ * @param {{ method?: string, body?: unknown, origin?: string | null, type?: string, token?: string }} [options]
+ */
 const api = (path, { method = "GET", body, origin = base(), type = "application/json", token = TOKEN } = {}) =>
   fetch(`${base()}${path}${path.includes("?") ? "&" : "?"}t=${token}`, {
     method,

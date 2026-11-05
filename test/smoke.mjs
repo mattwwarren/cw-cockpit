@@ -10,7 +10,7 @@ const base = `${process.env.COCKPIT_HOST ?? "127.0.0.1"}:${PORT}`;
 const results = [];
 const check = (name, ok, extra = "") => {
   results.push(ok);
-  console.log(`${ok ? "PASS" : "FAIL"} ${name}${extra ? " — " + extra : ""}`);
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}${extra ? ` — ${extra}` : ""}`);
 };
 
 const get = async (path) => (await fetch(`http://${base}${path}`)).status;

@@ -94,9 +94,9 @@ test("a task row's own stage wins; unknown stages read null, not an exception", 
 
 test("parser ignores keys it does not know (live cw has grown fields)", () => {
   const input = captured();
-  input.tasks.forEach((r) => Object.assign(r, { gate_block: { x: 1 }, brand_new_field: [1, 2] }));
-  Object.values(input.status).forEach((r) => Object.assign(r, { effective: {}, paused_lanes: [], pending_skips: 0 }));
-  input.peek.forEach((r) => Object.assign(r, { pipeline_stage: "impl", stage_high_water: "review" }));
+  for (const r of input.tasks) Object.assign(r, { gate_block: { x: 1 }, brand_new_field: [1, 2] });
+  for (const r of Object.values(input.status)) Object.assign(r, { effective: {}, paused_lanes: [], pending_skips: 0 });
+  for (const r of input.peek) Object.assign(r, { pipeline_stage: "impl", stage_high_water: "review" });
   const { tickets } = parseSnapshot(input);
   const p = tickets.find((t) => t.ticketId === "1002");
   assert.equal(p.stage, "impl"); // pipeline_stage is preferred over the null scraped stage

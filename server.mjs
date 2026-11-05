@@ -14,8 +14,8 @@
 
 import { execFile, spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,12 +24,29 @@ import { createFeed } from "./cw_feed.mjs";
 import {
   commandAvailable,
   createTmux,
+  errCode,
+  errMessage,
+  isJsonObject,
   listDir,
   loadConfig,
   RequestError,
   resolveInRoot,
   SESSION_RE,
 } from "./launcher.mjs";
+
+/** @typedef {import("node:http").IncomingMessage} IncomingMessage */
+/** @typedef {import("node:http").ServerResponse} ServerResponse */
+/** @typedef {import("ws").WebSocket} PtySocket */
+
+/**
+ * The fields attach() reads from a client's JSON text frame. The frame is
+ * untrusted: every field may be absent or of any type.
+ * @typedef {object} ClientMessage
+ * @property {unknown} [type]
+ * @property {unknown} [data]
+ * @property {unknown} [rows]
+ * @property {unknown} [cols]
+ */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 4777);
@@ -50,6 +67,7 @@ const IS_LOOPBACK = HOST === "localhost" || HOST === "::1" || HOST.startsWith("1
 const SHELL_ACCESS = IS_LOOPBACK || process.env.COCKPIT_ALLOW_LAN_LAUNCH === "1";
 const tmux = createTmux({ socket: TMUX_SOCKET, conf: join(HERE, "tmux.conf") });
 
+/** @type {Record<string, [path: string, contentType: string] | undefined>} */
 const STATIC = {
   "/": ["public/index.html", "text/html; charset=utf-8"],
   "/app.js": ["public/app.js", "text/javascript; charset=utf-8"],
@@ -59,6 +77,7 @@ const STATIC = {
   "/vendor/addon-webgl.js": ["node_modules/@xterm/addon-webgl/lib/addon-webgl.js", "text/javascript; charset=utf-8"],
 };
 
+/** @param {unknown} candidate */
 function tokenOk(candidate) {
   if (typeof candidate !== "string") return false;
   const a = Buffer.from(candidate);
@@ -68,7 +87,9 @@ function tokenOk(candidate) {
 
 // One `claude agents --json` at a time, result shared for 2s: the cockpit
 // polls, and each call spawns a process we do not want to stack up.
+/** @type {{ at: number, value: unknown, inflight: Promise<unknown> | null }} */
 let agentsCache = { at: 0, value: null, inflight: null };
+/** @returns {Promise<unknown>} */
 function listAgents() {
   const now = Date.now();
   if (agentsCache.value && now - agentsCache.at < 2000) return Promise.resolve(agentsCache.value);
@@ -78,6 +99,7 @@ function listAgents() {
       agentsCache.inflight = null;
       if (err) return reject(err);
       try {
+        /** @type {unknown} */
         const parsed = JSON.parse(stdout);
         agentsCache = { at: Date.now(), value: parsed, inflight: null };
         resolve(parsed);
@@ -92,6 +114,10 @@ function listAgents() {
 // cw enrichment. Each cw call is a ~0.5s Python process, so the feed is
 // demand-driven and shared by every viewer: one process per source per
 // interval, and none at all while nobody is looking.
+/**
+ * @param {string[]} args
+ * @returns {Promise<unknown>}
+ */
 function runCw(args) {
   return new Promise((resolve, reject) => {
     execFile("cw", args, { timeout: 25000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
@@ -109,13 +135,24 @@ const cwFeed = createFeed({
   intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,
 });
 
+/**
+ * @param {ServerResponse} res
+ * @param {number} status
+ * @param {unknown} body
+ */
 function sendJson(res, status, body) {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
 }
 
+/**
+ * @param {IncomingMessage} req
+ * @param {number} [max]
+ * @returns {Promise<Record<string, unknown>>}
+ */
 async function readJson(req, max = 4096) {
   let size = 0;
+  /** @type {Buffer[]} */
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
@@ -123,8 +160,9 @@ async function readJson(req, max = 4096) {
     chunks.push(chunk);
   }
   try {
+    /** @type {unknown} */
     const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+    if (!isJsonObject(parsed)) throw new Error("not an object");
     return parsed;
   } catch {
     throw new RequestError("body must be a JSON object");
@@ -133,6 +171,7 @@ async function readJson(req, max = 4096) {
 
 // State-changing requests: JSON content type (forces a CORS preflight for
 // cross-origin callers) and a same-origin Origin header.
+/** @param {IncomingMessage} req */
 function requireSameOriginJsonPost(req) {
   if (req.method !== "POST") throw new RequestError("POST required", 405);
   if (!(req.headers["content-type"] ?? "").startsWith("application/json"))
@@ -149,13 +188,17 @@ function requireShellAccess() {
   }
 }
 
+/**
+ * @param {unknown} err
+ * @returns {[number, { error: string }]}
+ */
 function errorBody(err) {
   if (err instanceof RequestError) return [err.status, { error: err.message }];
-  if (err?.code === "ENOENT") return [502, { error: "tmux is not installed (needed to host terminals)" }];
+  if (errCode(err) === "ENOENT") return [502, { error: "tmux is not installed (needed to host terminals)" }];
   return [
     502,
     {
-      error: String(err?.stderr || err?.message || err)
+      error: String((isJsonObject(err) ? err.stderr || err.message : undefined) || err)
         .trim()
         .slice(0, 300),
     },
@@ -163,6 +206,12 @@ function errorBody(err) {
 }
 
 // Launcher API. Returns true when it handled the request.
+/**
+ * @param {IncomingMessage} req
+ * @param {ServerResponse} res
+ * @param {URL} url
+ * @returns {Promise<boolean>}
+ */
 async function handleLauncherApi(req, res, url) {
   const path = url.pathname;
   if (!path.startsWith("/api/launch") && !path.startsWith("/api/tree") && !path.startsWith("/api/terminals"))
@@ -194,7 +243,7 @@ async function handleLauncherApi(req, res, url) {
       const launcher = cfg.launchers.find((l) => l.id === body.launcher);
       if (!launcher) throw new RequestError(`unknown launcher ${JSON.stringify(body.launcher)}`);
       if (!(await commandAvailable(launcher.command)))
-        throw new RequestError(`${launcher.command[0]} was not found on PATH`);
+        throw new RequestError(`${launcher.command?.[0]} was not found on PATH`);
       const { abs } = await resolveInRoot(cfg.root, body.path ?? "");
       sendJson(res, 200, await tmux.launch({ cwd: abs, launcher }));
     } else if (path === "/api/terminals/kill") {
@@ -226,7 +275,7 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify(agents));
     } catch (e) {
       res.writeHead(502, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: String(e.message ?? e) }));
+      res.end(JSON.stringify({ error: errMessage(e) }));
     }
     return;
   }
@@ -242,6 +291,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   try {
+    /** @type {Buffer | string} */
     let body = await readFile(join(HERE, entry[0]));
     // The page's own <script>/<link> URLs need the token too; inject it here.
     if (url.pathname === "/") body = body.toString().replaceAll("__T__", TOKEN);
@@ -275,6 +325,12 @@ server.on("upgrade", (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => attach(ws, kind, id, url));
 });
 
+/**
+ * @param {PtySocket} ws
+ * @param {string} kind
+ * @param {string} id
+ * @param {URL} url
+ */
 function attach(ws, kind, id, url) {
   const rows = Math.max(5, Math.min(Number(url.searchParams.get("rows")) || 30, 200));
   const cols = Math.max(20, Math.min(Number(url.searchParams.get("cols")) || 100, 400));
@@ -283,6 +339,10 @@ function attach(ws, kind, id, url) {
     env: { ...process.env, COCKPIT_TMUX_SOCKET: TMUX_SOCKET },
   });
   const control = child.stdio[3];
+  /** @param {string} line */
+  const writeControl = (line) => {
+    if (control && "write" in control) control.write(line);
+  };
   let stderr = "";
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-500)));
   child.stdout.on("data", (d) => ws.readyState === ws.OPEN && ws.send(d, { binary: true }));
@@ -297,6 +357,7 @@ function attach(ws, kind, id, url) {
       child.stdin.write(raw);
       return;
     }
+    /** @type {ClientMessage} */
     let msg;
     try {
       msg = JSON.parse(raw.toString());
@@ -305,7 +366,7 @@ function attach(ws, kind, id, url) {
     }
     if (msg.type === "input" && typeof msg.data === "string") child.stdin.write(msg.data);
     if (msg.type === "resize" && Number.isInteger(msg.rows) && Number.isInteger(msg.cols)) {
-      control.write(`R ${msg.rows} ${msg.cols}\n`);
+      writeControl(`R ${msg.rows} ${msg.cols}\n`);
     }
   });
   // Closing the socket detaches; the Claude daemon (or tmux) keeps the session running.

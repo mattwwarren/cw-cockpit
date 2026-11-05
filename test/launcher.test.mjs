@@ -192,7 +192,8 @@ test("path safety: '..', absolute paths, symlink escapes, files and bad characte
   await refused("semi;colon", 400);
   await refused("a\u0000b", 400);
   await refused("a\nb", 400);
-  await assert.rejects(resolveInRoot(root, 42), RequestError);
+  // Deliberately the wrong type, to exercise the runtime guard (JSON.parse yields an untyped value).
+  await assert.rejects(resolveInRoot(root, JSON.parse("42")), RequestError);
 });
 
 test("path safety: normalises harmless input and resolves inside the root", async () => {
@@ -203,7 +204,10 @@ test("path safety: normalises harmless input and resolves inside the root", asyn
 });
 
 test("a missing root is a clear 404, not a crash", async () => {
-  await assert.rejects(resolveInRoot(join(tmp, "nope"), ""), (err) => err.status === 404);
+  await assert.rejects(
+    resolveInRoot(join(tmp, "nope"), ""),
+    (err) => err instanceof RequestError && err.status === 404,
+  );
 });
 
 // ---- tmux argument building (fake runner; real tmux is in the integration test) ----
@@ -266,7 +270,12 @@ test("tmux.launch: a failure while the session is still alive surfaces the real 
   });
   await assert.rejects(
     tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["x"], env: {} } }),
-    (err) => !(err instanceof RequestError) && err.stderr === "some real tmux error",
+    (err) =>
+      !(err instanceof RequestError) &&
+      typeof err === "object" &&
+      err !== null &&
+      "stderr" in err &&
+      err.stderr === "some real tmux error",
   );
 });
 

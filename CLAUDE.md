@@ -6,6 +6,9 @@ for what it does; this file is only what is not obvious from the code.
 
 Global standards (`~/.claude/CLAUDE.md`) apply and are not repeated here.
 
+For interface development and review, follow [AGENTS.md](AGENTS.md) and the
+task-focused principles and acceptance checklist in [DESIGN.md](DESIGN.md).
+
 ## Quality Gates
 
 One script is the merge gate and CI runs the same one. Run it before every push:

@@ -29,11 +29,15 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .mono { font-family: ui-monospace, 'DejaVu Sans Mono', monospace; }
 
-  aside { width: 300px; min-width: 220px; background: var(--panel); border-right: 2px solid var(--line);
-          display: flex; flex-direction: column; }
-  aside h1 { font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace; margin: 0; padding: 14px 12px;
-             letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
-             border-bottom: 2px solid var(--line); display: flex; justify-content: space-between; }
+  #sidebar { width: 280px; min-width: 220px; display: flex; flex-direction: column;
+             background: var(--panel); border-right: 2px solid var(--line); min-height: 0; }
+  #cockpit { flex: none; border-top: 2px solid var(--line); min-height: 0; }
+  #cockpit[open] { max-height: 50%; overflow: auto; }
+  #cockpit > summary { cursor: pointer; min-height: 44px; padding: 14px 12px;
+    font: 600 11px/1.4 ui-monospace, 'DejaVu Sans Mono', monospace;
+    letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  #count { float: right; letter-spacing: normal; }
+  .cockpit-help { margin: 0; padding: 8px 12px; color: var(--muted); font-size: 12px; }
   #err:empty { display: none; }
   #cwstatus { padding: 6px 12px; font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
               border-bottom: 1px solid var(--line); }
@@ -88,7 +92,7 @@
   .tag.bad { color: #fff; background: var(--bad); border-color: var(--bad); }
   .tag.warn { color: #fff; background: var(--warn); border-color: var(--warn); }
 
-  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   #tabbar { display: flex; align-items: stretch; background: var(--panel); border-bottom: 2px solid var(--line);
             min-height: 42px; }
   #tabs { flex: 1; min-width: 0; display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden; padding: 6px 6px 0; gap: 0; }
@@ -107,7 +111,7 @@
             border-left: 1px solid var(--line-soft); color: var(--muted); cursor: pointer; font-size: 16px; }
   .tab .x:hover { background: var(--warn); color: #fff; }
   .xterm-viewport { scrollbar-color: var(--line) var(--term-bg); }
-  #panes { flex: 1; position: relative; background: var(--term-bg); }
+  #panes { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--term-bg); }
   .tabview { position: absolute; inset: 0; padding: 4px; display: none; }
   .tabview.active { display: flex; }
   /* split layout: nested flex boxes; the divider is a boxed bar between two children */
@@ -144,9 +148,27 @@
   .banner.show { display: block; }
   #empty { margin: 24px; padding: 16px; color: var(--muted); border: 1px dashed var(--line); }
 
+  #servers { flex: none; border-top: 2px solid var(--line); background: var(--panel); }
+  #servers summary { cursor: pointer; padding: 10px 12px; min-height: 40px; box-sizing: border-box; }
+  #servertools { display: flex; gap: 8px; align-items: center; padding: 4px 8px; flex-wrap: wrap; }
+  #servertools button, #servertools select { min-height: 32px; max-width: 100%; color: var(--fg);
+    background: var(--panel); border: 1px solid var(--line); font: inherit; }
+  #servertools button { cursor: pointer; padding: 4px 8px; }
+  #servertools button:hover { background: var(--accent); color: #fff; }
+  #servernew { min-width: 0; padding: 4px 8px; }
+  #serverconfig { min-width: 36px; font-size: 18px; }
+  #serverviews { height: 30vh; min-height: 140px; position: relative; }
+  #serverviews > .pane { position: absolute; inset: 4px; }
+  #serverviews > .pane[hidden] { display: none; }
+  #serverviews .phead { display: none; }
+  #servertabs { display: flex; align-items: flex-end; min-width: 0; overflow-x: auto; overflow-y: hidden;
+    padding: 4px 4px 2px; }
+  #servertabs .tabmain { max-width: 260px; }
+  #servertabs .tabmain span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #servermessage { margin: 0; padding: 8px 12px; color: var(--muted); }
+
   /* workspace tree sidebar */
-  #tree { width: 250px; min-width: 200px; background: var(--panel); border-right: 2px solid var(--line);
-          display: flex; flex-direction: column; }
+  #tree { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   #tree h1 { font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace; margin: 0; padding: 0 0 0 12px;
              letter-spacing: .12em; text-transform: uppercase; color: var(--muted); min-height: 44px;
              border-bottom: 2px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
@@ -159,7 +181,8 @@
   #treeopen span { writing-mode: vertical-rl; font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
                    letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
   body.tree-collapsed #tree { display: none; }
-  body.tree-collapsed #treeopen { display: flex; flex-direction: column; align-items: center; }
+  body.tree-collapsed #treeopen { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; }
+  body.tree-collapsed #treeopen span { writing-mode: horizontal-tb; margin: 0; flex: 1; text-align: left; }
   #treemsg:empty { display: none; }
   #treemsg { padding: 6px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); word-break: break-word; }
   #treemsg.bad { color: var(--bad); }
@@ -203,31 +226,43 @@
   #keys button:active { background: var(--accent); color: #fff; border-color: var(--accent); }
   @media (max-width: 700px), (pointer: coarse) {
     body { flex-direction: column; }
-    #tree { width: 100%; min-width: 0; max-height: 40%; border-right: 0; border-bottom: 2px solid var(--line); }
+    #sidebar { width: 100%; min-width: 0; max-height: 40%; border-right: 0; border-bottom: 2px solid var(--line); }
     body.tree-collapsed #treeopen { width: 100%; flex-direction: row; justify-content: space-between; padding: 0 12px;
                                     min-height: 40px; border-right: 0; border-bottom: 2px solid var(--line); }
     #treeopen span { writing-mode: horizontal-tb; margin: 0; }
-    aside { width: 100%; min-width: 0; max-height: 34%; border-right: 0; border-bottom: 2px solid var(--line); }
     #keys { display: flex; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
 <body>
+  <div id="sidebar">
   <nav id="tree" aria-label="workspace">
     <h1><span>workspace</span><span class="hbtns"><button id="treeconfig" type="button" title="Edit launchers" aria-label="Edit launchers">⚙</button><button id="treecollapse" type="button" title="collapse workspace" aria-label="collapse workspace">‹</button></span></h1>
     <div id="treemsg"></div>
     <div id="treelist" role="tree"></div>
   </nav>
   <button id="treeopen" type="button" title="open workspace" aria-label="open workspace"><span>workspace</span> ›</button>
-  <aside>
-    <h1><span>cockpit</span><span id="count" title="active tickets + terminals + other sessions"></span></h1>
+  <details id="cockpit">
+    <summary>Cockpit <span id="count" title="active tickets + terminals + other sessions"></span></summary>
+    <p class="cockpit-help">Monitor cw queues, terminals, and Claude sessions. Select an attachable session to open it.</p>
     <div id="cwstatus">cw: loading…</div>
     <div id="err"></div>
     <div id="list"></div>
-  </aside>
+  </details>
+  </div>
   <main>
     <div id="tabbar"><div id="tabs" role="tablist"></div><button id="addtab" type="button" title="New tab: pick a launcher" aria-label="new tab">+</button></div>
     <div id="panes"><div id="empty">Pick a background session to attach.</div></div>
+    <details id="servers">
+      <summary>Servers</summary>
+      <div id="servertools">
+        <select id="servernew" aria-label="Start server" title="Start a configured server"><option value="">Start server…</option></select>
+        <button id="serverconfig" type="button" aria-label="Edit server commands" title="Edit server commands">⚙</button>
+      </div>
+      <p id="servermessage" role="status">Loading server commands…</p>
+      <div id="servertabs" role="tablist" aria-label="Server terminals"></div>
+      <div id="serverviews"></div>
+    </details>
     <div id="keys" role="toolbar" aria-label="terminal keys">
       <button type="button" data-k="esc">Esc</button>
       <button type="button" data-k="ctrl-c">^C</button>

@@ -14,7 +14,9 @@
     "pty_bridge.py",
     "tmux.conf",
     "public",
-    "config.example.json"
+    "config.example.json",
+    "servers.example.json",
+    "server-config.schema.json"
   ],
   "engines": {
     "node": ">=22.12"

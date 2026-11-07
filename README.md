@@ -82,6 +82,29 @@ refused when bound to a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`
 
 ### Editing presets in the app
 
+Server commands have their own configuration, `~/.config/cw-cockpit/servers.json`
+(`COCKPIT_SERVER_CONFIG` overrides the path), and their own **Edit server commands**
+editor in the collapsible **Servers** panel. **Start server** offers only those commands;
+it never falls back to agent launchers or a login shell. The initial list is empty.
+See `servers.example.json` and `server-config.schema.json` for the JSON Schema.
+Each entry has an `id`, an argv `command`, optional `label` and `env`, and an optional
+`path` relative to its own workspace `root`. Paths must exist within that root,
+including after resolving symlinks. Use entries such as:
+
+```json
+{
+  "root": "~/workspace",
+  "servers": [{ "id": "dev", "label": "Development", "path": "my-project", "command": ["pnpm", "dev"] }]
+}
+```
+
+The editor validates while typing and uses the same atomic saves and private backups
+as the launcher editor. Invalid server configuration disables server launching rather
+than substituting defaults. These presets are an organizational boundary: commands
+you explicitly configure can execute arbitrary programs, so configure only server and
+auxiliary commands here. Running server sessions carry a separate purpose marker so
+agent terminals are never restored into the drawer.
+
 The gear in the sidebar header (or "Edit launchers..." at the bottom of the launch menu)
 opens the config as JSON. It validates as you type, and **Save is blocked while anything is
 wrong**, which is stricter than the runtime on purpose: the runtime ignores unknown keys, so a

@@ -434,6 +434,9 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       "#{session_attached}",
       "#{session_created}",
       "#{pane_current_command}",
+      "#{@cockpit_purpose}",
+      "#{pane_dead}",
+      "#{pane_dead_status}",
     ].join(LIST_SEPARATOR);
     /** @type {string} */
     let stdout;
@@ -448,7 +451,7 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       .filter(Boolean)
       .map((line) => line.split(LIST_SEPARATOR))
       .filter(([name]) => SESSION_RE.test(name))
-      .map(([name, launcher, label, dir, attached, created, command]) => ({
+      .map(([name, launcher, label, dir, attached, created, command, purpose, dead, exit]) => ({
         name,
         launcher,
         label: label || name,
@@ -456,13 +459,16 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
         attached: Number(attached) || 0,
         created: Number(created) * 1000 || null,
         command,
+        purpose: purpose === "server" ? "server" : "terminal",
+        exited: dead === "1",
+        exitCode: dead === "1" && exit !== "" && exit !== undefined ? Number(exit) : null,
       }));
   }
 
   /**
-   * @param {{ cwd: string, launcher: Launcher }} target
+   * @param {{ cwd: string, launcher: Launcher, purpose?: "server" | "terminal" }} target
    */
-  async function launch({ cwd, launcher }) {
+  async function launch({ cwd, launcher, purpose = "terminal" }) {
     const name = `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
     const args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "32", "-e", "COLORTERM=truecolor"];
     for (const [k, v] of Object.entries(launcher.env ?? {})) args.push("-e", `${k}=${v}`);
@@ -472,7 +478,11 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
     // path as a cheap guard: a reviewer worried that tmux applies the preset's environment before
     // looking `env` up, so a PATH without /usr/bin would make it unfindable. That could NOT be
     // reproduced (tmux 3.7 resolves it with its own PATH), so this is defensive, not a proven fix.
-    if (launcher.command !== null) {
+    const serverCommand = purpose === "server" ? launcher.command : null;
+    if (serverCommand) {
+      // Hold the pane until retention and metadata are installed, even for an immediate failure.
+      args.push("--", "/usr/bin/env", "--", "sleep", "86400");
+    } else if (launcher.command !== null) {
       args.push(
         "--",
         ...(launcher.command.length === 1 ? ["/usr/bin/env", "--", ...launcher.command] : launcher.command),
@@ -487,6 +497,14 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       await tmux(["set-option", "-t", target, "@cockpit_launcher", launcher.id]);
       await tmux(["set-option", "-t", target, "@cockpit_label", label]);
       await tmux(["set-option", "-t", target, "@cockpit_dir", cwd]);
+      await tmux(["set-option", "-t", target, "@cockpit_purpose", purpose]);
+      if (serverCommand) {
+        await tmux(["set-option", "-w", "-t", target, "remain-on-exit", "on"]);
+        // The default dead-pane footer moves the cursor to the bottom; resizing then
+        // attaching can push a short failure message out of the visible screen.
+        await tmux(["set-option", "-w", "-t", target, "remain-on-exit-format", ""]);
+        await tmux(["respawn-pane", "-k", "-t", target, "--", "/usr/bin/env", "--", ...serverCommand]);
+      }
     } catch (err) {
       // Only call it a dead command if the session is really gone; otherwise
       // surface the real tmux error instead of a misleading guess.

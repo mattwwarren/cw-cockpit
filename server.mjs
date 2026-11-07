@@ -33,6 +33,7 @@ import {
   resolveInRoot,
   SESSION_RE,
 } from "./launcher.mjs";
+import { defaultServerConfigText, loadServerConfig, validateServerConfigText } from "./server-config.mjs";
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -60,6 +61,8 @@ const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`, `127.0.0.
 const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
 
 const CONFIG_PATH = process.env.COCKPIT_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "config.json");
+const SERVER_CONFIG_PATH =
+  process.env.COCKPIT_SERVER_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "servers.json");
 const TMUX_SOCKET = process.env.COCKPIT_TMUX_SOCKET ?? "cw-cockpit";
 const IS_LOOPBACK = HOST === "localhost" || HOST === "::1" || HOST.startsWith("127.");
 // A plain-terminal launch is a shell. Over the LAN that is one leaked token
@@ -236,12 +239,52 @@ async function handleLauncherApi(req, res, url) {
     !path.startsWith("/api/launch") &&
     !path.startsWith("/api/tree") &&
     !path.startsWith("/api/terminals") &&
-    !path.startsWith("/api/config")
+    !path.startsWith("/api/config") &&
+    !path.startsWith("/api/servers") &&
+    !path.startsWith("/api/server-config")
   ) {
     return false;
   }
   try {
-    if (path === "/api/launchers") {
+    if (path === "/api/servers") {
+      const cfg = await loadServerConfig(SERVER_CONFIG_PATH);
+      const servers = await Promise.all(
+        cfg.servers.map(async (s) => ({
+          id: s.id,
+          label: s.label,
+          path: s.path,
+          available: await commandAvailable(s.command),
+        })),
+      );
+      sendJson(res, 200, { root: cfg.root, servers, warnings: cfg.warnings, shellAccess: SHELL_ACCESS });
+    } else if (path === "/api/servers/launch") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      const body = await readJson(req);
+      const cfg = await loadServerConfig(SERVER_CONFIG_PATH);
+      const preset = cfg.servers.find((s) => s.id === body.server);
+      if (!preset) throw new RequestError(`unknown server command ${JSON.stringify(body.server)}`);
+      const { abs } = await resolveInRoot(cfg.root, preset.path);
+      if (!(await commandAvailable(preset.command)))
+        throw new RequestError(`${preset.command?.[0]} was not found on PATH`);
+      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher: preset, purpose: "server" }));
+    } else if (path === "/api/server-config" && req.method !== "POST") {
+      requireShellAccess();
+      sendJson(res, 200, await readEditorState(SERVER_CONFIG_PATH, { defaultText: defaultServerConfigText() }));
+    } else if (path === "/api/server-config/validate") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      sendJson(res, 200, await validateServerConfigText((await readJson(req, CONFIG_BODY_MAX)).text));
+    } else if (path === "/api/server-config") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      const { saved, validation } = await saveConfigText(
+        SERVER_CONFIG_PATH,
+        (await readJson(req, CONFIG_BODY_MAX)).text,
+        { validate: validateServerConfigText },
+      );
+      sendJson(res, saved ? 200 : 400, { saved, ...validation });
+    } else if (path === "/api/launchers") {
       const cfg = await loadConfig(CONFIG_PATH);
       const launchers = await Promise.all(
         cfg.launchers.map(async (l) => ({

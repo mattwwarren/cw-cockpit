@@ -40,6 +40,7 @@ const LAUNCHER_KEYS = CONFIG_KEYS.launcher;
  * @property {string} root
  * @property {string} default
  * @property {{ id: string, label: string }[]} launchers
+ * @property {{ id: string, label: string }[]} [servers]
  */
 
 /**
@@ -122,10 +123,10 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
 /**
  * What the editor shows: the file as it is, or the default template when there is no file yet.
  * @param {string} path
+ * @param {{ defaultText?: string }} [opts]
  * @returns {Promise<{ path: string, exists: boolean, text: string, defaultText: string }>}
  */
-export async function readEditorState(path) {
-  const defaultText = defaultConfigText();
+export async function readEditorState(path, { defaultText = defaultConfigText() } = {}) {
   try {
     if ((await stat(path)).size > MAX_CONFIG_BYTES) {
       throw new RequestError(`${path} is larger than ${MAX_CONFIG_BYTES} bytes; edit it by hand`, 413);
@@ -219,7 +220,7 @@ async function writeTarget(path) {
  * one-time `.orig`), all 0600. Nothing is written when validation fails.
  * @param {string} path
  * @param {unknown} text
- * @param {{ home?: string }} [opts]
+ * @param {{ home?: string, validate?: typeof validateConfigText }} [opts]
  * @returns {Promise<{ saved: boolean, validation: ConfigValidation }>}
  */
 export function saveConfigText(path, text, opts = {}) {
@@ -235,11 +236,11 @@ let saveQueue = Promise.resolve();
 /**
  * @param {string} path
  * @param {unknown} text
- * @param {{ home?: string }} opts
+ * @param {{ home?: string, validate?: typeof validateConfigText }} opts
  * @returns {Promise<{ saved: boolean, validation: ConfigValidation }>}
  */
 async function saveNow(path, text, opts) {
-  const validation = await validateConfigText(text, opts);
+  const validation = await (opts.validate ?? validateConfigText)(text, opts);
   if (!validation.ok || typeof text !== "string") return { saved: false, validation };
 
   const target = await writeTarget(path);

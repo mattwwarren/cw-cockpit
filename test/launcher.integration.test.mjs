@@ -60,6 +60,7 @@ function startServer(extraEnv = {}) {
         PORT: String(port),
         COCKPIT_TOKEN: TOKEN,
         COCKPIT_CONFIG: configPath,
+        COCKPIT_SERVER_CONFIG: join(tmp, "servers.json"),
         COCKPIT_TMUX_SOCKET: SOCKET,
         // No UTF-8 locale, like a CI runner, a container, or a desktop-launched app.
         // Without `tmux -u`, tmux replaces non-ASCII output (and control separators) with "_".
@@ -200,6 +201,49 @@ test("launchers + tree endpoints describe the workspace", { skip }, async () => 
   assert.equal((await api("/api/tree?path=../..")).status, 403);
 });
 
+test("server commands are independently configured, guarded and tagged", { skip }, async () => {
+  assert.deepEqual((await (await api("/api/servers")).json()).servers, []);
+  const initial = await (await api("/api/server-config")).json();
+  assert.deepEqual(JSON.parse(initial.text).servers, []);
+  const text = JSON.stringify({
+    root,
+    servers: [{ id: "aux", label: "Auxiliary", command: ["cat", "-v"], path: "proj" }],
+  });
+  const request = { method: "POST", body: { text } };
+  assert.equal((await api("/api/server-config/validate", { ...request, origin: null })).status, 403);
+  assert.equal((await api("/api/server-config", { ...request, origin: "http://evil.example" })).status, 403);
+  assert.equal((await api("/api/server-config", request)).status, 200);
+  assert.deepEqual(
+    (await (await api("/api/servers")).json()).servers.map((s) => s.id),
+    ["aux"],
+  );
+  assert.equal(
+    (await api("/api/servers/launch", { method: "POST", body: { server: "echo" } })).status,
+    400,
+    "launcher ids cannot launch in server drawer",
+  );
+  assert.equal((await api("/api/servers/launch", { method: "POST", body: { command: ["sh"] } })).status, 400);
+  assert.equal(
+    (await api("/api/servers/launch", { method: "POST", body: { server: "aux" }, origin: null })).status,
+    403,
+  );
+  const launched = await api("/api/servers/launch", {
+    method: "POST",
+    body: { server: "aux", path: "/etc", command: ["sh"] },
+  });
+  assert.equal(launched.status, 200, await launched.clone().text());
+  const { name } = await launched.json();
+  const session = (await (await api("/api/terminals")).json()).terminals.find((s) => s.name === name);
+  assert.equal(session.purpose, "server");
+  assert.equal(session.dir, join(root, "proj"));
+  const attached = await attach(name);
+  assert.ok(attached);
+  attached.ws.send(JSON.stringify({ type: "input", data: "server-output\r" }));
+  assert.ok(await until(() => attached.text.includes("server-output")));
+  attached.ws.close();
+  await api("/api/terminals/kill", { method: "POST", body: { name } });
+});
+
 test("launch -> attach -> detach -> server restart -> reattach: the session persists", { skip }, async () => {
   const res = await api("/api/launch", { method: "POST", body: { path: "proj", launcher: "echo" } });
   assert.equal(res.status, 200, await res.clone().text());
@@ -279,6 +323,10 @@ test("non-loopback bind refuses launch, list, kill and tmux attach unless explic
     assert.equal((await api("/api/terminals/kill", { method: "POST", body: { name: "cockpit-a-0000" } })).status, 403);
     assert.deepEqual((await (await api("/api/terminals")).json()).terminals, []);
     assert.equal(await attach("cockpit-a-0000"), null);
+    assert.equal((await api("/api/server-config")).status, 403);
+    assert.equal((await api("/api/server-config/validate", { method: "POST", body: { text: "{}" } })).status, 403);
+    assert.equal((await api("/api/server-config", { method: "POST", body: { text: "{}" } })).status, 403);
+    assert.equal((await api("/api/servers/launch", { method: "POST", body: { server: "aux" } })).status, 403);
   } finally {
     await stopServer(child);
     servers.splice(servers.indexOf(child), 1);
@@ -478,4 +526,41 @@ test("a preset whose own PATH omits /usr/bin still launches (env is found by abs
     assert.ok(seen, `launch with PATH=${binDir} only should work; pane shows ${JSON.stringify(screen.trim())}`);
     await api("/api/terminals/kill", { method: "POST", body: { name } });
   });
+});
+
+test("an immediately exiting server retains diagnostics, exit status, and a reconnectable pane", { skip }, async () => {
+  writeFileSync(
+    join(tmp, "servers.json"),
+    JSON.stringify({
+      root,
+      servers: [
+        {
+          id: "failure",
+          label: "Failure",
+          command: ["python3", "-c", "import sys; print('diagnostic-before-exit', flush=True); sys.exit(7)"],
+        },
+      ],
+    }),
+  );
+  const response = await api("/api/servers/launch", { method: "POST", body: { server: "failure" } });
+  assert.equal(response.status, 200, await response.clone().text());
+  const { name } = await response.json();
+  assert.ok(
+    await until(async () => {
+      const { terminals } = await (await api("/api/terminals")).json();
+      return terminals.some((s) => s.name === name && s.exited && s.exitCode === 7);
+    }),
+    "exit code is reported rather than a running status",
+  );
+  for (let i = 0; i < 2; i++) {
+    const connection = await attach(name);
+    assert.ok(connection);
+    assert.ok(
+      await until(() => connection.text.includes("diagnostic-before-exit")),
+      `output survives attach and reconnect: ${JSON.stringify(connection.text)}`,
+    );
+    assert.ok(!connection.text.includes("can't find session"));
+    connection.ws.close();
+  }
+  await api("/api/terminals/kill", { method: "POST", body: { name } });
 });

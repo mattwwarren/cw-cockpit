@@ -1,0 +1,5 @@
+{
+  "$schema": "./server-config.schema.json",
+  "root": "~/workspace",
+  "servers": [{ "id": "dev", "label": "Development server", "path": "my-project", "command": ["pnpm", "dev"] }]
+}

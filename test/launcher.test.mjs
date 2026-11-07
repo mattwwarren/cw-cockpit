@@ -261,8 +261,28 @@ test("tmux.launch: set-option targets the pane form `=name:` (plain `=name` does
   const { calls, tmux } = fakeTmux();
   await tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: null, env: {} } });
   const sets = calls.filter((c) => c.includes("set-option"));
-  assert.equal(sets.length, 3);
+  assert.equal(sets.length, 4);
   for (const c of sets) assert.match(c[c.indexOf("-t") + 1], /^=cockpit-x-[0-9a-f]{4}:$/);
+});
+
+test("tmux server purpose survives listing and ordinary sessions remain terminals", async () => {
+  const { calls, tmux } = fakeTmux(() => ({
+    stdout: [
+      ["cockpit-a-1234", "dev", "Dev", "/w", "0", "1", "node", "server"].join(LIST_SEPARATOR),
+      ["cockpit-b-5678", "claude", "Claude", "/w", "0", "1", "claude", ""].join(LIST_SEPARATOR),
+    ].join("\n"),
+    stderr: "",
+  }));
+  await tmux.launch({
+    cwd: "/w/x",
+    launcher: { id: "dev", label: "Dev", command: ["node", "server.js"] },
+    purpose: "server",
+  });
+  assert.ok(calls.some((c) => c.includes("@cockpit_purpose") && c.at(-1) === "server"));
+  assert.deepEqual(
+    (await tmux.list()).map((s) => s.purpose),
+    ["server", "terminal"],
+  );
 });
 
 test("tmux.launch: a failure while the session is still alive surfaces the real error", async () => {

@@ -169,7 +169,7 @@
     // Skip the DOM rebuild when nothing visible changed: rebuilding on every
     // poll dropped taps that landed mid-render and reset the scroll position.
     const signature = JSON.stringify([
-      terminals.map((x) => [x.name, x.label, x.attached, x.command]),
+      terminals.map((x) => [x.name, x.label, x.attached, x.command, x.exited, x.exitCode]),
       model.clients.map((c) => [
         c.name,
         c.attention,
@@ -227,12 +227,17 @@
           kind: "tmux",
           id: term.name,
           label: term.label,
-          stripe: term.attached ? "working" : "idle",
-          dot: term.attached ? "working" : "",
+          stripe: term.exited ? "idle" : term.attached ? "working" : "idle",
+          dot: term.exited ? "done" : term.attached ? "working" : "",
           title: term.label,
           sub: `${shortCwd(term.dir)}${term.command ? ` · ${term.command}` : ""}`,
-          badge: [term.attached ? "open" : "kept", ""],
-          tip: "attach (this session keeps running when you close the tab)",
+          badge: [
+            term.exited ? `exited${term.exitCode == null ? "" : ` ${term.exitCode}`}` : term.attached ? "open" : "kept",
+            "",
+          ],
+          tip: term.exited
+            ? "View retained output from the exited command"
+            : "attach (this session keeps running when you close the tab)",
         }),
       );
       const end = el("button", "endbtn", "×");
@@ -282,11 +287,32 @@
       const a = agents.find((x) => x.id === pane.sid);
       return a ? dotClass(a) : "";
     }
-    return terminals.some((x) => x.name === pane.sid) ? "working" : "done";
+    const live = terminals.find((x) => x.name === pane.sid);
+    return live && !live.exited ? "working" : "done";
   }
 
   function updateTabs() {
-    for (const p of panes.values()) p.dot.className = `dot ${paneDot(p)}`;
+    for (const p of panes.values()) {
+      p.dot.className = `dot ${paneDot(p)}`;
+      if (p.serverTab) p.serverTab.dot.className = p.dot.className;
+      if (p.serverTab && terminalsOk) {
+        const live = terminals.find((x) => x.name === p.sid);
+        p.missing = !live;
+        p.banner.disabled = !live;
+        if (!live) {
+          p.banner.textContent =
+            "Session ended and is no longer available. Start a new server to run the command again.";
+          p.banner.classList.add("show");
+        }
+        const status = !live
+          ? "Session ended"
+          : live.exited
+            ? `Exited${live.exitCode === null ? "" : ` (${live.exitCode})`}`
+            : "Running";
+        p.serverTab.label.textContent = `${p.label} · ${status}`;
+        p.serverTab.main.title = `${p.label} · ${status}`;
+      }
+    }
     for (const t of tabList) refreshTab(t);
   }
 
@@ -528,6 +554,10 @@
     pane.term.textarea?.addEventListener("focus", () => focusPane(pane, false));
     connect(pane);
     if (pane.tab === activeTab && pane.tab?.focus === pane) pane.term.focus();
+    if (pane.server && pane.focusWhenMounted && serverDrawer.open && serverFocus === pane) {
+      pane.focusWhenMounted = false;
+      pane.term.focus();
+    }
   }
 
   /** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
@@ -582,6 +612,17 @@
     });
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
+    const copySelection = () => {
+      const text = term.getSelection();
+      if (text) void navigator.clipboard.writeText(text).catch((err) => reportError(`Copy failed: ${err.message}`));
+    };
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.key.toLowerCase() === "c" && ((event.ctrlKey && event.shiftKey) || event.metaKey)) {
+        if (event.type === "keydown") copySelection();
+        return false;
+      }
+      return true;
+    });
 
     const pane = {
       key,
@@ -624,7 +665,9 @@
     pane.ro.observe(body);
 
     root.addEventListener("pointerdown", () => focusPane(pane), true);
-    banner.addEventListener("click", () => connect(pane));
+    banner.addEventListener("click", () => {
+      if (!pane.missing) connect(pane);
+    });
     closeBtn.addEventListener("click", () => removePane(pane));
     wireSplitButton(splitR, pane, "row");
     wireSplitButton(splitD, pane, "col");
@@ -644,6 +687,13 @@
   }
 
   function focusPane(pane, focusTerm = true) {
+    if (pane.server) {
+      serverFocus = pane;
+      saveServers();
+      if (focusTerm && pane.mounted) pane.term.focus();
+      else if (focusTerm) pane.focusWhenMounted = true;
+      return;
+    }
     const tab = pane.tab;
     if (!tab || pane.closed) return;
     const changed = tab.focus !== pane;
@@ -725,6 +775,17 @@
   // Detach one pane: close its socket, dispose its terminal, let the sibling
   // take the space. Never kills the tmux session behind it.
   function removePane(pane) {
+    if (pane.server) {
+      const next = serverPanes().find((p) => p !== pane);
+      disposePane(pane);
+      pane.el.remove();
+      pane.serverTab.el.remove();
+      serverFocus = next ?? null;
+      saveServers();
+      renderServers();
+      (next?.serverTab.main ?? document.getElementById("servernew")).focus();
+      return;
+    }
     const tab = pane.tab;
     const node = pane.node;
     const parent = node.parent;
@@ -777,6 +838,20 @@
   /** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
   function openSession({ kind, id, label, dot, dir }) {
     const existing = panes.get(paneKey(kind, id));
+    if (existing?.server) {
+      serverDrawer.open = true;
+      serverFocus = existing;
+      renderServers();
+      focusPane(existing);
+      return existing;
+    }
+    if (kind === "tmux" && terminals.some((t) => t.name === id && t.purpose === "server")) {
+      serverDrawer.open = true;
+      const pane = addServer(id, label ?? id);
+      saveServers();
+      focusPane(pane);
+      return pane;
+    }
     if (existing?.tab) {
       activateTab(existing.tab);
       focusPane(existing);
@@ -951,7 +1026,7 @@
     const btn = closestFrom(e, "button[data-k]");
     if (!btn) return;
     e.preventDefault(); // keep terminal focus so the soft keyboard stays up
-    const p = activeTab?.focus;
+    const p = serverDrawer.open && serverFocus?.el.contains(document.activeElement) ? serverFocus : activeTab?.focus;
     if (p?.ws?.readyState === WebSocket.OPEN) {
       p.ws.send(JSON.stringify({ type: "input", data: KEYS[btn.dataset.k] }));
     }
@@ -965,6 +1040,7 @@
       terminals = (await r.json()).terminals ?? [];
       terminalsOk = true;
       terminalsSettled = true;
+      restoreServers();
       renderList();
       updateTabs();
       tryRestore();
@@ -1018,6 +1094,172 @@
       }
     },
   };
+  // Server views share the existing PTY implementation but stay outside the work tabs.
+  const serverDrawer = /** @type {HTMLDetailsElement} */ (document.getElementById("servers"));
+  const serverTabs = document.getElementById("servertabs");
+  const serverViews = document.getElementById("serverviews");
+  const serverMessage = document.getElementById("servermessage");
+  const serverStart = /** @type {HTMLSelectElement} */ (document.getElementById("servernew"));
+  let serverFocus = null;
+  let serversRestored = false;
+  let serverLaunching = false;
+  let serverInfo = { servers: [], shellAccess: true, warnings: [] };
+  const serverPanes = () => [...panes.values()].filter((p) => p.server);
+  function saveServers() {
+    store.set("cockpit.servers", JSON.stringify(serverPanes().map((p) => ({ id: p.sid, label: p.label }))));
+    store.set("cockpit.servers.active", serverFocus?.sid ?? "");
+  }
+  function selectServer(pane, focusTab = false) {
+    serverFocus = pane;
+    pane.focusWhenMounted = false;
+    renderServers();
+    saveServers();
+    if (focusTab) pane.serverTab.main.focus();
+  }
+  function serverStatus(text) {
+    serverMessage.textContent = text;
+    serverMessage.hidden = !text;
+  }
+  function renderServers() {
+    const items = serverPanes();
+    for (const p of items) {
+      const selected = p === serverFocus;
+      p.el.hidden = !selected;
+      p.el.classList.toggle("focused", selected);
+      p.serverTab.el.classList.toggle("active", selected);
+      p.serverTab.main.setAttribute("aria-selected", String(selected));
+      p.serverTab.main.tabIndex = selected ? 0 : -1;
+    }
+    serverViews.hidden = !items.length;
+  }
+  function addServer(id, label) {
+    const existing = panes.get(paneKey("tmux", id));
+    if (existing) return existing;
+    const pane = createPane({ kind: "tmux", id, label, dot: "working" });
+    pane.server = true;
+    const box = el("div", "tab");
+    box.setAttribute("role", "presentation");
+    const main = el("button", "tabmain");
+    main.type = "button";
+    main.setAttribute("role", "tab");
+    main.id = `server-tab-${id}`;
+    pane.el.id = `server-view-${id}`;
+    main.setAttribute("aria-controls", pane.el.id);
+    main.title = label;
+    const dot = el("span", pane.dot.className);
+    const tabLabel = el("span", "", label);
+    main.append(dot, tabLabel);
+    const close = el("button", "x", "×");
+    close.type = "button";
+    close.setAttribute("aria-label", `Close server view ${label}`);
+    close.title = "Detach view; command keeps running";
+    close.addEventListener("click", () => removePane(pane));
+    main.addEventListener("click", () => selectServer(pane));
+    main.addEventListener("keydown", (e) => {
+      const items = serverPanes();
+      let index = items.indexOf(pane);
+      if (e.key === "ArrowRight") index = (index + 1) % items.length;
+      else if (e.key === "ArrowLeft") index = (index + items.length - 1) % items.length;
+      else if (e.key === "Home") index = 0;
+      else if (e.key === "End") index = items.length - 1;
+      else return;
+      e.preventDefault();
+      selectServer(items[index], true);
+    });
+    box.append(main, close);
+    pane.serverTab = { el: box, main, dot, label: tabLabel };
+    pane.el.setAttribute("role", "tabpanel");
+    pane.el.setAttribute("aria-labelledby", main.id);
+    serverTabs.append(box);
+    serverFocus = pane;
+    serverViews.append(pane.el);
+    serverStatus("");
+    renderServers();
+    return pane;
+  }
+  function restoreServers() {
+    if (serversRestored) return;
+    serversRestored = true;
+    try {
+      const saved = JSON.parse(store.get("cockpit.servers") ?? "[]");
+      if (Array.isArray(saved)) {
+        for (const spec of saved) {
+          if (typeof spec?.id !== "string" || panes.has(paneKey("tmux", spec.id))) continue;
+          const live = terminals.find((t) => t.name === spec.id && t.purpose === "server");
+          if (live) addServer(live.name, live.label);
+        }
+      }
+      const active = panes.get(paneKey("tmux", store.get("cockpit.servers.active")));
+      if (active?.server) serverFocus = active;
+    } catch {
+      /* Invalid saved views do not prevent starting a configured server. */
+    }
+    renderServers();
+  }
+  async function refreshServerCommands() {
+    try {
+      const response = await fetch(`/api/servers?${q}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      serverInfo = await response.json();
+      serverStart.replaceChildren(new Option("Start server…", ""));
+      for (const spec of serverInfo.servers) {
+        const option = new Option(`${spec.label}${spec.available ? "" : " (unavailable)"}`, spec.id);
+        option.disabled = !spec.available || !serverInfo.shellAccess;
+        serverStart.append(option);
+      }
+      serverStart.disabled = !serverInfo.shellAccess || !serverInfo.servers.length;
+      if (!serverInfo.shellAccess) serverStatus(LAN_TERMINALS_OFF);
+      else if (serverInfo.warnings?.length) serverStatus(serverInfo.warnings.join(" · "));
+      else if (!serverInfo.servers.length)
+        serverStatus("No server commands configured. Use Edit server commands to add them.");
+      else if (!serverPanes().length)
+        serverStatus("Choose Start server to run a configured command. Collapsing keeps commands running.");
+      else serverStatus("");
+    } catch (err) {
+      serverStart.replaceChildren(new Option("Retry loading server commands…", ""), new Option("Retry", "__retry"));
+      serverStatus(`Server commands unavailable: ${err.message}. Choose Retry to load them again.`);
+      serverStart.disabled = false;
+    }
+  }
+  async function startServer(id) {
+    if (serverLaunching) return;
+    serverLaunching = true;
+    serverStart.value = "";
+    serverStart.disabled = true;
+    serverStatus("Starting server…");
+    try {
+      const response = await fetch(`/api/servers/launch?${q}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ server: id }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`);
+      const pane = addServer(body.name, body.label);
+      saveServers();
+      await pollTerminals();
+      focusPane(pane);
+    } catch (err) {
+      serverStatus(`Start failed: ${err.message}. Try Start server again.`);
+      serverStart.focus();
+    } finally {
+      serverLaunching = false;
+      serverStart.disabled = false;
+    }
+  }
+  serverDrawer.open = store.get("cockpit.servers.open") === "1";
+  serverDrawer.addEventListener("toggle", () => store.set("cockpit.servers.open", serverDrawer.open ? "1" : "0"));
+  serverStart.addEventListener("change", () => {
+    const id = serverStart.value;
+    if (id === "__retry") void refreshServerCommands();
+    else if (id) void startServer(id);
+  });
+  document
+    .getElementById("serverconfig")
+    .addEventListener("click", () => Reflect.get(window, "CockpitServerConfigEditor")?.open());
+  window.addEventListener("cockpit:server-config-saved", () => void refreshServerCommands());
+  renderServers();
+  refreshServerCommands();
   function applyCollapsed(collapsed) {
     document.body.classList.toggle("tree-collapsed", collapsed);
     store.set("cockpit.tree.collapsed", collapsed ? "1" : "0");
@@ -1339,6 +1581,68 @@
   });
 
   document.getElementById("treeconfig").addEventListener("click", openConfigEditor);
+  // Native menu actions enter through a fixed event, without exposing Node or IPC to the page.
+  window.addEventListener("cockpit:desktop-action", (event) => {
+    if (event instanceof CustomEvent && event.detail === "copy") {
+      const selected = [...panes.values()].find((p) => p.el.contains(document.activeElement));
+      const text = selected?.term.getSelection();
+      if (text) void navigator.clipboard.writeText(text).catch((err) => reportError(`Copy failed: ${err.message}`));
+      else document.execCommand("copy");
+      return;
+    }
+    if (!(event instanceof CustomEvent) || document.querySelector("dialog[open]")) return;
+    const inServers =
+      serverDrawer.open &&
+      serverPanes().some(
+        (p) => p.el.contains(document.activeElement) || p.serverTab.el.contains(document.activeElement),
+      );
+    const pane = inServers ? serverFocus : activeTab?.focus;
+    switch (event.detail) {
+      case "new-tab":
+        addTabBtn.click();
+        break;
+      case "close-tab":
+        if (inServers && pane) removePane(pane);
+        else if (activeTab) closeTab(activeTab);
+        break;
+      case "close-pane":
+        if (pane) removePane(pane);
+        break;
+      case "edit-launchers":
+        openConfigEditor();
+        break;
+      case "edit-servers":
+        Reflect.get(window, "CockpitServerConfigEditor")?.open();
+        break;
+      case "toggle-workspace":
+        applyCollapsed(!document.body.classList.contains("tree-collapsed"));
+        break;
+      case "toggle-servers":
+        if (serverDrawer.open && inServers) serverDrawer.querySelector("summary").focus();
+        serverDrawer.open = !serverDrawer.open;
+        break;
+      case "start-server":
+        serverDrawer.open = true;
+        serverStart.focus();
+        serverStart.showPicker();
+        break;
+      case "split-right":
+      case "split-down":
+        if (pane && !inServers) void splitPane(pane, event.detail === "split-right" ? "row" : "col");
+        break;
+      case "next-tab":
+      case "previous-tab": {
+        const delta = event.detail === "next-tab" ? 1 : -1;
+        if (inServers) {
+          const items = serverPanes();
+          selectServer(items[(items.indexOf(serverFocus) + delta + items.length) % items.length], true);
+        } else if (tabList.length) {
+          activateTab(tabList[(tabList.indexOf(activeTab) + delta + tabList.length) % tabList.length]);
+        }
+        break;
+      }
+    }
+  });
   // A saved config may have changed `root`: the cached tree, the root row's name and any open
   // launcher menu all describe the old root. refreshLaunchers() recomputes launchRoot.
   addEventListener("cockpit:config-saved", async () => {

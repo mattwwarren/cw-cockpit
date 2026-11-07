@@ -8,7 +8,8 @@
 
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { app, BrowserWindow, Menu, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, shell } from "electron";
+import { desktopMenu } from "./desktop-menu.mjs";
 import { parsePreferredPort, pickPort } from "./ports.mjs";
 
 // Not a top-level await: Electron holds 'ready' until an ESM entry finishes evaluating, so
@@ -34,10 +35,34 @@ async function main() {
     minWidth: 520,
     minHeight: 400,
     title: "cw cockpit",
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
-  Menu.setApplicationMenu(null);
+  app.setName("cw cockpit");
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      desktopMenu({
+        action: (name) => {
+          if (win.isDestroyed()) return;
+          void win.webContents
+            .executeJavaScript(
+              `window.dispatchEvent(new CustomEvent("cockpit:desktop-action", { detail: ${JSON.stringify(name)} }))`,
+              true,
+            )
+            .catch((err) => console.error("Desktop action failed:", err));
+        },
+        shortcuts: () => {
+          void dialog.showMessageBox(win, {
+            type: "info",
+            title: "Keyboard shortcuts",
+            message: "Desktop shortcuts",
+            detail:
+              "All shortcuts appear beside their menu actions.\n\nOn Linux/Windows:\nCtrl+Q — Quit\nCtrl+Shift+T — New tab\nCtrl+Shift+W — Detach tab\nCtrl+Shift+C / V — Copy / paste\nCtrl+PageUp / PageDown — Switch tabs\nCtrl+Shift+J — Toggle servers\n\nCtrl+C (interrupt), Ctrl+Z (suspend), and Ctrl+R (history search) remain terminal input. Closing views or quitting does not stop tmux sessions.\n\nOn macOS, use the Command shortcuts shown in the menu.",
+          });
+        },
+      }),
+    ),
+  );
 
   // The window may only ever show our own origin; anything else opens in the
   // system browser (never inside a window that can reach the PTY socket).

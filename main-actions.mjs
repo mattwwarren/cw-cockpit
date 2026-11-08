@@ -13,7 +13,7 @@ const ZOOM_LIMIT = 5;
  *   app: import("electron").App,
  *   win: import("electron").BrowserWindow,
  *   dialog: import("electron").Dialog,
- *   guarded?: (proceed: () => void) => void,
+ *   guarded?: (proceed: () => void, options?: { final?: boolean }) => void,
  * }} deps `guarded` runs leaving the app (exit-guard.mjs: unsaved editor changes are asked about first)
  * @returns {{run: (id: string) => boolean, handleInput: (event: import("electron").Event, input: import("electron").Input) => void}}
  */
@@ -31,7 +31,8 @@ export function createMainActions({ app, win, dialog, guarded = (proceed) => pro
         app.relaunch();
         app.quit();
       }),
-    reload: () => contents.reload(),
+    // Reload throws the page's unsaved editor edits away, so it is asked about like a quit.
+    reload: () => guarded(() => contents.reload(), { final: false }),
     devtools: () => contents.toggleDevTools(),
     fullscreen: () => win.setFullScreen(!win.isFullScreen()),
     minimize: () => win.minimize(),

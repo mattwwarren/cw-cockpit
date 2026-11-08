@@ -173,3 +173,17 @@ test("the window's close event is held until the page agrees, then lets the clos
   guard.onWindowClose({ preventDefault: again });
   assert.equal(again.mock.callCount(), 0, "the approved close is not prevented");
 });
+
+test("a reload is asked about, and leaving the window with it does not switch the guard off for a later quit", () => {
+  const { guard, sent, reply } = setup();
+  const reloaded = mock.fn();
+  guard.guarded(reloaded, { final: false });
+  reply(1, "discard");
+  assert.equal(reloaded.mock.callCount(), 1, "a discarded reload proceeds");
+  const quit = mock.fn();
+  guard.guarded(quit);
+  assert.deepEqual(sent.at(-1), [CLOSE_REQUEST, 2], "the quit is asked about, not waved through");
+  assert.equal(quit.mock.callCount(), 0);
+  reply(2, "keep");
+  assert.equal(quit.mock.callCount(), 0);
+});

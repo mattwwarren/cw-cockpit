@@ -10,6 +10,7 @@
   --font-meta: 12px;
   --font-micro: 11px;
   --font-group: 15px; /* group legends in the config dialog */
+  --font-term: 15px; /* terminal text; read from JS by panes.js */
   /* glyph buttons (x, +, gear, more, collapse) */
   --font-icon-sm: 16px;
   --font-icon: 18px;

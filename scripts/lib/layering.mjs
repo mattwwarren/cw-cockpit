@@ -1,10 +1,21 @@
 // Front-end layering (lib <- core <- features <- app): a layer imports only itself and the layers below it.
 //   public/lib/*       imports only public/lib/*
-//   public/core/*      imports public/lib/* and public/core/*; never features/ or app.js
+//   public/core/*      imports only public/lib/* and public/core/*
 //   public/features/*  imports lib, core and other features
 //   public/app.js      is the root: nothing imports it (index.html loads it)
+// The check fails closed: an import it cannot resolve to a file under public/ (bare or absolute specifier, a path that
+// climbs out of public/, a computed dynamic import) is a violation, never skipped.
+import { lineAt, scanJs } from "./js-scan.mjs";
 
 const APP = "public/app.js";
+const LAYERS = [
+  { dir: "public/lib/", allowed: ["public/lib/"], name: "public/lib is pure and may import only public/lib" },
+  {
+    dir: "public/core/",
+    allowed: ["public/lib/", "public/core/"],
+    name: "public/core may import only public/lib and public/core",
+  },
+];
 
 /** Relative-path join without touching the filesystem. Returns null when it climbs above the root. */
 function resolveImport(fromPath, specifier) {
@@ -19,17 +30,22 @@ function resolveImport(fromPath, specifier) {
   return parts.join("/");
 }
 
-/** Import specifiers with their line numbers, comments ignored. */
+/**
+ * Import specifiers (null specifier = computed) with their offsets, comments and string contents handled by the scanner.
+ * @returns {{specifier: string | null, offset: number}[]}
+ */
 function importsOf(text) {
-  const code = text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const { skeleton, strings } = scanJs(text);
+  const literalAt = (quoteOffset) => strings.find((s) => s.quoteStart === quoteOffset && s.quote !== "`")?.text ?? null;
   const found = [];
-  const patterns = [
-    /\b(?:import|export)\s[^"'`;]*?\bfrom\s*["']([^"']+)["']/g,
-    /\bimport\s*["']([^"']+)["']/g,
-    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
-  ];
-  for (const re of patterns) {
-    for (const m of code.matchAll(re)) found.push({ specifier: m[1], line: code.slice(0, m.index).split("\n").length });
+  // import x from "…", export … from "…", import "…": a quote right after `from` or a bare `import`.
+  for (const m of skeleton.matchAll(/\b(?:from|import)\s*(["'])/g)) {
+    found.push({ specifier: literalAt(m.index + m[0].length - 1), offset: m.index });
+  }
+  // import("…") is checked when the argument is a plain string; anything else is computed.
+  for (const m of skeleton.matchAll(/\bimport\s*\(\s*(.)?/g)) {
+    const quote = m[1] === '"' || m[1] === "'" ? m.index + m[0].length - 1 : -1;
+    found.push({ specifier: quote < 0 ? null : literalAt(quote), offset: m.index });
   }
   return found;
 }
@@ -42,22 +58,38 @@ export function layeringViolations(files) {
   const out = [];
   for (const { path, text } of files) {
     if (!path.startsWith("public/") || !path.endsWith(".js")) continue;
-    for (const { specifier, line } of importsOf(text)) {
-      if (!specifier.startsWith(".")) continue;
+    for (const { specifier, offset } of importsOf(text)) {
+      const at = `${path}:${lineAt(text, offset)}`;
+      if (specifier === null) {
+        out.push(
+          `${at}: dynamic import with a computed specifier cannot be layer-checked — import a string literal path.`,
+        );
+        continue;
+      }
+      if (!specifier.startsWith(".")) {
+        out.push(
+          `${at}: imports "${specifier}", which is not a relative path — front-end modules import by relative path (./x.js, ../core/x.js) so the layer rules can see them.`,
+        );
+        continue;
+      }
       const target = resolveImport(path, specifier);
-      if (target === null) continue;
-      const at = `${path}:${line}: imports ${target}`;
+      if (target === null || !target.startsWith("public/")) {
+        out.push(
+          `${at}: imports "${specifier}", which climbs out of public/ — front-end modules may import only files under public/.`,
+        );
+        continue;
+      }
+      const base = `${at}: imports ${target}`;
       if (target === APP) {
         out.push(
-          `${at} — nothing may import public/app.js (index.html loads it). Move shared code into features/ or core/.`,
+          `${base} — nothing may import public/app.js (index.html loads it). Move shared code into features/ or core/.`,
         );
-      } else if (path.startsWith("public/lib/") && !target.startsWith("public/lib/")) {
+        continue;
+      }
+      const layer = LAYERS.find((l) => path.startsWith(l.dir));
+      if (layer && !layer.allowed.some((dir) => target.startsWith(dir))) {
         out.push(
-          `${at} — public/lib is pure and may import only public/lib. Pass what it needs in as arguments, or move this file up into core/.`,
-        );
-      } else if (path.startsWith("public/core/") && target.startsWith("public/features/")) {
-        out.push(
-          `${at} — public/core may not import public/features. Move the shared code down into core/ or lib/, or have the feature register a callback with core.`,
+          `${base} — ${layer.name}. Move the shared code down into a lower layer, pass it in as an argument, or have the upper layer register a callback.`,
         );
       }
     }

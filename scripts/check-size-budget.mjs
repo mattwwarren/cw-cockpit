@@ -14,7 +14,7 @@ process.chdir(join(dirname(fileURLToPath(import.meta.url)), ".."));
 
 const EXCLUDED = ["test/fixtures/", "docs/", "node_modules/", ".superpowers/", ".claude/worktrees/"];
 const files = readTree(
-  ["*.mjs", "*.js", "*.cjs", "*.css", "*.html", "*.py", "*.sh", "*.ts"],
+  ["*.mjs", "*.js", "*.cjs", "*.mts", "*.cts", "*.jsx", "*.ts", "*.tsx", "*.css", "*.html", "*.py", "*.sh"],
   (path) => !EXCLUDED.some((prefix) => path.startsWith(prefix)),
 ).map(({ path, text }) => ({ path, lines: text.split("\n").length - (text.endsWith("\n") ? 1 : 0) }));
 

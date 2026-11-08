@@ -109,7 +109,7 @@ export function createPane({ kind, id, label, dot, dir }) {
   const cs = getComputedStyle(document.documentElement);
   const term = new Terminal({
     fontFamily: "ui-monospace, 'DejaVu Sans Mono', monospace",
-    fontSize: 15,
+    fontSize: Number.parseFloat(cs.getPropertyValue("--font-term")),
     cursorBlink: true,
     scrollback: 5000,
     theme: {

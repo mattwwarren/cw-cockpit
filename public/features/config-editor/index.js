@@ -67,7 +67,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
 
   // The visible status changes with every validation cycle; screen readers are told only about results.
   const status = el("div", "ce-status");
-  const live = el("div", "ce-sr");
+  const live = el("div", "sr-only");
   live.setAttribute("role", "status");
   let announced = "";
   /** @param {string} text */
@@ -76,10 +76,19 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     announced = text;
     live.textContent = text;
   };
+  // A transient state ("Checking…", no result yet) forgets the last announcement, so a result that
+  // comes back after an edit is said again.
+  const forgetAnnouncement = () => {
+    announced = "";
+    live.textContent = "";
+  };
   const revert = button("Revert", {
     onClick() {
       store.revert();
-      list.focusSelected(); // Revert disables itself: keep focus somewhere useful
+      // The button disables itself, so focus moves on. Stacked, the list is hidden while a form
+      // shows: the form's heading is the visible anchor then.
+      if (store.s.view === "detail" && !matchMedia(WIDE).matches) detail.focusHeading();
+      else list.focusSelected();
     },
   });
   const close = button("Close", { onClick: () => closeOrAsk() });
@@ -160,7 +169,8 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
       shown = say || "No changes";
     }
     status.replaceChildren(shown);
-    announce(say);
+    if (say) announce(say);
+    else forgetAnnouncement();
   }
 
   function paintMeta() {

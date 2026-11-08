@@ -303,6 +303,11 @@ export function createDetail(store, { onBack }) {
     root,
     render,
     paintProblems,
+    /** Moves focus to the form's heading: a stable anchor when the control that had focus went away. */
+    focusHeading() {
+      const heading = root.querySelector(".ce-detail-title");
+      if (heading instanceof HTMLElement) heading.focus();
+    },
     /** Moves focus to the first control of the form; `selectText` also selects it, ready to be replaced. */
     focusFirst(selectText = false) {
       const first = root.querySelector("input:not([type=radio]), select");

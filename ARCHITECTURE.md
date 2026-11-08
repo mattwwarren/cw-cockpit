@@ -41,7 +41,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     settle state machine (`createFocusMode`, no timers).
 - `public/core/` shared plumbing. May touch the DOM and `state`; knows no feature.
   - `state.js`: the one shared mutable state object (no cross-module `let`).
-  - `dom.js`: fixed elements by id, `el()`, `icon()`, `reportError()`.
+  - `dom.js`: fixed elements by id, `el()`, `icon()`, `ownTabs()` (attach tab buttons to a tablist with aria-owns), `reportError()`.
   - `api.js`: token-carrying `getJson` / `postJson` / `ptyUrl`. `store.js`: safe `localStorage`.
   - `workspace.js`: session to workspace-directory mapping.
 - `public/features/` one concern per file. May import lib, core and other features.
@@ -68,7 +68,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   (place the server's problem strings on fields) and `lib/command-line.js` (the "Will run:" quoting).
 - `public/styles/`: `tokens.css` (the only home of raw values), `base.css`, then one
   file per component (`tabs.css`, `panes.css`, `sidebar.css`, `tree.css`, `menu.css`,
-  `menubar.css`, `servers.css`, `keys.css`, `responsive.css`; the config editor has three, split to
+  `menubar.css`, `servers.css`, `keys.css`, `responsive.css`, and `controls.css`: the shared glyph button
+  `.iconbtn`, the shared `.menu`; `base.css` has `.sr-only`; the config editor has three, split to
   stay under 400 lines: `config-editor.css` (frame, header, footer), `-list.css`, `-form.css`).
   A new CSS file needs a `<link>` in `index.html`.
 
@@ -141,7 +142,10 @@ private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, 
 launcher and server configs, its own tmux socket, a temp Electron storage dir
 (`COCKPIT_USER_DATA`) and port 0. It returns `{ app, page, root, tmuxSocket, tmux(args), shot(name), waitForTerminal(re), close() }`.
 `claude` and `cw` are failing stubs, so your real sessions never appear. Other helpers:
-`assertAccessible(page, label)` in `test/e2e/axe.mjs` (allowlist entries are per label);
+`assertAccessible(page, label)` in `test/e2e/axe.mjs` (allowlist entries are per label; the list is empty);
+`axNodesWithRole(page, role)` in `test/e2e/ax-tree.mjs` reads Chromium's accessibility tree (parentage after
+`aria-owns`); `a11y-kit.mjs` is the sweep run by `a11y.e2e.mjs` (light) and `a11y-dark.e2e.mjs` (dark);
+`waitForPrompt(c)` in `flows.mjs` waits until a terminal has drawn output (input typed earlier is dropped);
 `focusTerminal(page)` / `pressInTerminal(page, keys)` in the harness. Playwright's
 `page.keyboard` dispatches through CDP, which never reaches the window's
 `before-input-event`: to test a `scope:"main"` shortcut send it with

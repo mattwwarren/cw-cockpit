@@ -110,22 +110,6 @@
   align-self: stretch;
   min-width: 32px;
   min-height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 0;
-  border-left: 1px solid var(--line-soft);
-  color: var(--muted);
-  cursor: pointer;
-  font-size: var(--font-icon-sm);
-}
-.pbtn:hover {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.pbtn.pclose:hover {
-  background: var(--warn);
 }
 .pbody {
   flex: 1;

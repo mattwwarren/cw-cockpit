@@ -37,25 +37,10 @@
   left: 0;
   min-width: 260px;
   margin-top: var(--space-1);
-  background: var(--panel);
-  border: 2px solid var(--line);
-  box-shadow: var(--shadow-menu);
 }
 .ce-menuitem {
   display: block;
   width: 100%;
-  min-height: 40px;
-  text-align: left;
-  border: 0;
-  border-bottom: 1px solid var(--line-soft);
-}
-.ce-menuitem:last-child {
-  border-bottom: 0;
-}
-.ce-menuitem:hover,
-.ce-menuitem:focus-visible {
-  background: var(--fg);
-  color: var(--bg);
 }
 .ce-listbox {
   flex: 1;

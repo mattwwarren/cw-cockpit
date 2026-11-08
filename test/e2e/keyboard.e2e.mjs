@@ -40,15 +40,49 @@ const screen = (/** @type {Cockpit} */ c, /** @type {string} */ session) =>
 const carets = (/** @type {string} */ text) => (text.match(/\^/g) ?? []).length;
 
 /**
+ * Types `command` + Enter into the focused terminal until the shell's own output matches `done`.
+ * Pass a pattern the typed text cannot match (an arithmetic result), so only a command that really
+ * ran satisfies it. Input typed while a pane is being resized or reattached can be lost; resending
+ * makes that harmless, so `command` must be safe to run twice.
+ */
+async function typeUntilSeen(
+  /** @type {Cockpit} */ c,
+  /** @type {string} */ session,
+  /** @type {string} */ command,
+  /** @type {RegExp} */ done,
+) {
+  const deadline = Date.now() + 15_000;
+  while (!done.test(screen(c, session))) {
+    if (Date.now() > deadline) throw new Error(`${command} never ran; screen was:\n${screen(c, session)}`);
+    await pressInTerminal(c.page, "Enter");
+    await c.page.keyboard.type(command);
+    await c.page.keyboard.press("Enter");
+    const retryAt = Date.now() + 1500;
+    while (Date.now() < retryAt && !done.test(screen(c, session))) await sleep(100);
+  }
+}
+
+/**
  * Puts the focused terminal in raw mode with `cat -vT`: every byte it receives is printed as
  * visible text (^I for Tab, ^Q for Ctrl+Q). Ctrl+C still ends it (isig), restoring the tty.
+ * First proves the shell is taking input, then starts the viewer and waits for its own marker,
+ * which is printed only once the tty is raw, so nothing typed afterwards is echoed twice.
  */
 async function startByteViewer(/** @type {Cockpit} */ c, /** @type {string} */ session) {
-  await pressInTerminal(c.page, "Enter");
-  await c.page.keyboard.type("stty raw -echo isig; (trap : INT; cat -vT); stty sane");
+  await typeUntilSeen(c, session, "echo shell-$((6 * 7))", /^shell-42$/m);
+  await c.page.keyboard.type(
+    "stty raw -echo isig; printf 'viewer-%s\\r\\n' $((6 * 7)); (trap : INT; cat -vT); stty sane",
+  );
   await c.page.keyboard.press("Enter");
+  await until(
+    () => `the byte viewer to start; screen was:\n${screen(c, session)}`,
+    () => /viewer-42/.test(screen(c, session)),
+  );
   await c.page.keyboard.type("ready");
-  await until("cat -v to echo what it received", () => /^ready/m.test(screen(c, session)));
+  await until(
+    () => `cat -v to echo what it received; screen was:\n${screen(c, session)}`,
+    () => /^ready/m.test(screen(c, session)),
+  );
 }
 
 test("tab shortcuts work while a terminal has focus and never reach the terminal", async () => {

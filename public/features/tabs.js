@@ -104,17 +104,19 @@ export function gotoTab(n) {
   if (index !== null) activateTab(tabs[index]);
 }
 
+let tabSerial = 0;
+
 // Tab = one bordered box holding two real buttons: select and close.
 export function createTab(root, focus) {
   const box = el("div", "tab");
-  box.setAttribute("role", "presentation");
   const main = el("button", "tabmain");
   main.type = "button";
+  main.id = `tab-${++tabSerial}`; // the group's tablist owns it by id (ownTabs)
   main.setAttribute("role", "tab");
   const dot = el("span", "dot");
   const label = el("span");
   main.append(dot, label);
-  const x = el("button", "x", "×");
+  const x = el("button", "iconbtn iconbtn-close x", "×");
   x.type = "button";
   box.append(main, x);
   const view = el("div", "tabview");

@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 import { dirname } from "node:path";
 import { after, before, test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
-import { sleep, until } from "./flows.mjs";
+import { sleep, until, waitForPrompt } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 import { pagePointOnScreen, xClick } from "./x-input.mjs";
 
@@ -288,6 +288,7 @@ function measureFocusedPane() {
 test("the focus indicator stays off the terminal and its last row is fully visible at every window height", async () => {
   await c.page.locator("#treelist .noderow", { hasText: "alpha" }).locator(".node").dblclick();
   await c.page.locator(".tabview.active .pane.focused .xterm").first().waitFor();
+  await waitForPrompt(c); // typing before the socket opens is dropped
   await c.page.locator(".tabview.active .pane.focused .xterm").first().click();
   await sleep(400);
 

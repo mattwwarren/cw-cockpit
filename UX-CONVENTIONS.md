@@ -30,6 +30,11 @@ Tabs:
   tabs overflow and disable at the ends; mouse wheel scrolls the strip; the
   active tab is always scrolled into view.
 - Middle-click on a tab closes (detaches) it.
+- Semantics: the tab buttons are the tabs of a tablist (one per workspace group, one for the Servers
+  drawer); the close buttons are real buttons beside them, outside the tablist. Each group button is
+  named by its own visible text (short label, tab count) and describes the full path
+  (`test/e2e/a11y-kit.mjs`, read from the browser's accessibility tree).
+- A scroll arrow that has keyboard focus when it hides or disables hands focus on (the other arrow, else "+").
 - Focus mode: when the active tab _settles_ in a different workspace than the
   previous settled one, that workspace's group unfolds and all others fold.
   Settling = Ctrl released after a Ctrl+Tab/Ctrl+PageUp/Down cycle, or 400 ms
@@ -63,6 +68,10 @@ Panes:
   (where Claude Code's status line sits) stays fully inside the pane at any
   window size (`test/e2e/chrome.e2e.mjs`).
 
+Workspace tree: a list of rows, each a button with its nesting level (`aria-level`), `aria-expanded`
+and a name that includes its terminal count; the "more" button of a row sits beside it. It is not an
+ARIA tree (no arrow-key navigation), so it is not marked up as one.
+
 Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
 - A list on the left and the selected item's form on the right; below 720 px they stack
   (list first, then the form with a Back button). A General item at the top of the list holds
@@ -83,9 +92,20 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
 - Save keeps the editor open (focus moves to Close) and the rest of the app reloads its config.
   Esc or Close with unsaved changes asks "Discard changes?" (Keep editing has focus; Esc keeps
   editing). Focus returns to whatever opened the editor.
+- Revert in the stacked (narrow) layout moves focus to the form's heading, because the list is hidden
+  there; wide, to the selected list item. The screen-reader status says a result again when it comes
+  back after "Checking…" (`test/e2e/config-editor-focus.e2e.mjs`).
 
 General: visible focus on every control, 24×24 px minimum targets, WCAG 2.2 AA
-contrast, focus returns to the invoking control when a dialog/menu closes.
+contrast, focus returns to the invoking control when a dialog/menu closes. Holds in both colour
+schemes: `test/e2e/a11y.e2e.mjs` (light) and `a11y-dark.e2e.mjs` run a full-page axe scan of the main
+window, a nested tree, tabs in several groups, the Servers drawer, a menu and the config editor, walk
+every Tab stop for a focus ring and a 24×24 target, and check hover contrast; `test/contrast.test.mjs`
+checks every text, rule and status token pair in both themes. `test/e2e/axe-allowlist.json` is empty.
+
+Shared controls: a glyph button that acts on a row, tab or pane has the class `iconbtn` (and
+`iconbtn-close` when it closes or detaches); a menu is `.menu`; text for assistive technology only is
+`.sr-only` (all in `styles/controls.css` and `base.css`). Heights come from `--control-sm/md/lg`.
 
 ## Extending this list
 
@@ -105,16 +125,14 @@ not listed here is expected to hold today.
 - macOS: the Command-key shortcuts and the native application menu are generated
   from the registry but unverified (no Mac in the loop). The Linux/Windows keys
   are covered by `test/e2e/keyboard.e2e.mjs`.
-- Tab strip accessibility: with tabs open, axe reports `aria-required-children` (each
-  tab's close button sits inside the `role=tablist`) and `label-content-name-mismatch`
-  (a group button's accessible name is the full path, its visible text the short label).
-  `test/e2e/tabs.e2e.mjs` therefore scans only the new scroll arrows. Not scheduled;
-  flagged by Task 7.
+- Keyboard route out of a terminal: Tab is typed into the shell, and no registered shortcut moves focus
+  from a terminal to the sidebar, the title-row menu or the Servers drawer (only tab switching, Ctrl+Shift+T,
+  Ctrl+Shift+B/J toggles). A keyboard-only user cannot reach those controls from a terminal
+  (WCAG 2.1.2 asks for a documented way out). Needs a product decision on the key; not scheduled.
+- Work tabs are marked up as a tablist but do not yet have arrow-key navigation (the Servers drawer does);
+  each tab is a normal Tab stop.
 - Window chrome: drag-resizing a frameless window from its edges is unverified on GNOME/KDE
   (the e2e window manager, icewm, cannot judge it), and the macOS traffic-light inset
   (`--traffic-lights-width`) is a guess (no Mac in the loop).
-- General: visible focus, 24×24 targets, AA contrast and focus return hold
-  everywhere except the two violations recorded in
-  `test/e2e/axe-allowlist.json` (tree `aria-required-children`, the root row's
-  `label-content-name-mismatch`). That file is
-  the exact list of known failures and may only shrink. Delivered by Task 10.
+- Not covered by any scan: hover and focus states of controls not listed in `test/e2e/a11y-kit.mjs`,
+  and screen-reader output beyond what axe and the accessibility tree show (whether a name is meaningful).

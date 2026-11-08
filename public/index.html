@@ -6,6 +6,7 @@
 <title>cw cockpit</title><link rel="stylesheet" id="xtermcss">
 <link rel="stylesheet" href="/m/__T__/styles/tokens.css">
 <link rel="stylesheet" href="/m/__T__/styles/base.css">
+<link rel="stylesheet" href="/m/__T__/styles/controls.css">
 <link rel="stylesheet" href="/m/__T__/styles/menubar.css">
 <link rel="stylesheet" href="/m/__T__/styles/sidebar.css">
 <link rel="stylesheet" href="/m/__T__/styles/tabs.css">
@@ -42,9 +43,9 @@
   </nav>
   <div id="sidebar">
   <nav id="tree" aria-label="workspace">
-    <h1><span>workspace</span><span class="hbtns"><button id="treeconfig" type="button" title="Edit launchers" aria-label="Edit launchers">⚙</button><button id="treecollapse" type="button" title="collapse workspace" aria-label="collapse workspace">‹</button></span></h1>
+    <h1><span>workspace</span><span class="hbtns"><button id="treeconfig" class="iconbtn" type="button" title="Edit launchers" aria-label="Edit launchers">⚙</button><button id="treecollapse" class="iconbtn" type="button" title="collapse workspace" aria-label="collapse workspace">‹</button></span></h1>
     <div id="treemsg"></div>
-    <div id="treelist" role="tree"></div>
+    <ul id="treelist" aria-label="workspace directories"></ul>
   </nav>
   <button id="treeopen" type="button" title="open workspace" aria-label="open workspace"><span>workspace</span> ›</button>
   <details id="cockpit">
@@ -65,7 +66,8 @@
         <button id="serverconfig" type="button" aria-label="Edit server commands" title="Edit server commands">⚙</button>
       </div>
       <p id="servermessage" role="status">Loading server commands…</p>
-      <div id="servertabs" role="tablist" aria-label="Server terminals"></div>
+      <div id="servertabs"></div>
+      <div id="servertablist" class="sr-only" role="tablist" aria-label="Server terminals" hidden></div>
       <div id="serverviews"></div>
     </details>
     <div id="keys" role="toolbar" aria-label="terminal keys">
@@ -81,7 +83,7 @@
       <button type="button" data-k="ctrl-z">^Z</button>
     </div>
   </main>
-  <div id="menu" role="menu" hidden></div>
+  <div id="menu" class="menu" role="menu" hidden></div>
   <script src="/vendor/xterm.js?t=__T__"></script>
   <script src="/vendor/addon-fit.js?t=__T__"></script>
   <script src="/vendor/addon-webgl.js?t=__T__"></script>

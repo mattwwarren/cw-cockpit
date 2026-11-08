@@ -10,7 +10,7 @@
 //    never while Ctrl is held for Ctrl+Tab: nothing folds (not even after 400 ms) until Ctrl is
 //    released, or the window loses focus. Any other switch settles after 400 ms idle.
 //  - A manual fold or unfold with a group's button still works.
-//  - The new arrow buttons pass the axe scan, enabled and disabled.
+//  - An overflowing strip, arrows included (one disabled, one enabled), passes the axe scan.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -80,10 +80,8 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
       assert.ok(box && box.width >= 24 && box.height >= 24, "arrow targets are at least 24x24");
     }
     await c.shot("overflow-start");
-    // Scoped to the new arrows (left disabled, right enabled). The rest of the strip has a known axe
-    // failure that predates this task: the close buttons sit inside the role=tablist (see report).
-    await assertAccessible(c.page, "tab-scroll-left", { within: "#tabs-left" });
-    await assertAccessible(c.page, "tab-scroll-right", { within: "#tabs-right" });
+    // The whole page with an overflowing strip: arrows (left disabled, right enabled) and every tab.
+    await assertAccessible(c.page, "tabs-overflowing");
 
     await right.click();
     await until("the right arrow to scroll the strip", async () => (await strip(c)).left > 100);

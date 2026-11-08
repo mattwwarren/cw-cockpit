@@ -79,7 +79,7 @@ export function createPane({ kind, id, label, dot, dir }) {
   const dotEl = el("span", `dot ${dot ?? ""}`);
   const labelEl = el("span", "plabel", labelText);
   const mkBtn = (cls, aria, title, content) => {
-    const b = el("button", `pbtn ${cls}`);
+    const b = el("button", `iconbtn pbtn ${cls}`);
     b.type = "button";
     b.setAttribute("aria-label", aria);
     b.title = title;
@@ -98,7 +98,12 @@ export function createPane({ kind, id, label, dot, dir }) {
     "Split down: new terminal in this directory (shift-click, right-click or long-press to choose a launcher)",
     icon("col"),
   );
-  const closeBtn = mkBtn("pclose", "close pane", "Close pane (detach only: the session keeps running)", "×");
+  const closeBtn = mkBtn(
+    "iconbtn-close pclose",
+    "close pane",
+    "Close pane (detach only: the session keeps running)",
+    "×",
+  );
   head.append(dotEl, labelEl, splitR, splitD, closeBtn);
   const body = el("div", "pbody");
   const host = el("div", "phost");

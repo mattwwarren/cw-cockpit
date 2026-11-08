@@ -69,7 +69,7 @@ test("the gear opens the list with the default starred and focus on the selected
   assert.equal(await button("Save").isDisabled(), true, "nothing to save yet");
   // Results are announced from a hidden status region; the visible line changes too often to be one.
   assert.equal(await dialog().locator(".ce-status").getAttribute("role"), null);
-  assert.equal(await dialog().locator(".ce-sr").getAttribute("role"), "status");
+  assert.equal(await dialog().locator(".ce-foot [role=status]").getAttribute("role"), "status");
   await c.shot("list");
   await assertAccessible(c.page, "config-editor", { within: "dialog[open]" });
 });
@@ -127,7 +127,11 @@ test("an empty program is an error under the field, counted in the footer, and b
   assert.match(await textOf(dialog().locator(".ce-problems")), /1 problem$/);
   assert.equal(await button("Save").isDisabled(), true);
   assert.match(await textOf(option(/Alternate/)), /Problem/, "the list flags the item");
-  assert.equal(await textOf(dialog().locator(".ce-sr")), "1 problem", "the result is announced once, not 'Checking…'");
+  assert.equal(
+    await textOf(dialog().locator(".ce-foot [role=status]")),
+    "1 problem",
+    "the result is announced once, not 'Checking…'",
+  );
   await c.shot("error");
   await assertAccessible(c.page, "config-editor", { within: "dialog[open]" });
   await field("Program").fill("sh");

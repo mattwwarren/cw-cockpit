@@ -14,6 +14,8 @@ export function initTabOverflow() {
 
   function update() {
     frame = 0;
+    // Read focus before touching the arrows: hiding the focused one drops focus to the page.
+    const focused = document.activeElement === left ? left : document.activeElement === right ? right : null;
     const overflowing = tabsEl.scrollWidth > tabsEl.clientWidth;
     // The arrows take room from the strip. That cannot make them flicker: once shown they keep the
     // strip narrower, so it stays overflowing until the tabs shrink by the arrows' own width.
@@ -21,7 +23,6 @@ export function initTabOverflow() {
     right.hidden = !overflowing;
     const atStart = tabsEl.scrollLeft <= 0;
     const atEnd = tabsEl.scrollLeft + tabsEl.clientWidth >= tabsEl.scrollWidth - 1;
-    const focused = document.activeElement === left ? left : document.activeElement === right ? right : null;
     left.disabled = atStart;
     right.disabled = atEnd;
     // A focused arrow that just disabled or hid would drop keyboard focus to the page: hand it to the

@@ -22,7 +22,7 @@ body.desktop-menus #desktopmenubar {
   -webkit-app-region: no-drag;
 }
 #desktopmenubar button[data-menu] {
-  min-width: 44px;
+  min-width: var(--control-lg);
   padding: 0 10px;
   border-right: 1px solid var(--line-soft);
 }
@@ -54,14 +54,11 @@ body.desktop-menus #desktopmenubar {
   background: var(--bad);
   color: var(--on-accent);
 }
-.glyph-restore,
-.maximized .glyph-maximize {
+/* the Maximize button shows the Restore glyph while the window is maximized */
+#windowmaximize .glyph-restore,
+#windowmaximize.maximized .glyph-maximize {
   display: none;
 }
-.maximized .glyph-restore {
+#windowmaximize.maximized .glyph-restore {
   display: block;
-}
-/* macOS: native traffic lights at the left of the sidebar header (the menu is the native one) */
-html.native-traffic-lights {
-  --traffic-lights-inset: var(--traffic-lights-width);
 }

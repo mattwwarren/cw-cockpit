@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
+import { waitForPrompt } from "./flows.mjs";
 import { launchCockpit, pressInTerminal } from "./harness.mjs";
 
 let c;
@@ -38,6 +39,7 @@ test("launching a shell opens a tab with a live terminal", async () => {
   await c.page.locator("#treelist .noderow", { hasText: "alpha" }).locator(".node").dblclick();
   await c.page.locator("#tabs .tab").first().waitFor();
   await c.page.locator(".pane .xterm").first().waitFor();
+  await waitForPrompt(c); // typing before the socket opens is dropped
   // Live, not just drawn: a command typed into the pane runs in the real shell behind it.
   await pressInTerminal(c.page, "Enter");
   await c.page.keyboard.type("echo e2e-$((40 + 2))");

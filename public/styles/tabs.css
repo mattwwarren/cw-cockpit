@@ -13,9 +13,9 @@ main {
   display: flex;
   align-items: stretch;
   flex: none;
-  gap: 4px;
-  padding: 0 6px 0 0;
-  margin-right: 6px;
+  gap: var(--space-1);
+  padding: 0 var(--space-2) 0 0;
+  margin-right: var(--space-2);
   border-bottom: 2px solid var(--line);
 }
 .tabgroup.contains-active {
@@ -24,9 +24,9 @@ main {
 .tabgroup-toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 8px;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+  padding: 0 var(--space-3);
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--fg);
@@ -69,7 +69,7 @@ main {
   align-items: flex-end;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 6px 6px 0;
+  padding: var(--space-2) var(--space-2) 0;
   gap: 0;
   /* scrolled by the arrow buttons, the wheel and keyboard tab switching, never a raw scrollbar */
   scrollbar-width: none;
@@ -81,10 +81,10 @@ main {
 #addtab,
 .tabscroll {
   flex: none;
-  width: 44px;
-  margin: 6px 6px 0 0;
+  width: var(--control-lg);
+  margin: var(--space-2) var(--space-2) 0 0;
   align-self: flex-end;
-  min-height: 34px;
+  min-height: var(--control-sm);
   font-size: var(--font-icon-lg);
   line-height: 1;
   background: var(--bg);
@@ -128,9 +128,9 @@ main {
 .tab .tabmain {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   padding: 0 10px;
-  min-height: 34px;
+  min-height: var(--control-sm);
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -147,16 +147,6 @@ main {
 .tab .x {
   align-self: stretch;
   min-width: 30px;
-  background: transparent;
-  border: 0;
-  border-left: 1px solid var(--line-soft);
-  color: var(--muted);
-  cursor: pointer;
-  font-size: var(--font-icon-sm);
-}
-.tab .x:hover {
-  background: var(--warn);
-  color: var(--on-accent);
 }
 #tabs .tabmain {
   max-width: 240px;

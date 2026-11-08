@@ -1,5 +1,5 @@
 // Tabs grouped by workspace directory: one collapsible group per directory.
-import { addTabBtn, el, tabsEl } from "../core/dom.js";
+import { addTabBtn, el, ownTabs, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { store } from "../core/store.js";
 import { relDir } from "../core/workspace.js";
@@ -96,15 +96,21 @@ export function refreshTabGroups() {
       caret.setAttribute("aria-hidden", "true");
       const label = el("span", "group-label");
       const count = el("span", "group-count");
+      const countText = el("span");
+      const countUnit = el("span", "sr-only");
+      count.append(countText, countUnit);
       const current = el("span", "group-current", "active");
+      const currentNote = el("span", "sr-only");
       const members = el("div", "tabgroup-members");
-      members.setAttribute("role", "tablist");
-      members.setAttribute("aria-label", path);
       members.id = `workspace-tabs-${++nextGroupId}`;
+      // The tablist is an empty sibling that owns the tab buttons (see ownTabs in core/dom.js).
+      const list = el("div", "sr-only");
+      list.setAttribute("role", "tablist");
+      list.setAttribute("aria-label", path);
       button.setAttribute("aria-controls", members.id);
-      button.append(caret, label, count, current);
-      box.append(button, members);
-      group = { el: box, button, caret, label, count, current, members };
+      button.append(caret, label, count, current, currentNote);
+      box.append(button, members, list);
+      group = { el: box, button, caret, label, count: countText, countUnit, current, currentNote, members, list };
       tabGroups.set(path, group);
       tabsEl.append(box);
       button.addEventListener("click", () => {
@@ -118,13 +124,13 @@ export function refreshTabGroups() {
     const collapsed = collapsedGroups.has(path);
     const active = tabs.includes(state.activeTab);
     group.button.setAttribute("aria-expanded", String(!collapsed));
-    group.button.setAttribute(
-      "aria-label",
-      `${path}, ${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}${active ? ", active terminal" : ""}`,
-    );
+    // The button is named by its own text (short label, count, state), so the visible and spoken
+    // names agree; the full path is the tooltip and so its description.
     group.button.title = path;
     group.label.textContent = workspaceLabel(path);
     group.count.textContent = String(tabs.length);
+    group.countUnit.textContent = tabs.length === 1 ? " tab" : " tabs";
+    group.currentNote.textContent = active && !collapsed ? "has the active terminal" : "";
     group.caret.textContent = collapsed ? "▸" : "▾";
     group.current.hidden = !collapsed || !active;
     group.el.classList.toggle("contains-active", active);
@@ -133,5 +139,6 @@ export function refreshTabGroups() {
       if (tab.el.parentElement !== group.members) group.members.append(tab.el);
       tab.el.hidden = collapsed;
     }
+    ownTabs(group.list, [...group.members.querySelectorAll(".tabmain")], !collapsed);
   }
 }

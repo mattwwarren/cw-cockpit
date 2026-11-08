@@ -5,6 +5,10 @@
   display: flex;
   flex-direction: column;
 }
+/* macOS: native traffic lights at the left of the sidebar header (the menu is the native one) */
+html.native-traffic-lights {
+  --traffic-lights-inset: var(--traffic-lights-width);
+}
 #tree h1 {
   font:
     600 var(--font-label) / 1 ui-monospace,
@@ -16,7 +20,7 @@
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--muted);
-  min-height: 44px;
+  min-height: var(--control-lg);
   border-bottom: 2px solid var(--line);
   display: flex;
   align-items: center;
@@ -29,21 +33,15 @@
 #treecollapse,
 #treeconfig {
   align-self: stretch;
-  min-width: 44px;
-  background: transparent;
-  border: 0;
-  border-left: 1px solid var(--line-soft);
+  min-width: var(--control-lg);
   font-size: var(--font-icon);
-  cursor: pointer;
 }
-#treecollapse:hover,
-#treeconfig:hover,
 #treeopen:hover {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 #treeopen {
   display: none;
-  width: 34px;
+  width: var(--control-sm);
   flex: none;
   background: var(--panel);
   border: 0;
@@ -69,7 +67,7 @@ body.tree-collapsed #treeopen {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--control-lg);
   padding: 0 12px;
   border: 0;
 }
@@ -93,6 +91,9 @@ body.tree-collapsed #treeopen span {
   color: var(--bad);
 }
 #treelist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   overflow-y: auto;
   overflow-x: hidden;
   flex: 1;
@@ -127,7 +128,7 @@ body.tree-collapsed #treeopen span {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: var(--control-sm);
   text-align: left;
   background: transparent;
   border: 0;
@@ -167,16 +168,6 @@ body.tree-collapsed #treeopen span {
 .more {
   flex: none;
   min-width: 36px;
-  background: transparent;
-  border: 0;
-  border-left: 1px solid var(--line-soft);
-  color: var(--muted);
-  cursor: pointer;
-  font-size: var(--font-icon-sm);
-}
-.more:hover {
-  background: var(--accent);
-  color: var(--on-accent);
 }
 .nodeerr {
   padding: 4px 12px;

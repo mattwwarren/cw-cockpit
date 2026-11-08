@@ -14,7 +14,7 @@
     flex-direction: row;
     justify-content: space-between;
     padding: 0 12px;
-    min-height: 40px;
+    min-height: var(--control-md);
     border-right: 0;
     border-bottom: 2px solid var(--line);
   }

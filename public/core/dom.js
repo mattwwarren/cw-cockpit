@@ -19,6 +19,7 @@ export const keysEl = byId("keys");
 // Server views share the existing PTY implementation but stay outside the work tabs.
 export const serverDrawer = /** @type {HTMLDetailsElement} */ (byId("servers"));
 export const serverTabs = byId("servertabs");
+export const serverTabList = byId("servertablist");
 export const serverViews = byId("serverviews");
 export const serverMessage = byId("servermessage");
 export const serverStart = /** @type {HTMLSelectElement} */ (byId("servernew"));
@@ -28,6 +29,19 @@ export function el(tag, cls, text) {
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+/**
+ * Makes `list` (an empty element, role=tablist) the tablist of `tabs`. The tab buttons live in
+ * boxes next to their close buttons, and a tablist may contain nothing but tabs, so the tabs are
+ * attached with aria-owns instead of by nesting. Each tab needs an id.
+ * @param {HTMLElement} list
+ * @param {HTMLElement[]} tabs
+ * @param {boolean} [visible]  false hides the list too (a folded group has no visible tabs)
+ */
+export function ownTabs(list, tabs, visible = true) {
+  list.setAttribute("aria-owns", tabs.map((tab) => tab.id).join(" "));
+  list.hidden = !visible || tabs.length === 0;
 }
 
 // event.target is an EventTarget; narrow it to the nearest matching HTMLElement.

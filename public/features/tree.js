@@ -68,30 +68,33 @@ export function updateTreeTerminalCounts() {
     count.title = state.terminalsOk
       ? description
       : `Terminal counts ${state.terminalsSettled ? "unavailable" : "loading"}${sessions.length ? `; last known: ${description}` : ""}`;
-    row
-      .querySelector(".node")
-      ?.setAttribute("aria-label", `${row.querySelector(".nname")?.textContent}, ${count.title}`);
+    // Part of the row's accessible name; the visible count is aria-hidden ("2" alone means nothing).
+    const note = row.querySelector(".terminal-note");
+    if (note) note.textContent = count.title;
   }
 }
 
 function nodeRow({ name, path, depth, git, children }, isRoot = false) {
   const n = nodes.get(path);
-  const wrap = el("div", `noderow${state.menuPath === path && !menuEl.hidden ? " menuopen" : ""}`);
+  const wrap = el("li", `noderow${state.menuPath === path && !menuEl.hidden ? " menuopen" : ""}`);
+  // A list of buttons, not an ARIA tree: a tree may not contain the "more" button, and it promises
+  // arrow-key navigation this panel does not have. Nesting depth is carried by aria-level.
+  wrap.setAttribute("aria-level", String(depth + 1));
   wrap.dataset.path = path;
   if (!children) wrap.dataset.leaf = "1";
   const main = el("button", `node${isRoot ? " isroot" : ""}`);
   main.type = "button";
   main.style.setProperty("--depth", String(depth)); // the indent is computed in styles/tree.css
-  main.setAttribute("role", "treeitem");
-  main.setAttribute("aria-level", String(depth + 1));
   if (children) main.setAttribute("aria-expanded", String(!!n?.open));
   main.title = "click to expand, double-click to launch the default, ⋯ for more";
-  main.append(el("span", "caret", children ? (n?.open ? "▾" : "▸") : "·"), el("span", "nname", name));
+  const caret = el("span", "caret", children ? (n?.open ? "▾" : "▸") : "·");
+  caret.setAttribute("aria-hidden", "true");
+  main.append(caret, el("span", "nname", name));
   if (git) main.append(el("span", "tag", "git"));
   const count = el("span", "tag terminal-count");
   count.setAttribute("aria-hidden", "true");
-  main.append(count);
-  const more = el("button", "more", "⋯");
+  main.append(count, el("span", "terminal-note sr-only"));
+  const more = el("button", "iconbtn more", "⋯");
   more.type = "button";
   more.setAttribute("aria-label", `Sessions and launchers in ${name}`);
   more.title = "Sessions and launchers…";
@@ -106,8 +109,8 @@ export function renderTree() {
   const walk = (path, depth) => {
     const n = nodes.get(path);
     if (!n?.open) return;
-    if (n.error) treeList.append(el("div", "nodeerr", n.error));
-    else if (n.loading && !n.loaded) treeList.append(el("div", "nodeerr", "loading…"));
+    if (n.error) treeList.append(el("li", "nodeerr", n.error));
+    else if (n.loading && !n.loaded) treeList.append(el("li", "nodeerr", "loading…"));
     for (const e of n.entries) {
       treeList.append(nodeRow({ ...e, depth }));
       walk(e.path, depth + 1);

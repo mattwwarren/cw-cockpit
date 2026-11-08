@@ -6,7 +6,7 @@
 #servers summary {
   cursor: pointer;
   padding: 10px 12px;
-  min-height: 40px;
+  min-height: var(--control-md);
   box-sizing: border-box;
 }
 #servertools {
@@ -18,7 +18,7 @@
 }
 #servertools button,
 #servertools select {
-  min-height: 32px;
+  min-height: var(--control-sm);
   max-width: 100%;
   color: var(--fg);
   background: var(--panel);

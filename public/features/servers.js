@@ -1,7 +1,16 @@
 // The Servers drawer: configured server commands, run as cockpit terminals outside the work tabs.
 
 import { getJson, postJson } from "../core/api.js";
-import { el, serverDrawer, serverMessage, serverStart, serverTabs, serverViews } from "../core/dom.js";
+import {
+  el,
+  ownTabs,
+  serverDrawer,
+  serverMessage,
+  serverStart,
+  serverTabList,
+  serverTabs,
+  serverViews,
+} from "../core/dom.js";
 import { LAN_TERMINALS_OFF, state } from "../core/state.js";
 import { store } from "../core/store.js";
 import { paneKey } from "../lib/layout.js";
@@ -42,6 +51,10 @@ export function renderServers() {
     p.serverTab.main.setAttribute("aria-selected", String(selected));
     p.serverTab.main.tabIndex = selected ? 0 : -1;
   }
+  ownTabs(
+    serverTabList,
+    items.map((p) => p.serverTab.main),
+  );
   serverViews.hidden = !items.length;
 }
 
@@ -51,7 +64,6 @@ export function addServer(id, label) {
   const pane = createPane({ kind: "tmux", id, label, dot: "" });
   pane.server = true;
   const box = el("div", "tab");
-  box.setAttribute("role", "presentation");
   const main = el("button", "tabmain");
   main.type = "button";
   main.setAttribute("role", "tab");
@@ -62,7 +74,7 @@ export function addServer(id, label) {
   const dot = el("span", pane.dot.className);
   const tabLabel = el("span", "", label);
   main.append(dot, tabLabel);
-  const close = el("button", "x", "×");
+  const close = el("button", "iconbtn iconbtn-close x", "×");
   close.type = "button";
   close.setAttribute("aria-label", `Close server view ${label}`);
   close.title = "Detach view; command keeps running";

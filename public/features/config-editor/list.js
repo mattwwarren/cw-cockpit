@@ -19,7 +19,7 @@ export function createList(store, { onOpenForm, onAdded }) {
   const add = button("Add", { className: "ce-add-btn", onClick: () => toggleMenu() });
   add.setAttribute("aria-haspopup", "menu");
   add.setAttribute("aria-expanded", "false");
-  const menu = el("div", "ce-menu");
+  const menu = el("div", "menu ce-menu");
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", `Add a ${mode.noun}`);
   menu.hidden = true;

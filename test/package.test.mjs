@@ -67,7 +67,10 @@ test("package: the PTY bridge, tmux config, UI and launcher entry point are ship
     "public/lib/layout.js",
     "public/core/state.js",
     "public/features/panes.js",
-    "public/config-dialog.js",
+    "public/features/config-editor/index.js",
+    "public/styles/config-editor.css",
+    "public/styles/config-editor-list.css",
+    "public/styles/config-editor-form.css",
     "config.example.json",
     "package.json",
   ]) {

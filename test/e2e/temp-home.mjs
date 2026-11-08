@@ -27,7 +27,7 @@ export function makeTempHome(/** @type {Record<string, any>} */ opts) {
       launchers: opts.launchers ?? [{ id: "sh", label: "Shell", command: ["sh"] }],
     }),
   );
-  writeFileSync(servers, JSON.stringify({ servers: opts.servers ?? [] }));
+  writeFileSync(servers, JSON.stringify({ root: workspace, servers: opts.servers ?? [] }));
   // The server polls `claude agents` and `cw` for the operator's real sessions and tickets. Shadow
   // both with commands that fail, so a run (and its screenshots) never shows or touches them.
   const stubs = join(dir, "stub-bin");

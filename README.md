@@ -139,9 +139,11 @@ auxiliary commands here. Running server sessions carry a separate purpose marker
 agent terminals are never restored into the drawer.
 
 The gear in the sidebar header (or "Edit launchers..." at the bottom of the launch menu)
-opens a structured configuration editor. The editor builds its fields from the launcher or
-server JSON Schema, so add and remove commands, enter each command argument, choose the default,
-and edit environment variables without hand-editing JSON. It validates as you make changes, and
+opens the configuration editor: a list of launchers (or server commands) on the left and a short
+form for the selected one on the right. Add (blank or from a preset), duplicate, remove and reorder
+entries, enter each command argument, choose the default launcher, and edit environment variables
+(under Advanced) without hand-editing JSON; a live "Will run:" line shows the exact command. It
+validates as you make changes (the server's validation, shown next to the field), closing with unsaved changes asks first, and
 **Save is blocked while anything is wrong**, which is stricter than the runtime on purpose: the
 runtime ignores unknown keys, so a typo like `"lauchers"` would otherwise silently drop every
 preset. Save is atomic and writes

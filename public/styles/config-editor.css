@@ -1,0 +1,194 @@
+/* Config editor: a list on the left, the selected item's form on the right. Industrial like the rest
+   of the app: square corners, hard rules, every hit target a visible box. Tokens only. */
+.ce {
+  --ce-list-width: 300px;
+  padding: 0;
+  width: min(960px, calc(100vw - 32px));
+  max-width: none;
+  height: min(680px, calc(100dvh - 32px));
+  max-height: none;
+  border: 2px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    var(--font-label) / 1.45 system-ui,
+    sans-serif;
+}
+.ce[open] {
+  display: flex;
+  flex-direction: column;
+}
+.ce::backdrop,
+.ce-ask::backdrop {
+  background: var(--backdrop);
+}
+.ce [hidden] {
+  display: none;
+}
+
+/* ---- header ---- */
+.ce-head {
+  flex: none;
+  padding: var(--space-4) var(--space-5);
+  background: var(--panel);
+  border-bottom: 2px solid var(--line);
+}
+.ce-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3) var(--space-5);
+  margin: 0;
+  font:
+    600 var(--font-label) / 1.2 ui-monospace,
+    "DejaVu Sans Mono",
+    monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ce-dirty {
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--fg);
+}
+.ce-dirty::before {
+  content: "● " / "";
+  color: var(--warn);
+}
+.ce-path {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-meta);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ce-newfile {
+  margin-left: var(--space-4);
+  color: var(--fg);
+}
+.ce-newfile::before {
+  content: "New file · " / "";
+  color: var(--muted);
+}
+
+/* ---- banner and blocked states ---- */
+.ce-banner {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  border-left: 4px solid var(--warn);
+}
+.ce-banner-text {
+  flex: 1 1 360px;
+  margin: 0;
+}
+.ce-blocked {
+  flex: 1;
+  margin: 0;
+  padding: var(--space-6);
+}
+
+/* ---- body: two columns, or one at a time when stacked ---- */
+.ce-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--ce-list-width) minmax(0, 1fr);
+}
+
+/* ---- buttons ---- */
+.ce-btn {
+  min-width: var(--target-min);
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+.ce-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+}
+.ce-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ce-primary {
+  border: 2px solid var(--accent);
+  font-weight: 600;
+}
+.ce-danger {
+  border-color: var(--bad);
+  font-weight: 600;
+}
+.ce-icon {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  font-size: var(--font-icon-sm);
+  line-height: 1;
+}
+.ce-add-btn[aria-haspopup]::after {
+  content: " ▾" / "";
+}
+
+/* ---- footer ---- */
+.ce-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  background: var(--panel);
+  border-top: 2px solid var(--line);
+}
+.ce-status {
+  flex: 1 1 200px;
+  min-width: 0;
+  font:
+    var(--font-meta) / 1.4 ui-monospace,
+    "DejaVu Sans Mono",
+    monospace;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ce-problems {
+  border-color: var(--bad);
+  font-weight: 600;
+}
+.ce-problems::before {
+  content: "⚠ " / "";
+  color: var(--bad);
+}
+.ce-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* ---- the discard question ---- */
+.ce-ask {
+  width: min(420px, calc(100vw - 32px));
+  padding: var(--space-5);
+  border: 2px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+}
+.ce-ask-title {
+  margin: 0 0 var(--space-3);
+  font:
+    600 var(--font-heading) / 1.25 system-ui,
+    sans-serif;
+}
+.ce-ask-text {
+  margin: 0 0 var(--space-5);
+}
+.ce-ask .ce-actions {
+  justify-content: flex-end;
+}

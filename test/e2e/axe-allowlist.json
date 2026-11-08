@@ -1,5 +1,4 @@
 [
   { "label": "main", "id": "aria-required-children", "target": "#treelist" },
-  { "label": "main", "id": "label-content-name-mismatch", "target": ".isroot" },
-  { "label": "config-editor", "id": "color-contrast", "target": ".cfg-status" }
+  { "label": "main", "id": "label-content-name-mismatch", "target": ".isroot" }
 ]

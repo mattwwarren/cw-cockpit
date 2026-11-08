@@ -1,0 +1,222 @@
+// The config editor: a dialog with a list of launchers (or server commands) on the left and the
+// form for the selected one on the right. This file builds the dialog, wires the list, the form and
+// the server together, and owns closing (with a guard for unsaved changes) and focus return.
+import { el } from "../../core/dom.js";
+import { createDetail } from "./detail.js";
+import { button, uid } from "./fields.js";
+import { createList } from "./list.js";
+import { createStore } from "./state.js";
+import { createSync } from "./sync.js";
+
+/** @type {HTMLDialogElement | null} */
+let openDialog = null;
+
+const WIDE = "(min-width: 720px)";
+
+/** @param {number} n */
+const problemsText = (n) => `${n} problem${n === 1 ? "" : "s"}`;
+
+/**
+ * Opens the editor. Focus goes back to `returnFocus` when it closes.
+ * @param {{ mode: import("../../lib/config-doc.js").ModeName, returnFocus?: Element | null }} opts
+ */
+export function openConfigEditor({ mode: modeName, returnFocus = document.activeElement }) {
+  if (openDialog?.isConnected) return;
+  const store = createStore(modeName);
+  const sync = createSync(store);
+  const { mode } = store.s;
+
+  // ---- parts ----
+  const titleId = uid("ce-title");
+  const dialog = el("dialog", "ce");
+  dialog.setAttribute("aria-labelledby", titleId);
+
+  const heading = el("h2", "ce-title");
+  const titleText = el("span", "", mode.title);
+  titleText.id = titleId;
+  const dirtyMark = el("span", "ce-dirty", "Unsaved changes");
+  dirtyMark.hidden = true;
+  heading.append(titleText, dirtyMark);
+  const pathLine = el("p", "ce-path mono");
+  const header = el("header", "ce-head");
+  header.append(heading, pathLine);
+
+  const banner = el("div", "ce-banner");
+  banner.hidden = true;
+  const body = el("div", "ce-body");
+  body.dataset.view = "list";
+  const blocked = el("p", "ce-blocked");
+  blocked.hidden = true;
+
+  const detail = createDetail(store, {
+    onBack() {
+      store.showView("list");
+      list.focusSelected();
+    },
+  });
+  const list = createList(store, {
+    onOpenForm(how) {
+      if (how === "key" || !matchMedia(WIDE).matches) {
+        store.showView("detail");
+        detail.focusFirst();
+      }
+    },
+    onAdded: () => detail.focusFirst(true),
+  });
+  body.append(list.root, detail.root);
+
+  const status = el("div", "ce-status");
+  status.setAttribute("role", "status");
+  const revert = button("Revert", { onClick: () => store.revert() });
+  const close = button("Close", { onClick: () => closeOrAsk() });
+  const save = button("Save", { className: "ce-primary", onClick: () => void doSave() });
+  const actions = el("div", "ce-actions");
+  actions.append(revert, close, save);
+  const foot = el("footer", "ce-foot");
+  foot.append(status, actions);
+
+  // ---- the discard question ----
+  const ask = el("dialog", "ce-ask");
+  const askTitleId = uid("ce-ask");
+  ask.setAttribute("aria-labelledby", askTitleId);
+  const askTitle = el("h3", "ce-ask-title", "Discard changes?");
+  askTitle.id = askTitleId;
+  const keep = button("Keep editing", { onClick: () => ask.close() });
+  const discard = button("Discard", {
+    className: "ce-danger",
+    onClick() {
+      ask.close();
+      dialog.close();
+    },
+  });
+  const askActions = el("div", "ce-actions");
+  askActions.append(keep, discard);
+  ask.append(askTitle, el("p", "ce-ask-text", `Your unsaved changes to the ${mode.plural} will be lost.`), askActions);
+  ask.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    ask.close();
+  });
+  /** @type {Element | null} */
+  let askedFrom = null;
+  ask.addEventListener("close", () => {
+    if (askedFrom instanceof HTMLElement && askedFrom.isConnected && dialog.open) askedFrom.focus();
+  });
+
+  dialog.append(header, banner, blocked, body, foot, ask);
+
+  // ---- painting ----
+  function paintBanner() {
+    const { recovery } = store.s;
+    const unsupported = store.unsupported();
+    const parts = [];
+    if (recovery) parts.push(el("p", "ce-banner-text", recovery));
+    if (unsupported.length) {
+      const shown = unsupported.slice(0, 5).join(", ") + (unsupported.length > 5 ? ", and more" : "");
+      const text = el(
+        "p",
+        "ce-banner-text",
+        `This file has ${unsupported.length} setting${unsupported.length === 1 ? "" : "s"} the editor has no field for (${shown}). They are kept, but the file cannot be saved until they are removed.`,
+      );
+      parts.push(text, button("Remove unsupported settings", { onClick: () => store.dropUnsupported() }));
+    }
+    banner.replaceChildren(...parts);
+    banner.hidden = parts.length === 0;
+  }
+
+  function paintStatus() {
+    const { validity, problems, saving, saveError, offline, justSaved } = store.s;
+    status.dataset.validity = saving ? "saving" : validity;
+    if (saving) return void status.replaceChildren("Saving…");
+    if (saveError) return void status.replaceChildren(saveError);
+    if (validity === "checking" || validity === "pending") return void status.replaceChildren("Checking…");
+    if (validity === "offline") return void status.replaceChildren(offline);
+    if (validity === "invalid") {
+      const label = problems.count > 0 ? problemsText(problems.count) : "Not valid";
+      const jump = button(label, { className: "ce-problems", onClick: showFirstProblem });
+      jump.title = "Go to the first problem";
+      return void status.replaceChildren(jump);
+    }
+    status.replaceChildren(store.dirty() ? "Ready to save" : justSaved ? "Saved" : "No changes");
+  }
+
+  function paintMeta() {
+    const { status: phase, message, path, exists } = store.s;
+    const ready = phase === "ready";
+    dirtyMark.hidden = !(ready && store.dirty());
+    pathLine.replaceChildren(path || (phase === "loading" ? "Loading…" : ""));
+    if (ready && !exists) pathLine.append(el("span", "ce-newfile", "Will be created when you save"));
+    body.hidden = !ready;
+    foot.classList.toggle("ce-foot-blocked", phase === "blocked");
+    blocked.hidden = phase !== "blocked";
+    blocked.textContent = message;
+    revert.hidden = save.hidden = phase === "blocked";
+    revert.disabled = !(ready && store.dirty());
+    save.disabled = !store.canSave();
+    if (ready) paintStatus();
+    else status.replaceChildren(phase === "loading" ? "Loading…" : "");
+    paintBanner();
+  }
+
+  function showFirstProblem() {
+    const target = store.firstProblem();
+    if (!target) return;
+    store.select(target, { showForm: true });
+    const bad = detail.root.querySelector('[aria-invalid="true"]');
+    if (bad instanceof HTMLElement) bad.focus();
+    else detail.focusFirst();
+  }
+
+  store.subscribe((topic) => {
+    if (topic === "list") list.render();
+    else if (topic === "detail") detail.render();
+    else if (topic === "meta") {
+      paintMeta();
+      detail.paintProblems();
+    } else if (topic === "view") body.dataset.view = store.s.view;
+    else sync.schedule();
+  });
+
+  // ---- saving and closing ----
+  async function doSave() {
+    if (await sync.save()) close.focus();
+  }
+
+  function closeOrAsk() {
+    if (store.s.saving) return;
+    if (store.s.status !== "ready" || !store.dirty()) dialog.close();
+    else {
+      askedFrom = document.activeElement;
+      ask.showModal();
+      keep.focus();
+    }
+  }
+
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || (event.target instanceof Element && event.target.closest(".ce-ask"))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!list.dismiss()) closeOrAsk();
+  });
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    if (!list.dismiss()) closeOrAsk();
+  });
+  dialog.addEventListener("close", () => {
+    sync.dispose();
+    dialog.remove();
+    openDialog = null;
+    if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus();
+  });
+
+  // ---- go ----
+  document.body.append(dialog);
+  openDialog = dialog;
+  paintMeta();
+  dialog.showModal();
+  void sync.load().then(() => {
+    if (store.s.status === "ready") list.focusSelected();
+    else close.focus();
+  });
+}

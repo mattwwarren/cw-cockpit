@@ -1,9 +1,11 @@
 // The Servers drawer: configured server commands, run as cockpit terminals outside the work tabs.
+
 import { getJson, postJson } from "../core/api.js";
 import { el, serverDrawer, serverMessage, serverStart, serverTabs, serverViews } from "../core/dom.js";
 import { LAN_TERMINALS_OFF, state } from "../core/state.js";
 import { store } from "../core/store.js";
 import { paneKey } from "../lib/layout.js";
+import { openConfigEditor } from "./config-editor/index.js";
 import { createPane, focusPane, removePane } from "./panes.js";
 import { pollTerminals } from "./polling.js";
 
@@ -162,9 +164,7 @@ export function initServers() {
     if (id === "__retry") void refreshServerCommands();
     else if (id) void startServer(id);
   });
-  document
-    .getElementById("serverconfig")
-    .addEventListener("click", () => Reflect.get(window, "CockpitServerConfigEditor")?.open());
+  document.getElementById("serverconfig").addEventListener("click", () => openConfigEditor({ mode: "servers" }));
   window.addEventListener("cockpit:server-config-saved", () => void refreshServerCommands());
   renderServers();
   refreshServerCommands();

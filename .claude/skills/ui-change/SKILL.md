@@ -99,7 +99,6 @@ next to my terminal"). Everything technical is yours to decide.
 - Do not touch the operator's real tmux server (`-L cw-cockpit`), config in
   `~/.config/cw-cockpit/`, or Electron storage. Use the e2e harness, or
   `COCKPIT_DESKTOP_PORT=0` for an ad-hoc run, and kill what you start.
-- Do not copy patterns from `public/config-dialog.js`; it is legacy.
 - Do not add features inside the polling/servers/launch/menu/tree import cycle by
   adding more cross-imports; put shared things in `core/`.
 

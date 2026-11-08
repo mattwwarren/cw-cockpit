@@ -1,8 +1,10 @@
 // Launcher menu: one box shared by the tree, the split buttons and the + button.
-import { addTabBtn, closestFrom, el, menuEl, openConfigEditor, reportError, treeList } from "../core/dom.js";
+
+import { addTabBtn, closestFrom, el, menuEl, reportError, treeList } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { relDir } from "../core/workspace.js";
 import { paneKey } from "../lib/layout.js";
+import { openConfigEditor } from "./config-editor/index.js";
 import { launch, refreshLaunchers } from "./launch.js";
 import { openSession } from "./tabs.js";
 import { directoryTerminals, renderTree } from "./tree.js";
@@ -99,8 +101,8 @@ export async function showLauncherMenu({ title, x, y, onPick, treePath = null })
     edit.setAttribute("role", "menuitem");
     edit.append(el("span", "", "Edit launchers…"));
     edit.addEventListener("click", () => {
-      closeMenu();
-      openConfigEditor();
+      closeMenu(true);
+      openConfigEditor({ mode: "launchers" });
     });
     menuEl.append(edit);
   };

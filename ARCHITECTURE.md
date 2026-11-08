@@ -57,14 +57,20 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     (app-scope shortcut actions; the native menu's actions enter here), `keyboard.js`
     (the one capture-phase key dispatcher).
 - `public/app.js`: wiring only. Imports each feature's `init*` and calls it. No logic.
-- `public/config-dialog.js`: the launcher and server config editor. A **classic
-  script** (loaded before `app.js`, exposes `window.CockpitConfigEditor`), 1187 lines,
-  on the size ratchet. It is replaced by the list+detail editor in a later task; do not
-  add features to it and do not copy its patterns.
+- `public/features/config-editor/`: the launcher and server-command editor (a list plus a form for
+  the selected item), opened with `openConfigEditor({ mode: "launchers" | "servers", returnFocus })`
+  from the gear, the launch menu, the Servers panel and the `edit-launchers` / `edit-servers`
+  actions. `index.js` builds the dialog and owns closing; `state.js` is the store (document,
+  selection, validation verdict; no DOM or network); `sync.js` talks to `/api/config` and
+  `/api/server-config`; `list.js` and `detail.js` draw the two sides; `fields.js` holds the shared
+  form pieces (buttons, labelled fields with errors, the Advanced disclosure, editable rows). The
+  pure parts live in `lib/config-doc.js` (read, write and edit the document), `lib/config-problems.js`
+  (place the server's problem strings on fields) and `lib/command-line.js` (the "Will run:" quoting).
 - `public/styles/`: `tokens.css` (the only home of raw values), `base.css`, then one
   file per component (`tabs.css`, `panes.css`, `sidebar.css`, `tree.css`, `menu.css`,
-  `menubar.css`, `servers.css`, `keys.css`, `responsive.css`). A new CSS file needs a
-  `<link>` in `index.html`.
+  `menubar.css`, `servers.css`, `keys.css`, `responsive.css`; the config editor has three, split to
+  stay under 400 lines: `config-editor.css` (frame, header, footer), `-list.css`, `-form.css`).
+  A new CSS file needs a `<link>` in `index.html`.
 
 ## Where new code goes
 

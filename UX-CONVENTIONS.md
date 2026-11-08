@@ -63,6 +63,27 @@ Panes:
   (where Claude Code's status line sits) stays fully inside the pane at any
   window size (`test/e2e/chrome.e2e.mjs`).
 
+Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
+- A list on the left and the selected item's form on the right; below 720 px they stack
+  (list first, then the form with a Back button). A General item at the top of the list holds
+  the workspace root and the default launcher.
+- The list is a listbox with a roving tabindex: Up/Down/Home/End move the selection, Alt+Up/Down
+  (and the Move up / Move down buttons) reorder, Enter moves into the form. Each entry shows
+  its name and program; the default launcher shows "★ default"; an entry with a problem shows
+  "Problem".
+- Only the selected item's fields are on screen: Name, Command (a program with argument rows, or
+  "Open a login shell" for launchers) and, for servers, Project directory. The ID and
+  environment variables live under Advanced. The live "Will run:" line is pinned under the form.
+- Add (blank or a preset), Duplicate and Remove are in the list header. Remove asks inline
+  with the safe answer focused; the last launcher cannot be removed; removing the default says
+  which launcher is now the default. An ID derived from the name stays unique (`-2`, `-3`...) and,
+  for items created in the editor, follows renames until it is edited by hand.
+- Validation is the server's: problems show under the field they belong to and the footer counts
+  them ("N problems" jumps to the first). Save is disabled while the file is unchanged or invalid.
+- Save keeps the editor open (focus moves to Close) and the rest of the app reloads its config.
+  Esc or Close with unsaved changes asks "Discard changes?" (Keep editing has focus; Esc keeps
+  editing). Focus returns to whatever opened the editor.
+
 General: visible focus on every control, 24×24 px minimum targets, WCAG 2.2 AA
 contrast, focus returns to the invoking control when a dialog/menu closes.
 
@@ -92,11 +113,8 @@ not listed here is expected to hold today.
 - Window chrome: drag-resizing a frameless window from its edges is unverified on GNOME/KDE
   (the e2e window manager, icewm, cannot judge it), and the macOS traffic-light inset
   (`--traffic-lights-width`) is a guess (no Mac in the loop).
-- Config editor: the list + detail layout in the "Config editor — list + detail"
-  section of `docs/superpowers/specs/2026-11-08-agentic-harness-design.md` is its
-  acceptance criteria; today it is one long form. Delivered by Task 9.
 - General: visible focus, 24×24 targets, AA contrast and focus return hold
-  everywhere except the three violations recorded in
+  everywhere except the two violations recorded in
   `test/e2e/axe-allowlist.json` (tree `aria-required-children`, the root row's
-  `label-content-name-mismatch`, the config editor status contrast). That file is
+  `label-content-name-mismatch`). That file is
   the exact list of known failures and may only shrink. Delivered by Task 10.

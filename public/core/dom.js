@@ -73,9 +73,3 @@ export function reportError(message) {
   setTreeMsg(message, true);
   if (document.body.classList.contains("tree-collapsed")) errEl.textContent = message;
 }
-
-// Config editor lives in public/config-dialog.js (a classic script); a no-op until it has loaded.
-export function openConfigEditor() {
-  const editor = Reflect.get(window, "CockpitConfigEditor");
-  editor?.open?.();
-}

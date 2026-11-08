@@ -1,0 +1,137 @@
+// Turns the server's validation problems (plain strings such as `launchers[1].command must be ...`)
+// into messages placed by field, so the editor can show each one under the control it is about.
+// The server stays the only validator; the one check made here is for environment variable rows,
+// which the saved JSON (an object) cannot express while they are being typed.
+
+import { MODES } from "./config-doc.js";
+
+export const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** The fields a problem can attach to. "item" is anything about the item as a whole. */
+export const ITEM_FIELDS = ["id", "label", "command", "path", "env", "item"];
+
+/**
+ * @typedef {Record<string, string[]>} FieldProblems  field name to messages
+ * @typedef {{ general: FieldProblems, items: Record<string, FieldProblems>, count: number }} Problems
+ */
+
+/** @returns {Problems} */
+export const noProblems = () => ({ general: {}, items: {}, count: 0 });
+
+/** Sentence-case a server fragment and drop the "; skipped" / "; using ..." tails. @param {string} text */
+function tidy(text) {
+  const cut = text
+    .replace(/;\s*(?:"[^"]*"\s+)?(?:skipped|ignored)\s*$/, "")
+    .replace(/;\s*using\s.*$/, "")
+    .trim();
+  return cut.charAt(0).toUpperCase() + cut.slice(1);
+}
+
+/**
+ * The message for one field. A few server texts are written for config authors; they are put in
+ * the words of the form instead.
+ * @param {string} field @param {string} text
+ */
+function say(field, text) {
+  if (/non-empty argv array/.test(text)) return "Enter the program to run.";
+  if (/may not contain '='/.test(text)) return "The program name cannot contain “=”.";
+  if (field === "id" && /must match/.test(text)) {
+    return "Use lowercase letters, digits, “-” and “_”, starting with a letter or digit, up to 31 characters.";
+  }
+  if (field === "id" && /duplicate/.test(text)) return "Another entry already uses this ID.";
+  return tidy(text);
+}
+
+/** @param {FieldProblems} target @param {string} field @param {string} message */
+function put(target, field, message) {
+  const list = target[field] ?? [];
+  if (!list.includes(message)) list.push(message);
+  target[field] = list;
+}
+
+/**
+ * Places each server problem on the item and field it names; everything else is "general".
+ * @param {string[]} problems
+ * @param {import("./config-doc.js").Doc} doc
+ * @param {import("./config-doc.js").ModeName} modeName
+ * @returns {Problems}
+ */
+export function placeProblems(problems, doc, modeName) {
+  const collection = MODES[modeName].collection;
+  const itemRef = new RegExp(`^${collection}\\[(\\d+)\\](.*)$`, "s");
+  const result = noProblems();
+  for (const problem of problems) {
+    const ref = itemRef.exec(problem);
+    const item = ref ? doc.items[Number(ref[1])] : undefined;
+    if (ref && item) {
+      let rest = (ref[2] ?? "").replace(/^:\s*/, "");
+      // A server command is checked as a one-launcher config, so its inner problems say launchers[0].
+      rest = rest.replace(/^launchers\[0\]/, "");
+      const field = /^\.(id|label|command|path|env)\b/.exec(rest)?.[1] ?? "item";
+      const message = say(field, rest.replace(/^\.\w+(?:\[\d+\]|\.\S+)?:?\s*/, "") || rest);
+      result.items[item.key] ??= {};
+      put(result.items[item.key] ?? {}, field, message);
+    } else {
+      const field = /^(root|default)\b/.exec(problem)?.[1] ?? "other";
+      put(result.general, field, field === "other" ? tidy(problem) : tidy(problem.slice(field.length)));
+    }
+  }
+  result.count = countOf(result);
+  return result;
+}
+
+/** @param {Problems} problems */
+export function countOf(problems) {
+  const lists = [problems.general, ...Object.values(problems.items)];
+  return lists.reduce((sum, group) => sum + Object.values(group).reduce((n, list) => n + list.length, 0), 0);
+}
+
+/**
+ * Problems with an item's environment variable rows.
+ * @param {import("./config-doc.js").EnvRow[]} rows
+ * @returns {string[]}
+ */
+export function envProblems(rows) {
+  /** @type {string[]} */
+  const out = [];
+  const seen = new Set();
+  for (const { name: raw, value } of rows) {
+    const name = raw.trim();
+    if (!name) {
+      if (value) out.push("Enter a name for each variable that has a value.");
+      continue;
+    }
+    if (!ENV_NAME_RE.test(name)) out.push(`“${name}” is not a valid variable name. Use letters, digits and “_”.`);
+    if (seen.has(name)) out.push(`“${name}” is listed more than once.`);
+    seen.add(name);
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * The local env problems for every item, merged into `problems` (which it returns).
+ * @param {Problems} problems
+ * @param {import("./config-doc.js").Doc} doc
+ */
+export function withLocalProblems(problems, doc) {
+  for (const item of doc.items) {
+    for (const message of envProblems(item.env)) {
+      problems.items[item.key] ??= {};
+      put(problems.items[item.key] ?? {}, "env", message);
+    }
+  }
+  problems.count = countOf(problems);
+  return problems;
+}
+
+/**
+ * Where "N problems" should take the operator: the first item (in list order) that has one, else General.
+ * @param {Problems} problems
+ * @param {import("./config-doc.js").Doc} doc
+ * @returns {string | null}  an item key, "general", or null
+ */
+export function firstProblemTarget(problems, doc) {
+  const item = doc.items.find((i) => Object.keys(problems.items[i.key] ?? {}).length > 0);
+  if (item) return item.key;
+  return Object.keys(problems.general).length > 0 ? "general" : null;
+}

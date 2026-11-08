@@ -1,9 +1,11 @@
 // The workspace tree: browse directories, see terminals per directory, launch from a row.
+
 import { q } from "../core/api.js";
-import { closestFrom, el, menuEl, openConfigEditor, treeList } from "../core/dom.js";
+import { closestFrom, el, menuEl, treeList } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { store } from "../core/store.js";
 import { relDir } from "../core/workspace.js";
+import { openConfigEditor } from "./config-editor/index.js";
 import { launchDefault, refreshLaunchers } from "./launch.js";
 import { closeMenu, showMenu } from "./menu.js";
 
@@ -172,7 +174,11 @@ export function initTree() {
   );
   document.getElementById("treecollapse").addEventListener("click", () => applyCollapsed(true));
   document.getElementById("treeopen").addEventListener("click", () => applyCollapsed(false));
-  document.getElementById("treeconfig").addEventListener("click", openConfigEditor);
+  document
+    .getElementById("treeconfig")
+    .addEventListener("click", () =>
+      openConfigEditor({ mode: "launchers", returnFocus: document.getElementById("treeconfig") }),
+    );
   // A saved config may have changed `root`: the cached tree, the root row's name and any open
   // launcher menu all describe the old root. refreshLaunchers() recomputes launchRoot.
   addEventListener("cockpit:config-saved", async () => {

@@ -28,7 +28,7 @@ test("config editor opens, is accessible, and Esc returns focus to the gear", as
   await c.page.locator("#treeconfig").click();
   await c.page.getByRole("dialog").waitFor();
   // Scan and screenshot the loaded editor, not its "Loading..." state (different colours).
-  await c.page.locator(".cfg-status:not(.pending)").waitFor();
+  await c.page.getByRole("listbox").waitFor();
   await c.shot("config-editor");
   await assertAccessible(c.page, "config-editor");
   await c.page.keyboard.press("Escape");

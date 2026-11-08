@@ -17,7 +17,7 @@
 
 import assert from "node:assert/strict";
 import { dirname } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
 import { sleep, until, waitForPrompt } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
@@ -33,10 +33,21 @@ const HEIGHTS = [700, 703, 706, 709, 712, 715, 718, 721];
 const WIDTH = 1180;
 const EPSILON = 0.01;
 
+// Wait for something that must NOT happen (a double-click on the page body maximizing the window):
+// the window manager answers within a few frames, so this is generous without being slow.
+const NO_MAXIMIZE_WAIT_MS = 700;
+const DRAG_REGION_SPOT = { x: 700, y: 16 }; // an empty spot of the top row
+
 /** @type {Cockpit} */
 let c;
+/** @type {{ width: number, height: number }} */
+let baseSize;
 before(async () => {
   c = await launchCockpit({ workspaceDirs: ["alpha"] });
+  baseSize = await c.app.evaluate(({ BrowserWindow }) => {
+    const [width = 0, height = 0] = BrowserWindow.getAllWindows()[0].getContentSize();
+    return { width, height };
+  });
 });
 after(async () => {
   await c?.close();
@@ -45,6 +56,19 @@ after(async () => {
 const button = (/** @type {string} */ name) => c.page.locator("#desktopmenubar").getByRole("button", { name });
 const isMaximized = () => c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized());
 const isMinimized = () => c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized());
+
+// Every test starts from the same window: neither maximized nor minimized, at its launch size, so
+// no test depends on how the one before it left the window.
+beforeEach(async () => {
+  await c.app.evaluate(({ BrowserWindow }, size) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win.isMinimized()) win.restore();
+    if (win.isMaximized()) win.unmaximize();
+    win.setContentSize(size.width, size.height);
+  }, baseSize);
+  await until("the window to be restored", async () => !(await isMaximized()) && !(await isMinimized()));
+  await button("Maximize").waitFor(); // the button's label has followed the window's state
+});
 
 test("window controls are named buttons in the top row, sized, not draggable, with a focus ring", async () => {
   for (const name of ["Minimize", "Maximize", "Close"]) await button(name).waitFor();
@@ -141,21 +165,22 @@ test("Maximize and Restore act on the real window and the button follows its sta
 
 test("double-clicking the drag region toggles maximize; double-clicking elsewhere does not", async () => {
   // An empty spot of the top row: the menu buttons sit left, the window buttons right.
-  const x = 700;
-  const y = 16;
+  const { x, y } = DRAG_REGION_SPOT;
   assert.equal(await c.page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.id, [x, y]), "desktopmenubar");
 
   const elsewhere = await pagePointOnScreen(c.app, { x: 700, y: 500 });
   xClick({ ...elsewhere, clicks: 2 });
-  await sleep(700);
+  await sleep(NO_MAXIMIZE_WAIT_MS);
   assert.equal(await isMaximized(), false, "a double-click on the page body must not maximize");
 
   const spot = await pagePointOnScreen(c.app, { x, y });
   xClick({ ...spot, clicks: 2 });
   await until("double-click on the drag region to maximize", isMaximized);
   await button("Restore").waitFor();
-  await sleep(900); // past the double-click interval, so the next pair is not read as a triple click
-  xClick({ ...spot, clicks: 2 });
+  // The next pair goes elsewhere on the row: a second pair at the same point inside the double-click
+  // interval would be read as a triple click. (No waiting out the interval.)
+  const nextSpot = await pagePointOnScreen(c.app, { x: x + 120, y });
+  xClick({ ...nextSpot, clicks: 2 });
   await until("double-click on the drag region to restore", async () => !(await isMaximized()));
   await button("Maximize").waitFor();
 });
@@ -290,7 +315,11 @@ test("the focus indicator stays off the terminal and its last row is fully visib
   await c.page.locator(".tabview.active .pane.focused .xterm").first().waitFor();
   await waitForPrompt(c); // typing before the socket opens is dropped
   await c.page.locator(".tabview.active .pane.focused .xterm").first().click();
-  await sleep(400);
+  await until("the focused pane's terminal to hold keyboard focus", () =>
+    c.page.evaluate(
+      () => document.activeElement?.matches(".tabview.active .pane.focused .xterm-helper-textarea") ?? false,
+    ),
+  );
 
   const failures = [];
   for (const height of HEIGHTS) {
@@ -313,7 +342,6 @@ test("the focus indicator stays off the terminal and its last row is fully visib
     if (height === HEIGHTS[0]) await c.shot("focused-pane");
   }
   assert.deepEqual(failures, [], failures.join("\n"));
-  await c.app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w, 740), WIDTH);
 });
 
 test("Minimize minimizes the window", async () => {
@@ -324,7 +352,13 @@ test("Minimize minimizes the window", async () => {
 });
 
 test("Close closes the window and the app quits", async () => {
-  const quit = new Promise((resolve) => c.app.process().once("exit", resolve));
-  await button("Close").click();
-  await Promise.race([quit, sleep(10_000).then(() => Promise.reject(new Error("app did not quit after Close")))]);
+  // Its own app: closing the shared one would end every test after it.
+  const own = await launchCockpit({ workspaceDirs: ["alpha"] });
+  try {
+    const quit = new Promise((resolve) => own.app.process().once("exit", resolve));
+    await own.page.locator("#desktopmenubar").getByRole("button", { name: "Close" }).click();
+    await Promise.race([quit, sleep(10_000).then(() => Promise.reject(new Error("app did not quit after Close")))]);
+  } finally {
+    await own.close();
+  }
 });

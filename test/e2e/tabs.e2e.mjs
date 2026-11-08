@@ -14,13 +14,16 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { FOCUS_SETTLE_MS } from "../../public/lib/tab-order.js";
 import { assertAccessible } from "./axe.mjs";
 import { openShell, sleep, until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
-const SETTLE_WAIT_MS = 700; // comfortably beyond the 400 ms idle settle
+// How long to watch for something that must NOT happen (a group folding): the idle settle plus a margin.
+// A fixed wait is only ever used for such negative assertions; everything that should happen is awaited.
+const NO_FOLD_WAIT_MS = FOCUS_SETTLE_MS + 250;
 
 /** Workspace directories (last path segment) whose group is currently unfolded. */
 const openGroups = (/** @type {Cockpit} */ c) =>
@@ -54,7 +57,7 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
   const c = await launchCockpit({ workspaceDirs: ["ws-a", "ws-b", "ws-c"] });
   try {
     for (let i = 0; i < 12; i++) await openShell(c, ["ws-a", "ws-b", "ws-c"][i % 3] ?? "ws-a");
-    await sleep(SETTLE_WAIT_MS); // focus mode folds all but the last workspace
+    await until("focus mode to fold all but the last workspace", async () => (await openGroups(c)).join() === "ws-c");
     await unfoldAll(c);
     const left = c.page.getByRole("button", { name: "Scroll tabs left" });
     const right = c.page.getByRole("button", { name: "Scroll tabs right" });
@@ -97,10 +100,16 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
     await c.page.mouse.wheel(0, 200);
     await until("a vertical wheel over the strip to scroll it sideways", async () => (await strip(c)).left > before);
 
-    for (let i = 0; i < 20 && (await right.isEnabled()); i++) {
-      await right.click();
-      await sleep(250);
-    }
+    // Click the arrow until it disables (the scroll is animated; a click on an already-disabled arrow is a no-op).
+    await until(
+      "the right arrow to scroll the strip to its end",
+      async () => {
+        if (await right.isDisabled()) return true;
+        await right.evaluate((button) => button.click());
+        return false;
+      },
+      15_000,
+    );
     assert.ok(await right.isDisabled(), "right arrow is disabled at the end");
     await c.shot("overflow-end");
 
@@ -127,8 +136,7 @@ test("focus mode: nothing folds while Ctrl+Tab cycles, the workspace you stop on
   const c = await launchCockpit({ workspaceDirs: ["ws-a", "ws-b", "ws-c"] });
   try {
     for (const dir of ["ws-a", "ws-b", "ws-c"]) await openShell(c, dir);
-    await sleep(SETTLE_WAIT_MS);
-    assert.deepEqual(await openGroups(c), ["ws-c"], "settling in ws-c folds ws-a and ws-b");
+    await until("settling in ws-c to fold ws-a and ws-b", async () => (await openGroups(c)).join() === "ws-c");
     await c.shot("focus-settled");
 
     // Cycling c -> a -> c opens ws-a on the way (so its selection is visible) and folds it back on
@@ -137,14 +145,14 @@ test("focus mode: nothing folds while Ctrl+Tab cycles, the workspace you stop on
     await c.page.keyboard.press("Tab");
     await until("Ctrl+Tab to unfold ws-a on the way", async () => (await openGroups(c)).join() === "ws-a,ws-c");
     await c.page.keyboard.press("Shift+Tab");
-    await sleep(SETTLE_WAIT_MS);
+    await sleep(NO_FOLD_WAIT_MS);
     assert.deepEqual(await openGroups(c), ["ws-a", "ws-c"], "ws-a stays open for the whole cycle");
     await c.page.keyboard.up("Control");
     await until("releasing Ctrl to fold ws-a back", async () => (await openGroups(c)).join() === "ws-c");
 
     // A manual unfold is respected: nothing folds it until the next settle elsewhere.
     await unfoldAll(c);
-    await sleep(SETTLE_WAIT_MS);
+    await sleep(NO_FOLD_WAIT_MS);
     assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "manual unfold stays open");
 
     // Hold Ctrl and tab c -> a -> b: no group folds, even well past the 400 ms idle time.
@@ -162,7 +170,7 @@ test("focus mode: nothing folds while Ctrl+Tab cycles, the workspace you stop on
             ?.endsWith("/ws-b") ?? false,
       ),
     );
-    await sleep(SETTLE_WAIT_MS);
+    await sleep(NO_FOLD_WAIT_MS);
     assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "no group folded while Ctrl is held");
     await c.shot("focus-cycling");
     await c.page.keyboard.up("Control");
@@ -172,8 +180,9 @@ test("focus mode: nothing folds while Ctrl+Tab cycles, the workspace you stop on
     // A cycle into a folded group shows its selection, still without folding the old one...
     await c.page.keyboard.down("Control");
     await c.page.keyboard.press("Tab");
-    await sleep(SETTLE_WAIT_MS);
-    assert.deepEqual(await openGroups(c), ["ws-b", "ws-c"], "the target group unfolds, nothing folds mid-cycle");
+    await until("the target group to unfold", async () => (await openGroups(c)).join() === "ws-b,ws-c");
+    await sleep(NO_FOLD_WAIT_MS);
+    assert.deepEqual(await openGroups(c), ["ws-b", "ws-c"], "nothing folds mid-cycle");
     // ...and losing window focus while Ctrl is held ends the cycle just like releasing it. (Playwright
     // cannot take OS focus away from the window, so the blur event is dispatched.)
     await c.page.evaluate(() => window.dispatchEvent(new Event("blur")));
@@ -203,7 +212,7 @@ test("Ctrl+Tab keeps the target tab in view while Ctrl is held, and cancels a pe
   const c = await launchCockpit({ workspaceDirs: ["ws-a", "ws-b", "ws-c"] });
   try {
     for (let i = 0; i < 12; i++) await openShell(c, ["ws-a", "ws-b", "ws-c"][i % 3] ?? "ws-a");
-    await sleep(SETTLE_WAIT_MS);
+    await until("focus mode to fold all but the last workspace", async () => (await openGroups(c)).join() === "ws-c");
     await unfoldAll(c);
     await c.page.evaluate(() => {
       /** @type {HTMLElement} */ (document.getElementById("tabs")).scrollLeft = 0;
@@ -218,12 +227,12 @@ test("Ctrl+Tab keeps the target tab in view while Ctrl is held, and cancels a pe
     await c.page.keyboard.press("Shift+Tab");
     await until("the cycle to select the previous tab", async () => (await activeTabIndex(c)) === before - 1);
     await until("Ctrl+Shift+Tab to scroll its target into view", () => tabInView(c, before - 1));
-    await sleep(SETTLE_WAIT_MS);
+    await sleep(NO_FOLD_WAIT_MS);
     assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "nothing folded while Ctrl is held");
     assert.ok(await tabInView(c, before - 1), "the target is still in view");
     await c.shot("overflow-ctrl-held");
     await c.page.keyboard.up("Control");
-    await sleep(SETTLE_WAIT_MS);
+    await sleep(NO_FOLD_WAIT_MS);
     assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "a cycle inside the settled ws-c folds nothing");
 
     // A click arms the 400 ms settle; Ctrl+Tab straight after takes over, so that timer must not fold
@@ -235,7 +244,7 @@ test("Ctrl+Tab keeps the target tab in view while Ctrl is held, and cancels a pe
     });
     await c.page.keyboard.down("Control");
     await c.page.keyboard.press("Tab");
-    await sleep(SETTLE_WAIT_MS + 300);
+    await sleep(NO_FOLD_WAIT_MS + 300);
     assert.deepEqual(
       await openGroups(c),
       ["ws-a", "ws-b", "ws-c"],

@@ -28,6 +28,9 @@ export function gotoIndex(count, n) {
   return null;
 }
 
+/** How long a non-cycling switch must sit idle before focus mode settles (e2e waits derive from this). */
+export const FOCUS_SETTLE_MS = 400;
+
 /**
  * @typedef {{ unfold: string[], fold: string[], scheduleIdleIn: number | null }} FocusPlan
  *   What the caller does next: unfold and fold these workspaces' groups, and (re)arm the single
@@ -50,7 +53,7 @@ export function gotoIndex(count, n) {
  * settles somewhere else.
  * @param {{ settleMs?: number, initialWorkspace?: string | null }} [options]
  */
-export function createFocusMode({ settleMs = 400, initialWorkspace = null } = {}) {
+export function createFocusMode({ settleMs = FOCUS_SETTLE_MS, initialWorkspace = null } = {}) {
   let settled = initialWorkspace;
   let current = initialWorkspace;
   let cycling = false;

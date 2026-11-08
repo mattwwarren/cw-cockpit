@@ -15,7 +15,7 @@
 // so those are sent with webContents.sendInputEvent (pressNativeKey), which enters as real input.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { openShell, sleep, until } from "./flows.mjs";
 import { focusTerminal, launchCockpit, pressNativeKey } from "./harness.mjs";
 
@@ -40,13 +40,26 @@ const screen = (/** @type {Cockpit} */ c, /** @type {string} */ session) =>
 const carets = (/** @type {string} */ text) => (text.match(/\^/g) ?? []).length;
 
 let resends = 0;
+// Input has been seen to go missing after a Ctrl+Tab at a rate of at most one per run. One resend is
+// tolerated; more means the loss got worse and the suite fails (see the `after` hook below).
+const MAX_RESENDS_PER_RUN = 1;
+
+after(() => {
+  assert.ok(
+    resends <= MAX_RESENDS_PER_RUN,
+    `${resends} input resends in one run (allowed ${MAX_RESENDS_PER_RUN}): terminal input loss is getting worse`,
+  );
+});
 
 /**
  * Types `text` into the focused terminal until the shell's own output matches `done`. Pass a pattern
  * the typed text cannot match (an arithmetic result), so only input that really arrived satisfies it.
  * Input has been seen to go missing after a Ctrl+Tab, cause not found (UX-CONVENTIONS.md "Known gaps"):
- * the resend keeps the suite deterministic but is NOT a fix, so every resend is reported on stderr as
- * `E2E-INPUT-RESEND test=... count=N` with what the page looked like. `text` must be safe to type twice.
+ * the resend keeps the suite deterministic but is NOT a fix, so every resend is counted, reported on
+ * stderr as `E2E-INPUT-RESEND test=... count=N` with what the page looked like, and bounded by
+ * MAX_RESENDS_PER_RUN. A resend must not build on a half-arrived first attempt: `resetKeys` is pressed
+ * before it (Ctrl+C at a shell prompt drops the half-typed line), and where no reset is safe (inside the
+ * byte viewer) `text` must be idempotent: a complete copy of it matches `done` wherever it lands.
  * `lead` presses Enter first (a fresh prompt line); `submit` presses Enter after the text.
  */
 async function typeUntilSeen(
@@ -54,7 +67,7 @@ async function typeUntilSeen(
   /** @type {string} */ session,
   /** @type {string} */ text,
   /** @type {RegExp} */ done,
-  { lead = false, submit = false } = {},
+  { lead = false, submit = false, resetKeys = /** @type {string | null} */ (null) } = {},
 ) {
   const deadline = Date.now() + 15_000;
   for (let attempt = 0; !done.test(screen(c, session)); attempt++) {
@@ -69,6 +82,7 @@ async function typeUntilSeen(
       );
     }
     await focusTerminal(c.page);
+    if (attempt > 0 && resetKeys) await c.page.keyboard.press(resetKeys);
     if (lead) await c.page.keyboard.press("Enter");
     await c.page.keyboard.type(text);
     if (submit) await c.page.keyboard.press("Enter");
@@ -84,15 +98,21 @@ async function typeUntilSeen(
  * which is printed only once the tty is raw, so nothing typed afterwards is echoed twice.
  */
 async function startByteViewer(/** @type {Cockpit} */ c, /** @type {string} */ session) {
-  await typeUntilSeen(c, session, "echo shell-$((6 * 7))", /^shell-42$/m, { lead: true, submit: true });
+  await typeUntilSeen(c, session, "echo shell-$((6 * 7))", /^shell-42$/m, {
+    lead: true,
+    submit: true,
+    resetKeys: "Control+c",
+  });
   await typeUntilSeen(
     c,
     session,
     "stty raw -echo isig; printf 'viewer-%s\\r\\n' $((6 * 7)); (trap : INT; cat -vT); stty sane",
     /viewer-42/,
-    { submit: true },
+    { submit: true, resetKeys: "Control+c" },
   );
-  await typeUntilSeen(c, session, "ready", /^ready/m);
+  // Inside the viewer a reset would end it, so this text is idempotent instead: a partial first
+  // attempt followed by a full resend still contains one complete "ready-ok".
+  await typeUntilSeen(c, session, "ready-ok", /ready-ok/);
 }
 
 test("tab shortcuts work while a terminal has focus and never reach the terminal", async () => {
@@ -138,7 +158,15 @@ test("tab shortcuts work while a terminal has focus and never reach the terminal
     await expectActive(c, 0, "Ctrl+1");
     await c.shot("tab-switched");
 
-    await sleep(500); // let any leaked byte be echoed before looking
+    // Nothing leaked: each terminal's input is a FIFO, so once a sentinel typed AFTER the shortcuts has
+    // been echoed, any byte a shortcut leaked earlier has been echoed too. (Tabs are changed by click:
+    // a click is not a shortcut and cannot add carets.)
+    await c.page.locator("#tabs .tab").nth(1).locator(".tabmain").click();
+    await expectActive(c, 1, "clicking the second tab");
+    await typeUntilSeen(c, two, "sentinel-two", /sentinel-two/);
+    await c.page.locator("#tabs .tab").first().locator(".tabmain").click();
+    await expectActive(c, 0, "clicking the first tab");
+    await typeUntilSeen(c, one, "sentinel-one", /sentinel-one/);
     assert.equal(carets(screen(c, one)), base, `terminal 1 received a shortcut:\n${screen(c, one)}`);
     assert.equal(carets(screen(c, two)), 0, `terminal 2 received a shortcut:\n${screen(c, two)}`);
 

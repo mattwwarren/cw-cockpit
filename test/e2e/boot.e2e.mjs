@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
-import { waitForPrompt } from "./flows.mjs";
+import { until, waitForPrompt } from "./flows.mjs";
 import { launchCockpit, pressInTerminal } from "./harness.mjs";
 
 let c;
@@ -10,6 +10,16 @@ before(async () => {
 });
 after(async () => {
   await c?.close();
+});
+// Tests share one app but not each other's leftovers: whatever an earlier test (or its failure) left
+// open, every test starts with no dialog on screen, so none depends on running after another.
+beforeEach(async () => {
+  const dialog = c.page.locator("dialog[open]");
+  await until("no dialog to be open", async () => {
+    if ((await dialog.count()) === 0) return true;
+    await c.page.keyboard.press("Escape");
+    return false;
+  });
 });
 
 test("boots hermetically: tree shows the temp workspace, not the operator's", async () => {
@@ -36,9 +46,10 @@ test("config editor opens, is accessible, and Esc returns focus to the gear", as
   assert.equal(await c.page.evaluate(() => document.activeElement?.id), "treeconfig");
 });
 test("launching a shell opens a tab with a live terminal", async () => {
+  const tabsBefore = await c.page.locator("#tabs .tab").count();
   await c.page.locator("#treelist .noderow", { hasText: "alpha" }).locator(".node").dblclick();
-  await c.page.locator("#tabs .tab").first().waitFor();
-  await c.page.locator(".pane .xterm").first().waitFor();
+  await until("a new tab", async () => (await c.page.locator("#tabs .tab").count()) > tabsBefore);
+  await c.page.locator(".tabview.active .pane.focused .xterm").first().waitFor();
   await waitForPrompt(c); // typing before the socket opens is dropped
   // Live, not just drawn: a command typed into the pane runs in the real shell behind it.
   await pressInTerminal(c.page, "Enter");

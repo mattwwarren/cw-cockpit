@@ -12,12 +12,31 @@ test("keeps input in typing order and empties on drain", () => {
   assert.equal(buffer.size, 0);
 });
 
-test("refuses input past the limit without cutting a chunk, and keeps what fits", () => {
+test("refuses input past the limit without cutting a chunk, and keeps what came before", () => {
   const buffer = createInputBuffer(10);
   assert.equal(buffer.push("12345678"), true);
   assert.equal(buffer.push("abc"), false);
-  assert.equal(buffer.push("xy"), true);
-  assert.deepEqual(buffer.drain(), ["12345678", "xy"]);
+  assert.deepEqual(buffer.drain(), ["12345678"]);
+});
+
+test("once input was refused, every later push is refused until drain, and nothing gapped is kept", () => {
+  const buffer = createInputBuffer(10);
+  assert.equal(buffer.push("1234"), true);
+  assert.equal(buffer.push("x".repeat(20)), false);
+  assert.equal(buffer.overflowed, true);
+  assert.equal(buffer.push("ok"), false, "a small chunk after the hole would be a gapped stream");
+  assert.equal(buffer.size, 4);
+  assert.deepEqual(buffer.drain(), ["1234"]);
+  assert.equal(buffer.overflowed, false);
+  assert.equal(buffer.push("fresh"), true);
+});
+
+test("clear lifts the overflow latch", () => {
+  const buffer = createInputBuffer(4);
+  buffer.push("toolong");
+  buffer.clear();
+  assert.equal(buffer.overflowed, false);
+  assert.equal(buffer.push("ok"), true);
 });
 
 test("clear forgets everything", () => {

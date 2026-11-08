@@ -23,10 +23,14 @@ function connect(pane) {
   const prev = pane.ws;
   pane.ws = ws;
   prev?.close();
+  // Input buffered for a socket that never opened is not for this one (it would replay stale text).
+  pane.input.clear();
   pane.banner.classList.remove("show");
   // Keystrokes typed while this socket was connecting go out, in order, the moment it opens.
   ws.addEventListener("open", () => {
     if (pane.closed || pane.ws !== ws) return;
+    // A gapped stream is dropped whole; the banner already told the operator input was lost.
+    if (pane.input.overflowed) return pane.input.clear();
     for (const data of pane.input.drain()) ws.send(JSON.stringify({ type: "input", data }));
   });
   ws.addEventListener("message", (ev) => {

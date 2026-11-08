@@ -7,10 +7,20 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
 
 ## The shape
 
-- Root `*.mjs` (+ `pty_bridge.py`): the Node server and Electron shell. `server.mjs`
-  serves the page and the API, `launcher.mjs` owns tmux and launching, `cw_feed.mjs`
-  reads cw, `main.mjs` / `desktop-menu.mjs` / `desktop-preload.cjs` are Electron.
-  These are `tsc --strict`.
+- Root `*.mjs` (+ `pty_bridge.py`): the Node server and Electron shell. These are
+  `tsc --strict`.
+  - `server.mjs` serves the page and the API; `launcher.mjs` owns tmux and launching;
+    `cw_feed.mjs` reads cw.
+  - `config-editor.mjs` validates and atomically saves the launcher config;
+    `server-config.mjs` loads the independent server-command allowlist.
+  - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
+    `ports.mjs` picks the desktop window's stable port; `preflight.mjs` checks tmux,
+    python3 and claude before the window opens.
+  - Electron: `main.mjs` (window, IPC, wiring), `main-actions.mjs` (the table of
+    `scope:"main"` shortcut actions: quit, restart, zoom, paste...), `desktop-menu.mjs`
+    (the native menu) and `desktop-preload.cjs` (the `window.CockpitDesktop` bridge).
+    `main-actions.mjs` and `desktop-menu.mjs` import `public/lib/shortcuts.js`, so
+    that file is `tsc --strict` too.
 - `public/`: the front end. Native ES modules, no bundler, no framework. The server
   serves it at `/m/<token>/<path>` (`.js` and `.css` only, realpath-contained in
   `public/`), so relative imports inherit the per-run token. `public/index.html` is
@@ -25,6 +35,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
 - `public/lib/` pure logic. No DOM, no `state`, importable from node.
   - `layout.js`: layout-tree shape, serialize and clean saved specs, pane keys.
   - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
+  - `shortcuts.js`: the shortcut registry (below). Imports nothing, so Electron can too.
+  - `tab-order.js`: wrapping next/previous index and Ctrl+1..9 "go to tab" maths.
 - `public/core/` shared plumbing. May touch the DOM and `state`; knows no feature.
   - `state.js`: the one shared mutable state object (no cross-module `let`).
   - `dom.js`: fixed elements by id, `el()`, `icon()`, `reportError()`.
@@ -38,7 +50,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     `tree.js` (workspace tree), `servers.js` (Servers drawer), `keybar.js` (phone key bar).
   - Launching: `launch.js` (start sessions, split with a new one), `menu.js` (the launcher menu).
   - Desktop: `desktop-chrome.js` (title-bar geometry, menu bar), `desktop-actions.js`
-    (native menu actions enter here).
+    (app-scope shortcut actions; the native menu's actions enter here), `keyboard.js`
+    (the one capture-phase key dispatcher).
 - `public/app.js`: wiring only. Imports each feature's `init*` and calls it. No logic.
 - `public/config-dialog.js`: the launcher and server config editor. A **classic
   script** (loaded before `app.js`, exposes `window.CockpitConfigEditor`), 1187 lines,
@@ -57,14 +70,22 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
 - **A DOM feature**: `public/features/<name>.js` exporting `init<Name>()`, called from
   `app.js`; its styles in `public/styles/<name>.css` linked from `index.html`; at least
   one e2e flow in `test/e2e/<name>.e2e.mjs`.
-- **A key binding**: `public/lib/shortcuts.js` only. That registry is introduced by
-  the shortcuts task; until it exists, **no key bindings may be added**. When it exists,
-  the menu, the in-page dispatcher, the terminal pass-through and the Help text are all
-  generated from it, and its unit test rejects duplicates and shadowed terminal keys.
-  Keys internal to a focused widget under a standard ARIA pattern (arrows in a
-  tablist, a divider or a list; Esc and Enter on the focused control) stay with that
-  widget, as `splits.js`, `servers.js` and `menu.js` do today; they must never
-  intercept a protected terminal key (see UX-CONVENTIONS.md).
+- **A key binding**: `public/lib/shortcuts.js` only: add one `SHORTCUTS` entry
+  (`id`, `label`, `menu`, `keys: {linux, mac}`, `scope`). The menu, both dispatch
+  paths, the terminal pass-through and the Help text are generated from it, and its
+  unit test rejects duplicates and shadowed terminal keys (`violatesProtectedKeys`).
+  There are **two dispatch paths, one registry** (D-14): `scope:"main"` entries (quit,
+  restart, zoom, reload, devtools, edit commands) run in the Electron main process from
+  `before-input-event` via `main-actions.mjs`, so they work even if the page is wedged;
+  `scope:"app"` entries run in the page: `keyboard.js` matches the key and calls
+  `runAppAction` in `desktop-actions.js`, where you add the `case` for the new id.
+  Menu items show their accelerator with `registerAccelerator: false`, so exactly one
+  path fires per keypress. xterm's key handler in `panes.js` lets every registered
+  shortcut through. Keys internal to a focused widget under a standard ARIA pattern
+  (arrows in a tablist, a divider or a list; Esc and Enter on the focused control) are
+  not app shortcuts and stay with that widget, as `splits.js`, `servers.js` and
+  `menu.js` do today; they must never intercept a protected terminal key (see
+  UX-CONVENTIONS.md).
 - **A raw value** (colour, `font-size` px, `z-index`, shadow): `public/styles/tokens.css`
   only, then reference it with `var(--name)`. If no token fits the role, add one there
   and use it. JS may write inline geometry (`left/top/width/height/transform/flex-basis`
@@ -104,10 +125,15 @@ names the step. What each step protects:
 `test/e2e/harness.mjs`: `launchCockpit({ workspaceDirs, launchers, servers })` starts a
 private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
 launcher and server configs, its own tmux socket, a temp Electron storage dir
-(`COCKPIT_USER_DATA`) and port 0. It returns `{ app, page, root, tmuxSocket, shot(name), waitForTerminal(re), close() }`.
+(`COCKPIT_USER_DATA`) and port 0. It returns `{ app, page, root, tmuxSocket, tmux(args), shot(name), waitForTerminal(re), close() }`.
 `claude` and `cw` are failing stubs, so your real sessions never appear. Other helpers:
 `assertAccessible(page, label)` in `test/e2e/axe.mjs` (allowlist entries are per label);
-`pressInTerminal(page, keys)` in the harness. Always `close()` in `after`.
+`focusTerminal(page)` / `pressInTerminal(page, keys)` in the harness. Playwright's
+`page.keyboard` dispatches through CDP, which never reaches the window's
+`before-input-event`: to test a `scope:"main"` shortcut send it with
+`pressNativeKey(app, "Control+Q")` (webContents.sendInputEvent). Always `close()` in
+`after`; to observe the app quitting wait on `app.process()` `exit`, not Playwright's
+`close` event (tmux keeps the stdio pipes open).
 
 `c.shot("name")` writes `test-results/<test-file>/<name>.png` (git-ignored). Screenshots
 are review artifacts, not assertions: **Read every one your change touched** and
@@ -122,7 +148,8 @@ assert those in the test.
 2. Find what already exists: components in `core/dom.js` and `features/`, roles and
    spacing in `tokens.css`, terminology in the current UI. Reuse before inventing;
    extend a shared rule rather than adding an isolated style.
-3. Write the e2e flow first (`test/e2e/<name>.e2e.mjs`): drive the feature as a user
+3. Write the e2e flow first (`test/e2e/<name>.e2e.mjs`; copy `test/e2e/boot.e2e.mjs`
+   as the template): drive the feature as a user
    (clicks and keys), assert the outcome, call `assertAccessible` on any new surface
    and `c.shot()` on each state worth reviewing. Put pure decisions in `lib/` with a
    unit test written first. Run it and watch it fail for the right reason.

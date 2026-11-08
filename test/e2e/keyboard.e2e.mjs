@@ -1,0 +1,190 @@
+// Keyboard shortcuts while a terminal has focus (UX-CONVENTIONS.md "Keyboard").
+//
+// Acceptance criteria:
+//  - Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+PageDown / Ctrl+PageUp cycle tabs in strip order, wrapping.
+//  - Ctrl+1..8 jump to tab N, Ctrl+9 to the last tab.
+//  - None of those keys reaches the terminal (proved with `stty raw; cat -vT`, which prints every
+//    byte the terminal receives as visible text such as ^I).
+//  - Keys that are not shortcuts still reach the terminal (Tab prints ^I, typing runs commands).
+//  - Ctrl+Q quits the app and Ctrl+Alt+R relaunches it, while a terminal is focused.
+//  - Ctrl+= / Ctrl+- / Ctrl+0 zoom, Ctrl+Shift+V pastes into the terminal.
+//
+// Two ways to press a key. App-scope shortcuts (tabs) go through Playwright's page.keyboard.
+// Main-scope shortcuts (quit, restart, zoom, paste) are handled in the Electron main process by
+// before-input-event, which CDP-dispatched keys never reach (verified: the event does not fire),
+// so those are sent with webContents.sendInputEvent (pressNativeKey), which enters as real input.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { focusTerminal, launchCockpit, pressInTerminal, pressNativeKey } from "./harness.mjs";
+
+const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** @typedef {Awaited<ReturnType<typeof launchCockpit>>} Cockpit */
+
+/** Polls until `check` returns a truthy value (or throws on timeout with `what`). */
+async function until(
+  /** @type {string | (() => string)} */ what,
+  /** @type {() => unknown | Promise<unknown>} */ check,
+  ms = 10_000,
+) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const result = await check();
+    if (result) return result;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${typeof what === "function" ? what() : what}`);
+    await sleep(100);
+  }
+}
+
+/** Opens a shell in the workspace directory `dir` (double-click its tree row) and waits for its tab. */
+async function openShell(/** @type {Cockpit} */ c, /** @type {string} */ dir) {
+  const before = await c.page.locator("#tabs .tab").count();
+  await c.page.locator("#treelist .noderow", { hasText: dir }).locator(".node").dblclick();
+  await until(`tab for ${dir}`, async () => (await c.page.locator("#tabs .tab").count()) > before);
+  await c.page.locator(".tabview.active .pane.focused .xterm").first().waitFor();
+}
+
+/** Index of the active tab in the strip's display order. */
+const activeIndex = (/** @type {Cockpit} */ c) =>
+  c.page.evaluate(() => [...document.querySelectorAll("#tabs .tab")].findIndex((t) => t.classList.contains("active")));
+
+const expectActive = (/** @type {Cockpit} */ c, /** @type {number} */ index, /** @type {string} */ after) =>
+  until(`${after} to activate tab ${index + 1}`, async () => (await activeIndex(c)) === index);
+
+/** The tmux session whose shell runs in the workspace directory `dir`. */
+function sessionIn(/** @type {Cockpit} */ c, /** @type {string} */ dir) {
+  const rows = c.tmux(["list-panes", "-a", "-F", "#{session_name}\t#{pane_current_path}"]).split("\n");
+  const row = rows.map((r) => r.split("\t")).find(([, path]) => path?.endsWith(`/${dir}`));
+  if (!row?.[0]) throw new Error(`no tmux session in ${dir}: ${rows.join(" | ")}`);
+  return row[0];
+}
+const screen = (/** @type {Cockpit} */ c, /** @type {string} */ session) =>
+  c.tmux(["capture-pane", "-p", "-t", `=${session}:`]);
+const carets = (/** @type {string} */ text) => (text.match(/\^/g) ?? []).length;
+
+/**
+ * Puts the focused terminal in raw mode with `cat -vT`: every byte it receives is printed as
+ * visible text (^I for Tab, ^Q for Ctrl+Q). Ctrl+C still ends it (isig), restoring the tty.
+ */
+async function startByteViewer(/** @type {Cockpit} */ c, /** @type {string} */ session) {
+  await pressInTerminal(c.page, "Enter");
+  await c.page.keyboard.type("stty raw -echo isig; (trap : INT; cat -vT); stty sane");
+  await c.page.keyboard.press("Enter");
+  await c.page.keyboard.type("ready");
+  await until("cat -v to echo what it received", () => /^ready/m.test(screen(c, session)));
+}
+
+test("tab shortcuts work while a terminal has focus and never reach the terminal", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha", "beta"] });
+  try {
+    await openShell(c, "alpha");
+    await openShell(c, "beta");
+    const [one, two] = [sessionIn(c, "alpha"), sessionIn(c, "beta")];
+    assert.equal(await activeIndex(c), 1, "the second tab opens active");
+
+    await c.page.locator("#tabs .tab").first().locator(".tabmain").click();
+    await expectActive(c, 0, "clicking the first tab");
+    await startByteViewer(c, one);
+
+    // The detector works: Tab is not a shortcut, so it reaches the terminal and is printed.
+    await c.page.keyboard.press("Tab");
+    await until(
+      () => `Tab to reach the terminal as ^I; screen was:\n${screen(c, one)}`,
+      () => screen(c, one).includes("^I"),
+    );
+    const base = carets(screen(c, one));
+
+    await c.page.keyboard.press("Control+Tab");
+    await expectActive(c, 1, "Ctrl+Tab");
+    await startByteViewer(c, two);
+    assert.equal(carets(screen(c, two)), 0);
+
+    await c.page.keyboard.press("Control+Shift+Tab");
+    await expectActive(c, 0, "Ctrl+Shift+Tab");
+    await c.page.keyboard.press("Control+PageDown");
+    await expectActive(c, 1, "Ctrl+PageDown");
+    await c.page.keyboard.press("Control+PageDown");
+    await expectActive(c, 0, "Ctrl+PageDown (wraps)");
+    await c.page.keyboard.press("Control+PageUp");
+    await expectActive(c, 1, "Ctrl+PageUp (wraps)");
+    await c.page.keyboard.press("Control+1");
+    await expectActive(c, 0, "Ctrl+1");
+    await c.page.keyboard.press("Control+9");
+    await expectActive(c, 1, "Ctrl+9 (last tab)");
+    await c.page.keyboard.press("Control+8");
+    assert.equal(await activeIndex(c), 1, "Ctrl+8 with two tabs changes nothing");
+    await c.page.keyboard.press("Control+1");
+    await expectActive(c, 0, "Ctrl+1");
+    await c.shot("tab-switched");
+
+    await sleep(500); // let any leaked byte be echoed before looking
+    assert.equal(carets(screen(c, one)), base, `terminal 1 received a shortcut:\n${screen(c, one)}`);
+    assert.equal(carets(screen(c, two)), 0, `terminal 2 received a shortcut:\n${screen(c, two)}`);
+
+    // Back to a normal shell: Ctrl+C is not a shortcut, so it reaches cat and ends it.
+    await c.page.keyboard.press("Control+c");
+    await c.page.keyboard.type("echo ok");
+    await c.page.keyboard.press("Enter");
+    await c.waitForTerminal(/^ok$/m);
+  } finally {
+    await c.close();
+  }
+});
+
+test("zoom and paste shortcuts work from the terminal", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha"] });
+  try {
+    await openShell(c, "alpha");
+    const zoom = () =>
+      c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.getZoomLevel());
+    await focusTerminal(c.page);
+    await pressNativeKey(c.app, "Control+=");
+    await until("Ctrl+= to zoom in", async () => ((await zoom()) ?? 0) > 0);
+    await pressNativeKey(c.app, "Control+-");
+    await until("Ctrl+- to zoom back out", async () => (await zoom()) === 0);
+    await pressNativeKey(c.app, "Control+-");
+    await until("Ctrl+- to zoom out", async () => ((await zoom()) ?? 0) < 0);
+    await pressNativeKey(c.app, "Control+0");
+    await until("Ctrl+0 to reset zoom", async () => (await zoom()) === 0);
+
+    await c.app.evaluate(({ clipboard }) => clipboard.writeText("pasted-from-clipboard"));
+    await pressNativeKey(c.app, "Control+Shift+V");
+    await c.waitForTerminal(/pasted-from-clipboard/);
+  } finally {
+    await c.close();
+  }
+});
+
+test("Ctrl+Alt+R relaunches the cockpit while a terminal has focus", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha"] });
+  try {
+    await openShell(c, "alpha");
+    // Stub relaunch so the test process does not spawn an orphan app; the call is reported on stdout.
+    await c.app.evaluate(({ app }) => {
+      app.relaunch = () => void process.stdout.write("COCKPIT-TEST-RELAUNCH\n");
+    });
+    const output = /** @type {string[]} */ ([]);
+    c.app.process().stdout?.on("data", (chunk) => void output.push(String(chunk)));
+    const closed = new Promise((resolve) => c.app.process().once("exit", resolve));
+    await focusTerminal(c.page);
+    await pressNativeKey(c.app, "Control+Alt+R");
+    await until("app.relaunch to be called", () => output.join("").includes("COCKPIT-TEST-RELAUNCH"), 5000);
+    await Promise.race([closed, sleep(5000).then(() => Promise.reject(new Error("the app did not quit")))]);
+  } finally {
+    await c.close();
+  }
+});
+
+test("Ctrl+Q quits the app while a terminal has focus", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha"] });
+  try {
+    await openShell(c, "alpha");
+    const closed = new Promise((resolve) => c.app.process().once("exit", resolve));
+    await focusTerminal(c.page);
+    await pressNativeKey(c.app, "Control+Q");
+    await Promise.race([closed, sleep(5000).then(() => Promise.reject(new Error("Ctrl+Q did not quit the app")))]);
+  } finally {
+    await c.close();
+  }
+});

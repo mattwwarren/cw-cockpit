@@ -3,11 +3,19 @@ import { el, emptyEl, panesEl, serverDrawer, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { dotClass } from "../lib/sessions.js";
+import { gotoIndex, nextIndex } from "../lib/tab-order.js";
 import { createPane, disposePane, focusPane, markFocus } from "./panes.js";
 import { saveLayout } from "./persistence.js";
 import { invalidateRail } from "./rail.js";
 import { addServer, renderServers, saveServers } from "./servers.js";
-import { collapsedGroups, refreshTabGroups, saveCollapsedGroups, tabGroups, workspaceOf } from "./tab-groups.js";
+import {
+  collapsedGroups,
+  displayOrderTabs,
+  refreshTabGroups,
+  saveCollapsedGroups,
+  tabGroups,
+  workspaceOf,
+} from "./tab-groups.js";
 
 // Status dot for a pane, from the same lists the rail uses.
 function paneDot(pane) {
@@ -73,6 +81,22 @@ export function activateTab(tab, reveal = true) {
   }
   invalidateRail();
   saveLayout();
+}
+
+// Next / previous tab in strip order, wrapping.
+/** @param {number} delta  1 for next, -1 for previous */
+export function cycleTab(delta) {
+  const tabs = displayOrderTabs();
+  const index = nextIndex(tabs.length, tabs.indexOf(state.activeTab), delta);
+  if (index >= 0) activateTab(tabs[index]);
+}
+
+// Ctrl+1..8 jump to that tab, Ctrl+9 to the last, in strip order.
+/** @param {number} n */
+export function gotoTab(n) {
+  const tabs = displayOrderTabs();
+  const index = gotoIndex(tabs.length, n);
+  if (index !== null) activateTab(tabs[index]);
 }
 
 // Tab = one bordered box holding two real buttons: select and close.

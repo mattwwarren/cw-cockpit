@@ -11,6 +11,7 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
 import { desktopMenu } from "./desktop-menu.mjs";
+import { createMainActions } from "./main-actions.mjs";
 import { parsePreferredPort, pickPort } from "./ports.mjs";
 
 // Not a top-level await: Electron holds 'ready' until an ESM entry finishes evaluating, so
@@ -56,27 +57,25 @@ async function main() {
   });
   if (process.platform !== "darwin") nativeTheme.on("updated", () => win.setTitleBarOverlay(titleBarOverlayOptions()));
   app.setName("cw cockpit");
+  const mainActions = createMainActions({ app, win, dialog });
+  // Keys: main-scope shortcuts are consumed here, before the page (or a terminal) sees them.
+  win.webContents.on("before-input-event", mainActions.handleInput);
+  // Clicks: main-scope ids run here; app-scope ids go to the page's dispatcher.
   const menuTemplate = desktopMenu({
-    action: (name) => {
-      if (win.isDestroyed()) return;
+    action: (id) => {
+      if (win.isDestroyed() || mainActions.run(id)) return;
       void win.webContents
         .executeJavaScript(
-          `window.dispatchEvent(new CustomEvent("cockpit:desktop-action", { detail: ${JSON.stringify(name)} }))`,
+          `window.dispatchEvent(new CustomEvent("cockpit:desktop-action", { detail: ${JSON.stringify(id)} }))`,
           true,
         )
         .catch((err) => console.error("Desktop action failed:", err));
     },
-    shortcuts: () => {
-      void dialog.showMessageBox(win, {
-        type: "info",
-        title: "Keyboard shortcuts",
-        message: "Desktop shortcuts",
-        detail:
-          "All shortcuts appear beside their menu actions.\n\nOn Linux/Windows:\nCtrl+Q — Quit\nCtrl+Shift+T — New tab\nCtrl+Shift+W — Detach tab\nCtrl+Shift+C / V — Copy / paste\nCtrl+PageUp / PageDown — Switch tabs\nCtrl+Shift+J — Toggle servers\n\nCtrl+C (interrupt), Ctrl+Z (suspend), and Ctrl+R (history search) remain terminal input. Closing views or quitting does not stop tmux sessions.\n\nOn macOS, use the Command shortcuts shown in the menu.",
-      });
-    },
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
+  ipcMain.on("cockpit:app-action", (event, id) => {
+    if (event.sender === win.webContents && typeof id === "string") mainActions.run(id);
+  });
   ipcMain.on("cockpit:menu-popup", (event, name, x, y) => {
     if (event.sender !== win.webContents || typeof name !== "string") return;
     const template =

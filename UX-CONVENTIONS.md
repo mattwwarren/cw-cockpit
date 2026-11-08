@@ -59,18 +59,16 @@ listed (a new shortcut family, a new kind of control, a new status), write it as
 convention in this file, flag it in your report so the operator can object, and
 test it. Conventions are testable statements ("Esc closes and focus returns to the
 invoking control"), not tastes. Shortcut conventions also go into
-`public/lib/shortcuts.js` once it exists (never only here).
+`public/lib/shortcuts.js` (never only here).
 
 ## Known gaps
 
 Conventions above that the app does not yet implement. Each is tagged with the
 task that delivers it; that task deletes its own line when it lands. A behaviour
 not listed here is expected to hold today.
-- Keyboard: Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+1…9, Ctrl+Q always quitting,
-  Ctrl+Alt+R restart, zoom keys, and the rule that registered shortcuts beat the
-  terminal while unregistered keys always reach it. Today the terminal consumes
-  most keys and Ctrl+Tab does not exist. Delivered by Task 6 (shortcut registry
-  and dispatcher).
+- macOS: the Command-key shortcuts and the native application menu are generated
+  from the registry but unverified (no Mac in the loop). The Linux/Windows keys
+  are covered by `test/e2e/keyboard.e2e.mjs`.
 - Tabs: overflow arrows with no visible scrollbar, wheel scrolling, active tab
   scrolled into view, middle-click to close, and focus mode (workspace groups
   fold only by hand today). Delivered by Task 7.

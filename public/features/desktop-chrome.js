@@ -13,8 +13,11 @@ export function initDesktopChrome() {
     windowControlsOverlay.addEventListener("geometrychange", updateTitlebarArea);
   }
   const desktopMenuNav = document.getElementById("desktopmenubar");
-  const desktopMenuApi = Reflect.get(window, "CockpitDesktopMenu");
-  if (new URLSearchParams(location.search).get("desktopMenus") === "1" && typeof desktopMenuApi?.popup === "function") {
+  const desktopMenuApi = window.CockpitDesktop;
+  if (
+    new URLSearchParams(location.search).get("desktopMenus") === "1" &&
+    typeof desktopMenuApi?.popupMenu === "function"
+  ) {
     if (!windowControlsOverlay?.getTitlebarAreaRect)
       document.documentElement.style.setProperty("--titlebar-area-height", "32px");
     document.body.classList.add("desktop-menus");
@@ -23,7 +26,7 @@ export function initDesktopChrome() {
       const button = event.target.closest("button[data-menu]");
       if (!(button instanceof HTMLButtonElement) || !button.dataset.menu) return;
       const rect = button.getBoundingClientRect();
-      desktopMenuApi.popup(button.dataset.menu, Math.round(rect.left), Math.round(rect.bottom));
+      desktopMenuApi.popupMenu(button.dataset.menu, Math.round(rect.left), Math.round(rect.bottom));
     });
   }
 }

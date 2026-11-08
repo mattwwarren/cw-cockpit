@@ -30,11 +30,12 @@ the source of truth and the workflow is a thin wrapper.
   `scripts/size-budget.json` may only shrink); raw colours, `font-size` px and
   `z-index` numbers only in `public/styles/tokens.css`; layering `lib <- core <-
   features <- app`. `test/e2e/axe-allowlist.json` may only shrink. See ARCHITECTURE.md.
-- The e2e step (`pnpm test:e2e`) runs the real Electron app on a private Xvfb with
-  `icewm` or `openbox` (both required), plus an axe-core accessibility scan. It
-  writes screenshots to `test-results/<test-file>/<name>.png` (git-ignored); read them.
-- Server modules (`cw_feed.mjs`, `launcher.mjs`, `server.mjs`, `main.mjs`) are
-  `tsc --strict`. The browser modules under `public/` and the tests are non-strict for now (#4).
+- The e2e step (`pnpm test:e2e`) runs the real Electron app on a private Xvfb plus
+  one of `icewm` / `openbox`, with an axe-core accessibility scan. It writes
+  screenshots to `test-results/<suite>/<name>.png` (git-ignored; `<suite>` is the test
+  file name without `.e2e.mjs`); read them.
+- Server modules (the root `*.mjs`: `cw_feed.mjs`, `launcher.mjs`, `server.mjs`, `main.mjs`, ...,
+  and `public/lib/shortcuts.js`, which `main.mjs` imports) are `tsc --strict`. The browser modules under `public/` and the tests are non-strict for now (#4).
 
 ## Things that bite
 

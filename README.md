@@ -52,6 +52,24 @@ The phone/LAN server is separate: `COCKPIT_HOST=<lan-ip> node server.mjs`.
 Gotcha: Electron holds `ready` until an ESM entry finishes evaluating, so
 `main.mjs` must not top-level-await `app.whenReady()` (it hangs silently).
 
+### Keyboard shortcuts
+
+Shortcuts work while a terminal has focus: a registered shortcut always wins over
+the terminal, and every other key reaches it. **Help → Keyboard Shortcuts** lists
+all of them and the menus show them beside each action; both are generated from
+the registry in `public/lib/shortcuts.js`, the only place a binding is defined.
+Linux/Windows keys (macOS uses Cmd where noted in the menus; it is unverified):
+- `Ctrl+Tab` / `Ctrl+Shift+Tab` (or `Ctrl+PageDown` / `Ctrl+PageUp`): next / previous tab, in tab-strip order, wrapping
+- `Ctrl+1`…`8`: jump to that tab; `Ctrl+9`: last tab
+- `Ctrl+Shift+T` / `Ctrl+Shift+W`: new tab / close (detach) tab
+- `Ctrl+Q`: quit; `Ctrl+Alt+R`: restart the cockpit (tmux sessions survive both)
+- `Ctrl+=` / `Ctrl+-` / `Ctrl+0`: zoom in / out / reset
+- `Ctrl+Shift+C` / `Ctrl+Shift+V`: copy / paste in the terminal
+
+`Ctrl+C`, `Ctrl+Z`, `Ctrl+R`, `Esc`, `Tab`, arrows and the other terminal keys are never
+bound. Quit, restart, zoom, reload and developer tools are handled in the Electron
+main process, so they work even if the page hangs.
+
 ## Launcher
 
 A collapsible **workspace** sidebar shows the directory tree under `root`

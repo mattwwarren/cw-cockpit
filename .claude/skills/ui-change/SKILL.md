@@ -49,8 +49,9 @@ next to my terminal"). Everything technical is yours to decide.
 3. **Plan the placement** with the ARCHITECTURE.md rules: pure logic to `public/lib/`
    with a node unit test; DOM behaviour to a new `public/features/<name>.js` with
    `public/styles/<name>.css`; raw values to `tokens.css`; key bindings to
-   `public/lib/shortcuts.js` (does not exist before the shortcuts task: add none).
-4. **E2E first.** Write `test/e2e/<name>.e2e.mjs` (or extend one) using `launchCockpit`:
+   `public/lib/shortcuts.js` (the registry: add the entry there, never a key listener).
+4. **E2E first.** Write `test/e2e/<name>.e2e.mjs` (or extend one; copy
+   `test/e2e/boot.e2e.mjs` as the template) using `launchCockpit`:
    drive the feature the way a user does (clicks and key presses, not internal calls),
    assert the criteria, call `assertAccessible(page, "<label>")` for each new surface
    or state (dialog, menu, drawer open), and `c.shot("<state>")` for every state worth
@@ -80,8 +81,11 @@ next to my terminal"). Everything technical is yours to decide.
 - No raw colours, `font-size` px or `z-index` numbers outside `public/styles/tokens.css`.
   No inline `element.style.*` except computed geometry or a `--custom` property. To
   change look, toggle a class.
-- No key handling outside the shortcut registry once it exists; before then, add no
-  app-level key bindings. Never bind a protected terminal key (UX-CONVENTIONS.md).
+- No app-level key binding outside the shortcut registry `public/lib/shortcuts.js`
+  (menu, dispatcher, terminal pass-through and Help text are generated from it). Keys
+  internal to a focused widget under a standard ARIA pattern (arrows in a tablist,
+  divider or list; Esc and Enter on the focused control) are not app shortcuts and stay
+  in their widget module. Never bind a protected terminal key (UX-CONVENTIONS.md).
 - No file over 400 lines. Never edit `scripts/size-budget.json` upward or add an
   exemption; split the file. If you shrink a ratcheted file, lower its entry.
 - No new entry in `test/e2e/axe-allowlist.json`, ever, without the operator's explicit

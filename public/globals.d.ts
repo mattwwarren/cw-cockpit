@@ -12,7 +12,16 @@ interface WindowControlsOverlay extends EventTarget {
   addEventListener(type: "geometrychange", listener: (event: Event) => void): void;
 }
 
+// The Electron preload bridge (desktop-preload.cjs); absent in a plain browser.
+interface CockpitDesktopBridge {
+  popupMenu(menu: string, x: number, y: number): void;
+  appAction(id: string): void;
+}
+
 declare global {
+  interface Window {
+    CockpitDesktop?: CockpitDesktopBridge;
+  }
   interface Navigator {
     readonly windowControlsOverlay?: WindowControlsOverlay;
   }

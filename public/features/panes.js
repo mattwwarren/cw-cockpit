@@ -1,10 +1,11 @@
 // One terminal pane: its DOM, its xterm, its WebSocket, and how it is focused and removed.
 import { ptyUrl } from "../core/api.js";
-import { el, icon, reportError, serverDrawer } from "../core/dom.js";
+import { el, icon, serverDrawer } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
+import { matchShortcut } from "../lib/shortcuts.js";
 import { wireSplitButton } from "./launch.js";
 import { saveLayout } from "./persistence.js";
 import { invalidateRail } from "./rail.js";
@@ -119,17 +120,10 @@ export function createPane({ kind, id, label, dot, dir }) {
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
-  const copySelection = () => {
-    const text = term.getSelection();
-    if (text) void navigator.clipboard.writeText(text).catch((err) => reportError(`Copy failed: ${err.message}`));
-  };
-  term.attachCustomKeyEventHandler((event) => {
-    if (event.key.toLowerCase() === "c" && ((event.ctrlKey && event.shiftKey) || event.metaKey)) {
-      if (event.type === "keydown") copySelection();
-      return false;
-    }
-    return true;
-  });
+  // A registered shortcut is never terminal input: xterm must neither consume nor cancel it, so
+  // the page dispatcher (keyboard.js) and the Electron main process see it (the old handler
+  // swallowed Ctrl+Q and Ctrl+Tab here). Everything else goes to the terminal.
+  term.attachCustomKeyEventHandler((event) => matchShortcut(event, navigator.platform) === null);
 
   const pane = {
     key,

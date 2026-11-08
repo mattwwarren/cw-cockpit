@@ -19,9 +19,11 @@ let nextGroupId = 0;
 export const saveCollapsedGroups = () => store.set("cockpit.tabgroups.collapsed", JSON.stringify([...collapsedGroups]));
 
 export const workspaceOf = (tab) => leavesOf(tab.root)[0]?.dir || "Unknown location";
-export const visibleTabs = () =>
-  [...tabGroups.keys()].flatMap((path) =>
-    collapsedGroups.has(path) ? [] : state.tabList.filter((t) => workspaceOf(t) === path),
+// Every tab in the order the strip shows them (group by group), including tabs in folded groups:
+// this is the order Ctrl+Tab and Ctrl+1..9 walk.
+export const displayOrderTabs = () =>
+  [...tabGroups.values()].flatMap((group) =>
+    [...group.members.children].map((node) => state.tabList.find((t) => t.el === node)).filter((t) => t !== undefined),
   );
 
 function workspaceLabel(path) {

@@ -333,7 +333,11 @@ export function sizeViolations(files, ratchet, limit = 400) {
 - [ ] **Step 6: Implement `scripts/lib/design-tokens.mjs`.** Rules:
   - Skip `public/styles/tokens.css`. Scope: `public/**/*.css`, `public/**/*.js`, `public/index.html`.
   - CSS (and `<style>` content inside HTML, which should no longer exist): strip `/* … */` comments; for each innermost `{…}` block, split declarations on `;`, split each at the first `:` into prop/value; on the **value** flag `#[0-9a-fA-F]{3,8}\b`, `\b(rgba?|hsla?)\(`, `\b(white|black)\b`; when prop is `font-size` or `font`, flag `\b\d+(\.\d+)?px\b`; when prop is `z-index`, flag `^\s*-?\d+\s*$`.
-  - JS: flag string literals matching `["'\`]#[0-9a-fA-F]{3,8}["'\`]`or containing`rgb(`/`rgba(`/`hsl(`; flag `\.style\.([a-zA-Z]+)\s*=`unless the prop is one of`left top right bottom width height maxWidth maxHeight minWidth minHeight transform flexBasis gridTemplateColumns gridTemplateRows`; flag `\.style\.setProperty\(\s*["'\`](?!--)`.
+  - JS rules (the character class in the first and last regex is double quote, single quote and a literal backtick; they are written as double-backtick code spans so the Markdown stays unambiguous):
+    - flag string literals matching ``["'`]#[0-9a-fA-F]{3,8}["'`]``;
+    - flag string literals containing any of `rgb(`, `rgba(`, `hsl(`;
+    - flag `\.style\.([a-zA-Z]+)\s*=` unless the property is one of `left`, `top`, `right`, `bottom`, `width`, `height`, `maxWidth`, `maxHeight`, `minWidth`, `minHeight`, `transform`, `flexBasis`, `gridTemplateColumns`, `gridTemplateRows`;
+    - flag ``\.style\.setProperty\(\s*["'`](?!--)``.
   - HTML: flag any `style="` attribute.
   - Each violation: `${path}:${line}: ${what} — use a token from public/styles/tokens.css (add one there if no role fits).`
 - [ ] **Step 7: Implement `scripts/check-design-tokens.mjs`** (CLI: same git listing pattern, scope above, exit 1 on violations).

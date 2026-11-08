@@ -82,7 +82,7 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
 - Ctrl+= / Ctrl+- / Ctrl+0 — zoom in / out / reset.
 - Ctrl+, — edit launchers (existing).
 - Protected terminal keys — never bound by the app: Ctrl+A…Z without Shift
-  or Alt (except Ctrl+Q), Ctrl+[] \ , Alt+key **without Ctrl/Meta** (readline
+  or Alt (except Ctrl+Q), Ctrl+`[`, Ctrl+`]`, Ctrl+`\`, Alt+key **without Ctrl/Meta** (readline
   Meta bindings), Esc, Tab, arrows, Home/End, PgUp/PgDn without Ctrl, F-keys
   except F11. Ctrl+Alt+key chords are allowed for app commands; Alt+F4 is owned
   by the OS/window manager and is not an app binding.

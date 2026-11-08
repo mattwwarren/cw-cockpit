@@ -1,0 +1,144 @@
+// Tabs: one bordered box per layout tree, and every way of opening a session into one.
+import { el, emptyEl, panesEl, serverDrawer, tabsEl } from "../core/dom.js";
+import { state } from "../core/state.js";
+import { leavesOf, paneKey } from "../lib/layout.js";
+import { dotClass } from "../lib/sessions.js";
+import { createPane, disposePane, focusPane, markFocus } from "./panes.js";
+import { saveLayout } from "./persistence.js";
+import { invalidateRail } from "./rail.js";
+import { addServer, renderServers, saveServers } from "./servers.js";
+import { collapsedGroups, refreshTabGroups, saveCollapsedGroups, tabGroups, workspaceOf } from "./tab-groups.js";
+
+// Status dot for a pane, from the same lists the rail uses.
+function paneDot(pane) {
+  if (pane.kind === "claude") {
+    const a = state.agents.find((x) => x.id === pane.sid);
+    return a && state.agentsOk ? dotClass(a) : "";
+  }
+  const live = state.terminals.find((x) => x.name === pane.sid);
+  return live?.exited ? "done" : "";
+}
+
+export function updateTabs() {
+  for (const p of state.panes.values()) {
+    p.dot.className = `dot ${paneDot(p)}`;
+    if (p.serverTab) p.serverTab.dot.className = p.dot.className;
+    if (p.serverTab && state.terminalsOk) {
+      const live = state.terminals.find((x) => x.name === p.sid);
+      p.missing = !live;
+      p.banner.disabled = !live;
+      if (!live) {
+        p.banner.textContent = "Session ended and is no longer available. Start a new server to run the command again.";
+        p.banner.classList.add("show");
+      }
+      const status = !live
+        ? "Session ended"
+        : live.exited
+          ? `Exited${live.exitCode === null ? "" : ` (${live.exitCode})`}`
+          : "Running";
+      p.serverTab.label.textContent = `${p.label} · ${status}`;
+      p.serverTab.main.title = `${p.label} · ${status}`;
+    }
+  }
+  for (const t of state.tabList) refreshTab(t);
+  refreshTabGroups();
+}
+
+export function refreshTab(tab) {
+  const ls = leavesOf(tab.root);
+  const lead = tab.focus ?? ls[0];
+  tab.label.textContent = ls.length > 1 ? `${lead.label} +${ls.length - 1}` : lead.label;
+  tab.dot.className = lead.dot.className;
+  tab.x.setAttribute("aria-label", `detach tab ${lead.label}`);
+  tab.main.title = [...new Set(ls.map((p) => p.dir || "Unknown location"))].join("\n");
+}
+
+export function activateTab(tab, reveal = true) {
+  if (tab && reveal && collapsedGroups.delete(workspaceOf(tab))) saveCollapsedGroups();
+  state.activeTab = tab;
+  for (const t of state.tabList) {
+    const on = t === tab;
+    t.el.classList.toggle("active", on);
+    t.main.setAttribute("aria-selected", String(on));
+    t.view.classList.toggle("active", on);
+  }
+  emptyEl.style.display = state.tabList.length ? "none" : "";
+  refreshTabGroups();
+  if (tab) {
+    (tab.el.hidden ? tabGroups.get(workspaceOf(tab))?.button : tab.el)?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+    focusPane(tab.focus);
+  }
+  invalidateRail();
+  saveLayout();
+}
+
+// Tab = one bordered box holding two real buttons: select and close.
+export function createTab(root, focus) {
+  const box = el("div", "tab");
+  box.setAttribute("role", "presentation");
+  const main = el("button", "tabmain");
+  main.type = "button";
+  main.setAttribute("role", "tab");
+  const dot = el("span", "dot");
+  const label = el("span");
+  main.append(dot, label);
+  const x = el("button", "x", "×");
+  x.type = "button";
+  box.append(main, x);
+  const view = el("div", "tabview");
+  root.el.style.flex = "1 1 0px";
+  view.append(root.el);
+  const tab = { el: box, main, dot, label, x, view, root, focus };
+  for (const p of leavesOf(root)) p.tab = tab;
+  main.addEventListener("click", () => activateTab(tab));
+  x.addEventListener("click", () => closeTab(tab));
+  tabsEl.append(box);
+  panesEl.append(view);
+  state.tabList.push(tab);
+  markFocus(tab);
+  refreshTab(tab);
+  return tab;
+}
+
+export function closeTab(tab) {
+  for (const p of leavesOf(tab.root)) disposePane(p);
+  tab.el.remove();
+  tab.view.remove();
+  const i = state.tabList.indexOf(tab);
+  state.tabList.splice(i, 1);
+  if (state.activeTab === tab) activateTab(state.tabList[Math.min(i, state.tabList.length - 1)] ?? null);
+  else saveLayout();
+  refreshTabGroups();
+}
+
+// Every way of opening a session (rail, tree launch, + button) lands here.
+// A session already on screen gets its pane focused instead of a second attach.
+/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
+export function openSession({ kind, id, label, dot, dir }) {
+  const existing = state.panes.get(paneKey(kind, id));
+  if (existing?.server) {
+    serverDrawer.open = true;
+    state.serverFocus = existing;
+    renderServers();
+    focusPane(existing);
+    return existing;
+  }
+  if (kind === "tmux" && state.terminals.some((t) => t.name === id && t.purpose === "server")) {
+    serverDrawer.open = true;
+    const pane = addServer(id, label ?? id);
+    saveServers();
+    focusPane(pane);
+    return pane;
+  }
+  if (existing?.tab) {
+    activateTab(existing.tab);
+    focusPane(existing);
+    return existing;
+  }
+  const pane = createPane({ kind, id, label, dot, dir });
+  activateTab(createTab(pane.node, pane));
+  return pane;
+}

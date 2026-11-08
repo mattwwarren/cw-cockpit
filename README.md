@@ -205,7 +205,7 @@ manual pre-release check: `COCKPIT_SMOKE=1 pnpm desktop` (add
 `COCKPIT_SHOT=/tmp/shot.png` to save a screenshot) must print a `SMOKE` line with
 `rows`, `clients`, `tree` and `cw=[cw: ok ...]`.
 
-The browser script (`public/app.js`) and the tests are only checked in
+The browser modules (`public/app.js`, `public/lib|core|features/`) and the tests are only checked in
 non-strict mode for now; tightening them is tracked in #4.
 
 ## Security

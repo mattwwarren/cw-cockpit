@@ -1,0 +1,171 @@
+// The Servers drawer: configured server commands, run as cockpit terminals outside the work tabs.
+import { getJson, postJson } from "../core/api.js";
+import { el, serverDrawer, serverMessage, serverStart, serverTabs, serverViews } from "../core/dom.js";
+import { LAN_TERMINALS_OFF, state } from "../core/state.js";
+import { store } from "../core/store.js";
+import { paneKey } from "../lib/layout.js";
+import { createPane, focusPane, removePane } from "./panes.js";
+import { pollTerminals } from "./polling.js";
+
+let serversRestored = false;
+let serverLaunching = false;
+
+export const serverPanes = () => [...state.panes.values()].filter((p) => p.server);
+
+export function saveServers() {
+  store.set("cockpit.servers", JSON.stringify(serverPanes().map((p) => ({ id: p.sid, label: p.label }))));
+  store.set("cockpit.servers.active", state.serverFocus?.sid ?? "");
+}
+
+export function selectServer(pane, focusTab = false) {
+  state.serverFocus = pane;
+  pane.focusWhenMounted = false;
+  renderServers();
+  saveServers();
+  if (focusTab) pane.serverTab.main.focus();
+}
+
+function serverStatus(text) {
+  serverMessage.textContent = text;
+  serverMessage.hidden = !text;
+}
+
+export function renderServers() {
+  const items = serverPanes();
+  for (const p of items) {
+    const selected = p === state.serverFocus;
+    p.el.hidden = !selected;
+    p.el.classList.toggle("focused", selected);
+    p.serverTab.el.classList.toggle("active", selected);
+    p.serverTab.main.setAttribute("aria-selected", String(selected));
+    p.serverTab.main.tabIndex = selected ? 0 : -1;
+  }
+  serverViews.hidden = !items.length;
+}
+
+export function addServer(id, label) {
+  const existing = state.panes.get(paneKey("tmux", id));
+  if (existing) return existing;
+  const pane = createPane({ kind: "tmux", id, label, dot: "" });
+  pane.server = true;
+  const box = el("div", "tab");
+  box.setAttribute("role", "presentation");
+  const main = el("button", "tabmain");
+  main.type = "button";
+  main.setAttribute("role", "tab");
+  main.id = `server-tab-${id}`;
+  pane.el.id = `server-view-${id}`;
+  main.setAttribute("aria-controls", pane.el.id);
+  main.title = label;
+  const dot = el("span", pane.dot.className);
+  const tabLabel = el("span", "", label);
+  main.append(dot, tabLabel);
+  const close = el("button", "x", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", `Close server view ${label}`);
+  close.title = "Detach view; command keeps running";
+  close.addEventListener("click", () => removePane(pane));
+  main.addEventListener("click", () => selectServer(pane));
+  main.addEventListener("keydown", (e) => {
+    const items = serverPanes();
+    let index = items.indexOf(pane);
+    if (e.key === "ArrowRight") index = (index + 1) % items.length;
+    else if (e.key === "ArrowLeft") index = (index + items.length - 1) % items.length;
+    else if (e.key === "Home") index = 0;
+    else if (e.key === "End") index = items.length - 1;
+    else return;
+    e.preventDefault();
+    selectServer(items[index], true);
+  });
+  box.append(main, close);
+  pane.serverTab = { el: box, main, dot, label: tabLabel };
+  pane.el.setAttribute("role", "tabpanel");
+  pane.el.setAttribute("aria-labelledby", main.id);
+  serverTabs.append(box);
+  state.serverFocus = pane;
+  serverViews.append(pane.el);
+  serverStatus("");
+  renderServers();
+  return pane;
+}
+
+export function restoreServers() {
+  if (serversRestored) return;
+  serversRestored = true;
+  try {
+    const saved = JSON.parse(store.get("cockpit.servers") ?? "[]");
+    if (Array.isArray(saved)) {
+      for (const spec of saved) {
+        if (typeof spec?.id !== "string" || state.panes.has(paneKey("tmux", spec.id))) continue;
+        const live = state.terminals.find((t) => t.name === spec.id && t.purpose === "server");
+        if (live) addServer(live.name, live.label);
+      }
+    }
+    const active = state.panes.get(paneKey("tmux", store.get("cockpit.servers.active")));
+    if (active?.server) state.serverFocus = active;
+  } catch {
+    /* Invalid saved views do not prevent starting a configured server. */
+  }
+  renderServers();
+}
+
+async function refreshServerCommands() {
+  try {
+    const serverInfo = await getJson("/api/servers");
+    serverStart.replaceChildren(new Option("Start server…", ""));
+    for (const spec of serverInfo.servers) {
+      const option = new Option(`${spec.label}${spec.available ? "" : " (unavailable)"}`, spec.id);
+      option.disabled = !spec.available || !serverInfo.shellAccess;
+      serverStart.append(option);
+    }
+    serverStart.disabled = !serverInfo.shellAccess || !serverInfo.servers.length;
+    if (!serverInfo.shellAccess) serverStatus(LAN_TERMINALS_OFF);
+    else if (serverInfo.warnings?.length) serverStatus(serverInfo.warnings.join(" · "));
+    else if (!serverInfo.servers.length)
+      serverStatus("No server commands configured. Use Edit server commands to add them.");
+    else if (!serverPanes().length)
+      serverStatus("Choose Start server to run a configured command. Collapsing keeps commands running.");
+    else serverStatus("");
+  } catch (err) {
+    serverStart.replaceChildren(new Option("Retry loading server commands…", ""), new Option("Retry", "__retry"));
+    serverStatus(`Server commands unavailable: ${err.message}. Choose Retry to load them again.`);
+    serverStart.disabled = false;
+  }
+}
+
+async function startServer(id) {
+  if (serverLaunching) return;
+  serverLaunching = true;
+  serverStart.value = "";
+  serverStart.disabled = true;
+  serverStatus("Starting server…");
+  try {
+    const body = await postJson("/api/servers/launch", { server: id });
+    const pane = addServer(body.name, body.label);
+    saveServers();
+    await pollTerminals();
+    focusPane(pane);
+  } catch (err) {
+    serverStatus(`Start failed: ${err.message}. Try Start server again.`);
+    serverStart.focus();
+  } finally {
+    serverLaunching = false;
+    serverStart.disabled = false;
+  }
+}
+
+export function initServers() {
+  serverDrawer.open = store.get("cockpit.servers.open") === "1";
+  serverDrawer.addEventListener("toggle", () => store.set("cockpit.servers.open", serverDrawer.open ? "1" : "0"));
+  serverStart.addEventListener("change", () => {
+    const id = serverStart.value;
+    if (id === "__retry") void refreshServerCommands();
+    else if (id) void startServer(id);
+  });
+  document
+    .getElementById("serverconfig")
+    .addEventListener("click", () => Reflect.get(window, "CockpitServerConfigEditor")?.open());
+  window.addEventListener("cockpit:server-config-saved", () => void refreshServerCommands());
+  renderServers();
+  refreshServerCommands();
+}

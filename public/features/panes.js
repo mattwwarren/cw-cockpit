@@ -1,0 +1,257 @@
+// One terminal pane: its DOM, its xterm, its WebSocket, and how it is focused and removed.
+import { ptyUrl } from "../core/api.js";
+import { el, icon, reportError, serverDrawer } from "../core/dom.js";
+import { state } from "../core/state.js";
+import { dirOf } from "../core/workspace.js";
+import { leavesOf, paneKey } from "../lib/layout.js";
+import { shortCwd } from "../lib/sessions.js";
+import { wireSplitButton } from "./launch.js";
+import { saveLayout } from "./persistence.js";
+import { invalidateRail } from "./rail.js";
+import { renderServers, saveServers, serverPanes } from "./servers.js";
+import { applyRatio } from "./splits.js";
+import { closeTab, refreshTab } from "./tabs.js";
+
+function connect(pane) {
+  const ws = new WebSocket(ptyUrl(pane));
+  ws.binaryType = "arraybuffer";
+  // A reattach replaces the socket. Swap first, then close the old one; every listener
+  // ignores a socket that is no longer pane.ws, so the old socket's "close" cannot paint
+  // "connection closed" over the live session and two sockets never write into one terminal.
+  const prev = pane.ws;
+  pane.ws = ws;
+  prev?.close();
+  pane.banner.classList.remove("show");
+  ws.addEventListener("message", (ev) => {
+    if (pane.closed || pane.ws !== ws) return;
+    if (typeof ev.data === "string") {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "exit") {
+        pane.banner.textContent = `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? ` ${msg.stderr}` : ""}`;
+        pane.banner.classList.add("show");
+      }
+      return;
+    }
+    pane.term.write(new Uint8Array(ev.data));
+  });
+  ws.addEventListener("close", () => {
+    if (pane.ws !== ws) return;
+    if (!pane.closed && !pane.banner.classList.contains("show")) {
+      pane.banner.textContent = "connection closed. Tap here to reattach.";
+      pane.banner.classList.add("show");
+    }
+  });
+}
+
+// Open xterm + attach once the pane has a real size (a pane in a background
+// tab has none until that tab is shown, so its terminal is created lazily).
+function mountPane(pane) {
+  pane.mounted = true;
+  pane.term.open(pane.host);
+  // WebGL renderer: the default DOM renderer chokes on a TUI that redraws
+  // constantly, worst on phones. Fall back silently if the GPU says no.
+  try {
+    const gl = new WebglAddon.WebglAddon();
+    gl.onContextLoss(() => gl.dispose());
+    pane.term.loadAddon(gl);
+  } catch {
+    /* stay on the DOM renderer */
+  }
+  pane.fit.fit();
+  pane.term.textarea?.addEventListener("focus", () => focusPane(pane, false));
+  connect(pane);
+  if (pane.tab === state.activeTab && pane.tab?.focus === pane) pane.term.focus();
+  if (pane.server && pane.focusWhenMounted && serverDrawer.open && state.serverFocus === pane) {
+    pane.focusWhenMounted = false;
+    pane.term.focus();
+  }
+}
+
+/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
+export function createPane({ kind, id, label, dot, dir }) {
+  const key = paneKey(kind, id);
+  const labelText = label ?? id;
+  const root = el("div", "pane");
+  root.setAttribute("role", "group");
+  root.setAttribute("aria-label", labelText);
+  const head = el("div", "phead");
+  const dotEl = el("span", `dot ${dot ?? ""}`);
+  const labelEl = el("span", "plabel", labelText);
+  const mkBtn = (cls, aria, title, content) => {
+    const b = el("button", `pbtn ${cls}`);
+    b.type = "button";
+    b.setAttribute("aria-label", aria);
+    b.title = title;
+    b.append(content);
+    return b;
+  };
+  const splitR = mkBtn(
+    "splitbtn",
+    "split right",
+    "Split right: new terminal in this directory (shift-click, right-click or long-press to choose a launcher)",
+    icon("row"),
+  );
+  const splitD = mkBtn(
+    "splitbtn",
+    "split down",
+    "Split down: new terminal in this directory (shift-click, right-click or long-press to choose a launcher)",
+    icon("col"),
+  );
+  const closeBtn = mkBtn("pclose", "close pane", "Close pane (detach only: the session keeps running)", "×");
+  head.append(dotEl, labelEl, splitR, splitD, closeBtn);
+  const body = el("div", "pbody");
+  const host = el("div", "phost");
+  const banner = el("button", "banner");
+  banner.type = "button";
+  body.append(host, banner);
+  root.append(head, body);
+
+  const cs = getComputedStyle(document.documentElement);
+  const term = new Terminal({
+    fontFamily: "ui-monospace, 'DejaVu Sans Mono', monospace",
+    fontSize: 15,
+    cursorBlink: true,
+    scrollback: 5000,
+    theme: {
+      background: cs.getPropertyValue("--term-bg").trim(),
+      foreground: cs.getPropertyValue("--term-fg").trim(),
+    },
+  });
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  const copySelection = () => {
+    const text = term.getSelection();
+    if (text) void navigator.clipboard.writeText(text).catch((err) => reportError(`Copy failed: ${err.message}`));
+  };
+  term.attachCustomKeyEventHandler((event) => {
+    if (event.key.toLowerCase() === "c" && ((event.ctrlKey && event.shiftKey) || event.metaKey)) {
+      if (event.type === "keydown") copySelection();
+      return false;
+    }
+    return true;
+  });
+
+  const pane = {
+    key,
+    kind,
+    sid: id,
+    label: labelText,
+    dir: dir ?? dirOf(kind, id),
+    tab: null,
+    node: null,
+    el: root,
+    dot: dotEl,
+    labelEl,
+    body,
+    host,
+    banner,
+    term,
+    fit,
+    ro: null,
+    ws: null,
+    mounted: false,
+    closed: false,
+  };
+  pane.node = { type: "leaf", pane, el: root, parent: null };
+  state.panes.set(key, pane);
+  labelEl.title = pane.dir ? shortCwd(pane.dir) : labelText;
+
+  term.onData(
+    (data) => pane.ws?.readyState === WebSocket.OPEN && pane.ws.send(JSON.stringify({ type: "input", data })),
+  );
+  term.onResize(
+    ({ rows, cols }) =>
+      pane.ws?.readyState === WebSocket.OPEN && pane.ws.send(JSON.stringify({ type: "resize", rows, cols })),
+  );
+  // One observer per pane: divider drags, window resizes and tab switches all land here.
+  pane.ro = new ResizeObserver(() => {
+    if (pane.closed || !body.clientWidth || !body.clientHeight) return;
+    if (pane.mounted) pane.fit.fit();
+    else mountPane(pane);
+  });
+  pane.ro.observe(body);
+
+  root.addEventListener("pointerdown", () => focusPane(pane), true);
+  banner.addEventListener("click", () => {
+    if (!pane.missing) connect(pane);
+  });
+  closeBtn.addEventListener("click", () => removePane(pane));
+  wireSplitButton(splitR, pane, "row");
+  wireSplitButton(splitD, pane, "col");
+  return pane;
+}
+
+export function markFocus(tab) {
+  for (const p of leavesOf(tab.root)) p.el.classList.toggle("focused", p === tab.focus);
+}
+
+export function focusPane(pane, focusTerm = true) {
+  if (pane.server) {
+    state.serverFocus = pane;
+    saveServers();
+    if (focusTerm && pane.mounted) pane.term.focus();
+    else if (focusTerm) pane.focusWhenMounted = true;
+    return;
+  }
+  const tab = pane.tab;
+  if (!tab || pane.closed) return;
+  const changed = tab.focus !== pane;
+  tab.focus = pane;
+  if (changed) markFocus(tab);
+  if (focusTerm && tab === state.activeTab && pane.mounted) pane.term.focus();
+  if (changed) {
+    refreshTab(tab);
+    invalidateRail(); // active row highlight changed
+    saveLayout();
+  }
+}
+
+// Idempotent: removePane disposes a pane and closeTab then disposes every leaf again.
+export function disposePane(pane) {
+  if (pane.closed) return;
+  pane.closed = true;
+  pane.ro?.disconnect();
+  pane.ws?.close();
+  pane.term.dispose();
+  state.panes.delete(pane.key);
+}
+
+// Detach one pane: close its socket, dispose its terminal, let the sibling
+// take the space. Never kills the tmux session behind it.
+export function removePane(pane) {
+  if (pane.server) {
+    const next = serverPanes().find((p) => p !== pane);
+    disposePane(pane);
+    pane.el.remove();
+    pane.serverTab.el.remove();
+    state.serverFocus = next ?? null;
+    saveServers();
+    renderServers();
+    (next?.serverTab.main ?? document.getElementById("servernew")).focus();
+    return;
+  }
+  const tab = pane.tab;
+  const node = pane.node;
+  const parent = node.parent;
+  disposePane(pane);
+  if (!tab) return;
+  if (!parent) return closeTab(tab);
+  const sibling = parent.a === node ? parent.b : parent.a;
+  const grand = parent.parent;
+  sibling.parent = grand;
+  parent.el.replaceWith(sibling.el);
+  if (grand) {
+    if (grand.a === parent) grand.a = sibling;
+    else grand.b = sibling;
+    applyRatio(grand);
+  } else {
+    tab.root = sibling;
+    sibling.el.style.flex = "1 1 0px";
+  }
+  if (tab.focus === pane) tab.focus = leavesOf(sibling)[0];
+  markFocus(tab);
+  refreshTab(tab);
+  if (tab === state.activeTab && tab.focus.mounted) tab.focus.term.focus();
+  invalidateRail();
+  saveLayout();
+}

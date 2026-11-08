@@ -1,0 +1,138 @@
+// Layout persistence: save the tab/pane layout to localStorage, restore it once the sources settle.
+import { reportError } from "../core/dom.js";
+import { state } from "../core/state.js";
+import { store } from "../core/store.js";
+import { cleanSpec, leavesOf, paneKey, serializeNode, specLeaves } from "../lib/layout.js";
+import { dotClass, isAttachable } from "../lib/sessions.js";
+import { createPane, disposePane } from "./panes.js";
+import { makeSplit } from "./splits.js";
+import { refreshTabGroups } from "./tab-groups.js";
+import { activateTab, createTab } from "./tabs.js";
+
+const LAYOUT_KEY = "cockpit.layout.v1";
+const RESTORE_GRACE_MS = 15000; // how long restore waits for a failed source to recover
+
+export function saveLayout() {
+  // pre-restore state and a reduced restored layout must not overwrite the saved one
+  if (!state.restored || state.layoutFrozen) return;
+  store.set(
+    LAYOUT_KEY,
+    JSON.stringify({
+      v: 1,
+      active: state.tabList.indexOf(state.activeTab),
+      tabs: state.tabList.map((t) => ({ focus: t.focus?.key ?? null, root: serializeNode(t.root) })),
+    }),
+  );
+}
+
+// Sources a saved layout leaf can be missing because of, not because its session ended.
+// Filled while restoring: a leaf whose source is down is "skipped", a leaf whose source is up
+// but whose session is absent is "gone" (correctly pruned).
+const unavailable = new Set();
+const built = []; // panes created by the restore in progress, for cleanup if it throws
+
+// The live session behind a saved pane, or null when it is gone, or when its source cannot be
+// trusted right now (agents failed, terminals failed, or terminals are off on a LAN bind where
+// /api/terminals answers an empty list): then it is recorded in `unavailable` instead.
+function liveSpec(kind, sid, savedLabel) {
+  if (kind === "tmux") {
+    if (!state.terminalsOk || !state.launchInfo.shellAccess) {
+      unavailable.add("terminals");
+      return null;
+    }
+    const term = state.terminals.find((x) => x.name === sid);
+    return term && term.purpose !== "server" ? { kind, id: sid, label: term.label, dir: term.dir, dot: "" } : null;
+  }
+  if (!state.agentsOk) {
+    unavailable.add("agents");
+    return null;
+  }
+  const a = state.agents.find((x) => x.id === sid);
+  return a && isAttachable(a) ? { kind, id: sid, label: savedLabel, dot: dotClass(a) } : null;
+}
+
+// Build nodes from a validated spec, skipping dead sessions and collapsing their splits.
+function buildSpec(spec) {
+  if (spec.t === "p") {
+    const live = liveSpec(spec.k, spec.id, spec.label);
+    if (!live || state.panes.has(paneKey(live.kind, live.id))) return null;
+    const pane = createPane(live);
+    built.push(pane);
+    return pane.node;
+  }
+  const a = buildSpec(spec.a);
+  const b = buildSpec(spec.b);
+  if (!a || !b) return a ?? b;
+  return makeSplit(spec.d, spec.r, a, b);
+}
+
+// The saved layout as {active, tabs:[{spec, focus}]}; malformed tabs are dropped.
+function readSaved() {
+  let saved = null;
+  try {
+    saved = JSON.parse(store.get(LAYOUT_KEY) ?? "null");
+  } catch {
+    saved = null;
+  }
+  if (saved?.v !== 1 || !Array.isArray(saved.tabs)) return { active: -1, tabs: [] };
+  const tabs = saved.tabs.map((t) => ({ spec: cleanSpec(t?.root), focus: t?.focus }));
+  return { active: saved.active, tabs };
+}
+
+// True when the source behind a saved leaf kind has an answer we can act on: agents answered
+// OK, or terminals answered OK / are permanently off on this bind (waiting would not help).
+const sourceDecided = (kind) => (kind === "tmux" ? state.terminalsOk || !state.launchInfo.shellAccess : state.agentsOk);
+
+function restoreLayout(saved) {
+  unavailable.clear();
+  built.length = 0;
+  let wanted = null;
+  try {
+    for (const [i, { spec, focus }] of saved.tabs.entries()) {
+      const root = spec ? buildSpec(spec) : null;
+      if (!root) continue;
+      const ls = leavesOf(root);
+      const tab = createTab(root, ls.find((p) => p.key === focus) ?? ls[0]);
+      if (i === saved.active) wanted = tab;
+    }
+  } catch (e) {
+    // No half-built tab: dispose panes that never reached a tab. The layout is then partial,
+    // so freeze saving rather than overwrite the stored one with it.
+    for (const p of built) if (!p.tab) disposePane(p);
+    state.layoutFrozen = true;
+    throw e;
+  }
+  if (unavailable.size) {
+    // FREEZE: some saved panes were skipped because their SOURCE was down (not because the
+    // session ended). saveLayout() serializes only the live tabs, so the first click would
+    // erase those panes from storage for good, and a tab whose panes were all skipped would
+    // vanish. While frozen the stored layout is never rewritten, so the next launch (with
+    // the source back) restores everything. Do not remove this as "dead weight".
+    state.layoutFrozen = true;
+    const down = [...unavailable].join(" and ");
+    reportError(
+      `some saved panes could not be restored because ${down} ${unavailable.size > 1 ? "are" : "is"} unavailable; layout changes are not saved this session`,
+    );
+  }
+  if (!state.activeTab) activateTab(wanted ?? state.tabList[0] ?? null, false);
+}
+
+// Restore once every source has been attempted (settled) AND every source the saved layout
+// uses has answered OK, or RESTORE_GRACE_MS has passed since then (a source that failed once
+// and recovers on the next poll is therefore still restored). A source the layout does not
+// use never delays anything. `restored` flips only AFTER restoreLayout(), so the
+// activateTab() calls inside it cannot save; the finally keeps a throw from retrying on
+// every later poll.
+export function tryRestore() {
+  if (state.restored || !state.agentsSettled || !state.terminalsSettled || !state.launchersSettled) return;
+  state.restoreSince ??= Date.now();
+  const saved = readSaved();
+  const kinds = new Set(saved.tabs.flatMap((t) => (t.spec ? specLeaves(t.spec).map((l) => l.k) : [])));
+  if (![...kinds].every(sourceDecided) && Date.now() - state.restoreSince < RESTORE_GRACE_MS) return;
+  try {
+    restoreLayout(saved);
+  } finally {
+    state.restored = true;
+    refreshTabGroups();
+  }
+}

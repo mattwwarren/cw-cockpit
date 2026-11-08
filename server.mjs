@@ -95,8 +95,6 @@ const JS = "text/javascript; charset=utf-8";
 /** @type {Record<string, [path: string, contentType: string] | undefined>} */
 const STATIC = {
   "/": [appFile("public/index.html"), "text/html; charset=utf-8"],
-  "/app.js": [appFile("public/app.js"), JS],
-  "/config-dialog.js": [appFile("public/config-dialog.js"), JS],
   "/vendor/xterm.js": [vendorFile("@xterm/xterm", "lib/xterm.js"), JS],
   "/vendor/xterm.css": [vendorFile("@xterm/xterm", "css/xterm.css"), "text/css; charset=utf-8"],
   "/vendor/addon-fit.js": [vendorFile("@xterm/addon-fit", "lib/addon-fit.js"), JS],

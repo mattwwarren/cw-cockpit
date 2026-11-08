@@ -133,6 +133,7 @@ body.tree-collapsed #treeopen span {
   border: 0;
   cursor: pointer;
   padding-right: 8px;
+  padding-left: calc(8px + var(--depth, 0) * 14px); /* --depth is set per row by features/tree.js */
   user-select: none;
 }
 .node:hover,

@@ -23,7 +23,7 @@ the source of truth and the workflow is a thin wrapper.
 - No suppression comments (`@ts-ignore`, `@ts-expect-error`, `biome-ignore`,
   `# noqa`, `# type: ignore`, ...) without explicit approval; the gate enforces it.
 - Server modules (`cw_feed.mjs`, `launcher.mjs`, `server.mjs`, `main.mjs`) are
-  `tsc --strict`. `public/app.js` and the tests are non-strict for now (#4).
+  `tsc --strict`. The browser modules under `public/` and the tests are non-strict for now (#4).
 
 ## Things that bite
 

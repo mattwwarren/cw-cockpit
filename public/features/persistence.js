@@ -1,7 +1,8 @@
 // Layout persistence: save the tab/pane layout to localStorage, restore it once the sources settle.
 import { reportError } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { store } from "../core/store.js";
+import { KEYS, store } from "../core/store.js";
+import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { cleanSpec, leavesOf, paneKey, serializeNode, specLeaves } from "../lib/layout.js";
 import { dotClass, isAttachable } from "../lib/sessions.js";
 import { createPane, disposePane } from "./panes.js";
@@ -9,14 +10,13 @@ import { makeSplit } from "./splits.js";
 import { refreshTabGroups } from "./tab-groups.js";
 import { activateTab, createTab } from "./tabs.js";
 
-const LAYOUT_KEY = "cockpit.layout.v1";
 const RESTORE_GRACE_MS = 15000; // how long restore waits for a failed source to recover
 
 export function saveLayout() {
   // pre-restore state and a reduced restored layout must not overwrite the saved one
   if (!state.restored || state.layoutFrozen) return;
   store.set(
-    LAYOUT_KEY,
+    KEYS.layout,
     JSON.stringify({
       v: 1,
       active: state.tabList.indexOf(state.activeTab),
@@ -35,13 +35,13 @@ const built = []; // panes created by the restore in progress, for cleanup if it
 // trusted right now (agents failed, terminals failed, or terminals are off on a LAN bind where
 // /api/terminals answers an empty list): then it is recorded in `unavailable` instead.
 function liveSpec(kind, sid, savedLabel) {
-  if (kind === "tmux") {
+  if (kind === KIND_TMUX) {
     if (!state.terminalsOk || !state.launchInfo.shellAccess) {
       unavailable.add("terminals");
       return null;
     }
     const term = state.terminals.find((x) => x.name === sid);
-    return term && term.purpose !== "server" ? { kind, id: sid, label: term.label, dir: term.dir, dot: "" } : null;
+    return term && !isServerTerminal(term) ? { kind, id: sid, label: term.label, dir: term.dir, dot: "" } : null;
   }
   if (!state.agentsOk) {
     unavailable.add("agents");
@@ -70,7 +70,7 @@ function buildSpec(spec) {
 function readSaved() {
   let saved = null;
   try {
-    saved = JSON.parse(store.get(LAYOUT_KEY) ?? "null");
+    saved = JSON.parse(store.get(KEYS.layout) ?? "null");
   } catch {
     saved = null;
   }
@@ -81,7 +81,8 @@ function readSaved() {
 
 // True when the source behind a saved leaf kind has an answer we can act on: agents answered
 // OK, or terminals answered OK / are permanently off on this bind (waiting would not help).
-const sourceDecided = (kind) => (kind === "tmux" ? state.terminalsOk || !state.launchInfo.shellAccess : state.agentsOk);
+const sourceDecided = (kind) =>
+  kind === KIND_TMUX ? state.terminalsOk || !state.launchInfo.shellAccess : state.agentsOk;
 
 function restoreLayout(saved) {
   unavailable.clear();

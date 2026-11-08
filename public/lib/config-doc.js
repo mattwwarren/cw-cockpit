@@ -2,9 +2,10 @@
 // read from and written back to the saved JSON, and the list operations (add, duplicate, remove,
 // reorder, rename). Pure: no DOM, no network. Validation stays on the server (config-editor.mjs).
 
-export const ID_RE = /^[a-z0-9][a-z0-9_-]{0,30}$/;
-export const ID_MAX = 31;
-export const DEFAULT_ROOT = "~/workspace";
+import { CONFIG_SAVED_EVENT, SERVER_CONFIG_SAVED_EVENT } from "./events.js";
+import { ID_MAX_LENGTH } from "./identifiers.js";
+
+const DEFAULT_ROOT = "~/workspace";
 
 /**
  * @typedef {{ name: string, value: string }} EnvRow
@@ -30,7 +31,7 @@ export const MODES = {
     plural: "launchers",
     title: "Launchers",
     endpoint: "/api/config",
-    savedEvent: "cockpit:config-saved",
+    savedEvent: CONFIG_SAVED_EVENT,
     topKeys: ["root", "default", "launchers"],
     itemKeys: ["id", "label", "command", "env"],
     hasDefault: true,
@@ -58,7 +59,7 @@ export const MODES = {
     plural: "server commands",
     title: "Server commands",
     endpoint: "/api/server-config",
-    savedEvent: "cockpit:server-config-saved",
+    savedEvent: SERVER_CONFIG_SAVED_EVENT,
     topKeys: ["$schema", "root", "servers"],
     itemKeys: ["id", "label", "command", "env", "path"],
     hasDefault: false,
@@ -90,7 +91,7 @@ export function slugifyId(name, fallback) {
     .toLowerCase()
     .replaceAll(/[^a-z0-9_-]+/g, "-")
     .replace(/^[^a-z0-9]+/, "")
-    .slice(0, ID_MAX)
+    .slice(0, ID_MAX_LENGTH)
     .replace(/-+$/, "");
   return slug || (fallback === "item" ? "item" : slugifyId(fallback, "item"));
 }
@@ -104,7 +105,7 @@ export function uniqueId(base, taken) {
   if (!taken.has(base)) return base;
   for (let n = 2; ; n++) {
     const suffix = `-${n}`;
-    const candidate = `${base.slice(0, ID_MAX - suffix.length)}${suffix}`;
+    const candidate = `${base.slice(0, ID_MAX_LENGTH - suffix.length)}${suffix}`;
     if (!taken.has(candidate)) return candidate;
   }
 }

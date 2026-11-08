@@ -81,9 +81,13 @@ export function setTreeMsg(text, bad = false) {
   treeMsg.className = bad ? "bad" : "";
 }
 
+/** The body class that hides the workspace tree (styles/tree.css and base.css select on it too). */
+export const TREE_COLLAPSED_CLASS = "tree-collapsed";
+export const isTreeCollapsed = () => document.body.classList.contains(TREE_COLLAPSED_CLASS);
+
 // Launch errors go where the tree reports them; if the tree is collapsed the
 // rail's error line shows them too (it clears on the next agents poll).
 export function reportError(message) {
   setTreeMsg(message, true);
-  if (document.body.classList.contains("tree-collapsed")) errEl.textContent = message;
+  if (isTreeCollapsed()) errEl.textContent = message;
 }

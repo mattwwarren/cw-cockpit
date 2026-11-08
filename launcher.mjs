@@ -14,6 +14,8 @@ import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, sep } from "node:path";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
+import { ENV_NAME_RE, ID_RE } from "./public/lib/identifiers.js";
+import { PURPOSE_SERVER, PURPOSE_TERMINAL } from "./public/lib/kinds.js";
 
 /**
  * An argv-only launch preset. `command: null` means the login shell.
@@ -58,8 +60,6 @@ export const LIST_SEPARATOR = "\u241f";
 
 export const SESSION_RE = /^cockpit-[a-z0-9-]{1,40}$/;
 export const SOCKET_RE = /^[a-z0-9-]{1,40}$/;
-const LAUNCHER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,30}$/;
-const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HIDDEN_DIRS = new Set(["node_modules", "__pycache__"]);
 const MAX_ENTRIES = 500;
 // ';' ends a tmux command when it trails an argument, so a directory name that
@@ -202,8 +202,8 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         warnings.push(`${where} must be an object; skipped`);
         continue;
       }
-      if (typeof l.id !== "string" || !LAUNCHER_ID_RE.test(l.id)) {
-        warnings.push(`${where}.id must match ${LAUNCHER_ID_RE}; skipped`);
+      if (typeof l.id !== "string" || !ID_RE.test(l.id)) {
+        warnings.push(`${where}.id must match ${ID_RE}; skipped`);
         continue;
       }
       if (seen.has(l.id)) {
@@ -237,7 +237,7 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         if (!isJsonObject(l.env)) warnings.push(`${where}.env must be an object; ignored`);
         else {
           for (const [k, v] of Object.entries(l.env)) {
-            if (!ENV_KEY_RE.test(k) || typeof v !== "string") {
+            if (!ENV_NAME_RE.test(k) || typeof v !== "string") {
               warnings.push(`${where}.env.${k} ignored (bad name or non-string value)`);
             } else if (unsafeArg(v)) {
               warnings.push(`${where}.env.${k} ignored (value ${unsafeArg(v)})`);
@@ -473,16 +473,16 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
         attached: Number(attached) || 0,
         created: Number(created) * 1000 || null,
         command,
-        purpose: purpose === "server" ? "server" : "terminal",
+        purpose: purpose === PURPOSE_SERVER ? PURPOSE_SERVER : PURPOSE_TERMINAL,
         exited: dead === "1",
         exitCode: dead === "1" && exit !== "" && exit !== undefined ? Number(exit) : null,
       }));
   }
 
   /**
-   * @param {{ cwd: string, launcher: Launcher, purpose?: "server" | "terminal" }} target
+   * @param {{ cwd: string, launcher: Launcher, purpose?: typeof PURPOSE_SERVER | typeof PURPOSE_TERMINAL }} target
    */
-  async function launch({ cwd, launcher, purpose = "terminal" }) {
+  async function launch({ cwd, launcher, purpose = PURPOSE_TERMINAL }) {
     const name = `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
     const args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "32", "-e", "COLORTERM=truecolor"];
     for (const [k, v] of Object.entries(launcher.env ?? {})) args.push("-e", `${k}=${v}`);
@@ -492,7 +492,7 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
     // path as a cheap guard: a reviewer worried that tmux applies the preset's environment before
     // looking `env` up, so a PATH without /usr/bin would make it unfindable. That could NOT be
     // reproduced (tmux 3.7 resolves it with its own PATH), so this is defensive, not a proven fix.
-    const serverCommand = purpose === "server" ? launcher.command : null;
+    const serverCommand = purpose === PURPOSE_SERVER ? launcher.command : null;
     if (serverCommand) {
       // Hold the pane until retention and metadata are installed, even for an immediate failure.
       args.push("--", "/usr/bin/env", "--", "sleep", "86400");

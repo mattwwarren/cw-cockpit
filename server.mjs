@@ -33,6 +33,7 @@ import {
   resolveInRoot,
   SESSION_RE,
 } from "./launcher.mjs";
+import { KIND_CLAUDE, KIND_TMUX, PURPOSE_SERVER } from "./public/lib/kinds.js";
 import {
   defaultServerConfigText,
   loadServerConfig,
@@ -316,7 +317,7 @@ async function handleLauncherApi(req, res, url) {
       const { abs } = await resolveInRoot(cfg.root, preset.path);
       if (!(await commandAvailable(preset.command)))
         throw new RequestError(`${preset.command?.[0]} was not found on PATH`);
-      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher: preset, purpose: "server" }));
+      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher: preset, purpose: PURPOSE_SERVER }));
     } else if (path === "/api/server-config" && req.method !== "POST") {
       requireShellAccess();
       sendJson(
@@ -462,7 +463,8 @@ server.on("upgrade", (req, socket, head) => {
   const kind = url.searchParams.get("kind") ?? "";
   // claude: an 8-hex daemon session id. tmux: a cockpit-hosted terminal, which
   // is shell access and so follows the SHELL_ACCESS rule.
-  const targetOk = kind === "claude" ? ID_RE.test(id) : kind === "tmux" ? SHELL_ACCESS && SESSION_RE.test(id) : false;
+  const targetOk =
+    kind === KIND_CLAUDE ? ID_RE.test(id) : kind === KIND_TMUX ? SHELL_ACCESS && SESSION_RE.test(id) : false;
   if (
     url.pathname !== "/pty" ||
     !ALLOWED_HOSTS.has(req.headers.host ?? "") ||

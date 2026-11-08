@@ -1,8 +1,9 @@
 // App-scope shortcut actions (public/lib/shortcuts.js). Two doors lead here: the native menu
-// dispatches a "cockpit:desktop-action" event, and keyboard.js calls runAppAction on a keypress.
+// dispatches a DESKTOP_ACTION_EVENT (lib/events.js), and keyboard.js calls runAppAction on a keypress.
 
-import { addTabBtn, reportError, serverDrawer, serverStart } from "../core/dom.js";
+import { addTabBtn, isTreeCollapsed, reportError, serverDrawer, serverStart } from "../core/dom.js";
 import { state } from "../core/state.js";
+import { DESKTOP_ACTION_EVENT } from "../lib/events.js";
 import { openConfigEditor } from "./config-editor/index.js";
 import { splitPane } from "./launch.js";
 import { removePane } from "./panes.js";
@@ -59,7 +60,7 @@ export function runAppAction(id, how = {}) {
       openConfigEditor({ mode: "servers" });
       break;
     case "toggle-workspace":
-      applyCollapsed(!document.body.classList.contains("tree-collapsed"));
+      applyCollapsed(!isTreeCollapsed());
       break;
     case "toggle-servers":
       if (serverDrawer.open && inServers) serverDrawer.querySelector("summary").focus();
@@ -89,7 +90,7 @@ export function runAppAction(id, how = {}) {
 }
 
 export function initDesktopActions() {
-  window.addEventListener("cockpit:desktop-action", (event) => {
+  window.addEventListener(DESKTOP_ACTION_EVENT, (event) => {
     if (event instanceof CustomEvent && typeof event.detail === "string") runAppAction(event.detail);
   });
 }

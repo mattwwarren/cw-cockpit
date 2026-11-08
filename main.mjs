@@ -15,6 +15,7 @@ import { createExitGuard } from "./exit-guard.mjs";
 import { isOwnOrigin, isWebUrl, onFromPage } from "./ipc.mjs";
 import { createMainActions } from "./main-actions.mjs";
 import { parsePreferredPort, pickPort } from "./ports.mjs";
+import { DESKTOP_ACTION_EVENT } from "./public/lib/events.js";
 import { registerWindowControls } from "./window-controls.mjs";
 
 // Not a top-level await: Electron holds 'ready' until an ESM entry finishes evaluating, so
@@ -68,7 +69,7 @@ async function main() {
       if (win.isDestroyed() || mainActions.run(id)) return;
       void win.webContents
         .executeJavaScript(
-          `window.dispatchEvent(new CustomEvent("cockpit:desktop-action", { detail: ${JSON.stringify(id)} }))`,
+          `window.dispatchEvent(new CustomEvent(${JSON.stringify(DESKTOP_ACTION_EVENT)}, { detail: ${JSON.stringify(id)} }))`,
           true,
         )
         .catch((err) => console.error("Desktop action failed:", err));

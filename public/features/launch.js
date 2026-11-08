@@ -3,6 +3,7 @@ import { getJson, postJson } from "../core/api.js";
 import { reportError, setTreeMsg } from "../core/dom.js";
 import { LAN_TERMINALS_OFF, state } from "../core/state.js";
 import { relDir } from "../core/workspace.js";
+import { KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
 import { showLauncherMenu } from "./menu.js";
@@ -37,7 +38,7 @@ export async function launch(path, launcherId) {
     const body = await requestLaunch(path, launcherId);
     setTreeMsg("");
     await pollTerminals();
-    openSession({ kind: "tmux", id: body.name, label: body.label, dot: "" });
+    openSession({ kind: KIND_TMUX, id: body.name, label: body.label, dot: "" });
   } catch (e) {
     reportError(e.message);
   }
@@ -71,7 +72,7 @@ export async function splitPane(pane, direction, launcherId) {
     if (notice) reportError(notice);
     else setTreeMsg("");
     await pollTerminals();
-    const spec = { kind: "tmux", id: body.name, label: body.label, dot: "" };
+    const spec = { kind: KIND_TMUX, id: body.name, label: body.label, dot: "" };
     if (pane.closed || !pane.tab) return openSession(spec); // the source pane went away meanwhile
     const fresh = state.panes.get(paneKey(spec.kind, spec.id)) ?? createPane(spec);
     if (!fresh.tab) insertSplit(pane, fresh, direction);

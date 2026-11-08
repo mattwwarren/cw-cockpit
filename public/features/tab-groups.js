@@ -1,7 +1,7 @@
 // Tabs grouped by workspace directory: one collapsible group per directory.
 import { addTabBtn, el, ownTabs, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { store } from "../core/store.js";
+import { KEYS, store } from "../core/store.js";
 import { relDir } from "../core/workspace.js";
 import { leavesOf } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
@@ -12,14 +12,14 @@ const collapsedGroups = new Set();
 /** @type {((path: string, open: boolean) => void)[]} */
 const manualToggleListeners = [];
 try {
-  const saved = JSON.parse(store.get("cockpit.tabgroups.collapsed") ?? "[]");
+  const saved = JSON.parse(store.get(KEYS.tabGroupsCollapsed) ?? "[]");
   if (Array.isArray(saved)) for (const p of saved) if (typeof p === "string") collapsedGroups.add(p);
 } catch {
   // Invalid saved disclosure state leaves groups expanded.
 }
 let nextGroupId = 0;
 
-const saveCollapsedGroups = () => store.set("cockpit.tabgroups.collapsed", JSON.stringify([...collapsedGroups]));
+const saveCollapsedGroups = () => store.set(KEYS.tabGroupsCollapsed, JSON.stringify([...collapsedGroups]));
 
 /** @param {string} path  a workspace directory */
 export const isGroupCollapsed = (path) => collapsedGroups.has(path);

@@ -1,6 +1,7 @@
 // Tabs: one bordered box per layout tree, and every way of opening a session into one.
 import { el, emptyEl, panesEl, serverDrawer, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
+import { isServerTerminal, KIND_CLAUDE, KIND_TMUX } from "../lib/kinds.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { dotClass } from "../lib/sessions.js";
 import { gotoIndex, nextIndex } from "../lib/tab-order.js";
@@ -13,7 +14,7 @@ import { displayOrderTabs, expandGroup, refreshTabGroups, scrollTabIntoView, wor
 
 // Status dot for a pane, from the same lists the rail uses.
 function paneDot(pane) {
-  if (pane.kind === "claude") {
+  if (pane.kind === KIND_CLAUDE) {
     const a = state.agents.find((x) => x.id === pane.sid);
     return a && state.agentsOk ? dotClass(a) : "";
   }
@@ -167,7 +168,7 @@ export function openSession({ kind, id, label, dot, dir }) {
     focusPane(existing);
     return existing;
   }
-  if (kind === "tmux" && state.terminals.some((t) => t.name === id && t.purpose === "server")) {
+  if (kind === KIND_TMUX && state.terminals.some((t) => t.name === id && isServerTerminal(t))) {
     serverDrawer.open = true;
     const pane = addServer(id, label ?? id);
     saveServers();

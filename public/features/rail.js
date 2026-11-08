@@ -1,6 +1,7 @@
 // The Cockpit rail: cw tickets and Claude sessions, joined and rendered as one list.
 import { closestFrom, countEl, cwStatusEl, el, listEl } from "../core/dom.js";
 import { state } from "../core/state.js";
+import { KIND_CLAUDE, KIND_TMUX } from "../lib/kinds.js";
 import {
   agentStatus,
   dotClass,
@@ -56,7 +57,7 @@ function buildModel() {
  * @param {{ attachKey: string | null, kind?: string, id?: string, label: string, stripe: string,
  *   dot: string, title: string, sub: string, badge: string[], tip: string }} spec
  */
-function row({ attachKey, kind = "claude", id, label, stripe, dot, title, sub, badge, tip }) {
+function row({ attachKey, kind = KIND_CLAUDE, id, label, stripe, dot, title, sub, badge, tip }) {
   const b = el(
     "button",
     `row s-${stripe || "idle"}${attachKey ? "" : " locked"}${attachKey && attachKey === activeKey() ? " active" : ""}`,
@@ -176,7 +177,7 @@ export function initRail() {
     const r = closestFrom(e, ".row");
     if (!r?.dataset.attach) return;
     const { kind, id, label } = r.dataset;
-    if (kind === "tmux") return openSession({ kind, id, label, dot: "" });
+    if (kind === KIND_TMUX) return openSession({ kind, id, label, dot: "" });
     const a = state.agents.find((x) => x.id === id);
     if (a && isAttachable(a)) openSession({ kind, id, label, dot: dotClass(a) });
   });

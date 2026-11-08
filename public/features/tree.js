@@ -1,10 +1,12 @@
 // The workspace tree: browse directories, see terminals per directory, launch from a row.
 
 import { q } from "../core/api.js";
-import { closestFrom, el, menuEl, treeList } from "../core/dom.js";
+import { closestFrom, el, menuEl, TREE_COLLAPSED_CLASS, treeList } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { store } from "../core/store.js";
+import { KEYS, store } from "../core/store.js";
 import { relDir } from "../core/workspace.js";
+import { MODES } from "../lib/config-doc.js";
+import { isServerTerminal } from "../lib/kinds.js";
 import { openConfigEditor } from "./config-editor/index.js";
 import { launchDefault, refreshLaunchers } from "./launch.js";
 import { closeMenu, showMenu } from "./menu.js";
@@ -14,8 +16,8 @@ let clickTimer = null;
 let pressTimer = null;
 
 export function applyCollapsed(collapsed) {
-  document.body.classList.toggle("tree-collapsed", collapsed);
-  store.set("cockpit.tree.collapsed", collapsed ? "1" : "0");
+  document.body.classList.toggle(TREE_COLLAPSED_CLASS, collapsed);
+  store.set(KEYS.treeCollapsed, collapsed ? "1" : "0");
 }
 
 async function loadNode(path) {
@@ -49,7 +51,7 @@ function toggleNode(path) {
 // Use the complete terminal feed: descendants need not have been loaded in the tree.
 export function directoryTerminals(path) {
   return state.terminals.filter((term) => {
-    if (term.purpose === "server") return false;
+    if (isServerTerminal(term)) return false;
     const relative = relDir(term.dir);
     return relative !== null && (!path || relative === path || relative.startsWith(`${path}/`));
   });
@@ -170,9 +172,9 @@ function wireTreeGestures() {
 }
 
 export function initTree() {
-  const stored = store.get("cockpit.tree.collapsed");
+  const stored = store.get(KEYS.treeCollapsed);
   document.body.classList.toggle(
-    "tree-collapsed",
+    TREE_COLLAPSED_CLASS,
     stored === null ? matchMedia("(max-width: 700px)").matches : stored === "1",
   );
   document.getElementById("treecollapse").addEventListener("click", () => applyCollapsed(true));
@@ -184,7 +186,7 @@ export function initTree() {
     );
   // A saved config may have changed `root`: the cached tree, the root row's name and any open
   // launcher menu all describe the old root. refreshLaunchers() recomputes launchRoot.
-  addEventListener("cockpit:config-saved", async () => {
+  addEventListener(MODES.launchers.savedEvent, async () => {
     await refreshLaunchers();
     closeMenu();
     nodes.clear();

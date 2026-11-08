@@ -3,6 +3,7 @@
 import { addTabBtn, closestFrom, el, menuEl, reportError, treeList } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { relDir } from "../core/workspace.js";
+import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { openConfigEditor } from "./config-editor/index.js";
 import { launch, refreshLaunchers } from "./launch.js";
@@ -51,20 +52,20 @@ export async function showLauncherMenu({ title, x, y, onPick, treePath = null })
           button.setAttribute("role", "menuitem");
           button.dataset.session = term.name;
           button.title = `${term.label} · ${term.dir}`;
-          const shown = state.panes.has(paneKey("tmux", term.name));
+          const shown = state.panes.has(paneKey(KIND_TMUX, term.name));
           const text = el("span", "rowtext");
           text.append(el("span", "", `${term.exited ? "View output:" : shown ? "Show" : "Reattach"} ${term.label}`));
           text.append(el("span", "hint", relDir(term.dir) || state.launchRoot));
           button.append(text, el("span", "hint2", term.exited ? "exited" : shown ? "open" : "detached"));
           button.addEventListener("click", () => {
-            const live = state.terminals.find((t) => t.name === term.name && t.purpose !== "server");
+            const live = state.terminals.find((t) => t.name === term.name && !isServerTerminal(t));
             closeMenu();
             if (!state.terminalsOk || !live)
               return reportError(
                 "Terminal is no longer available. Open the directory menu again after the next refresh.",
               );
             openSession({
-              kind: "tmux",
+              kind: KIND_TMUX,
               id: live.name,
               label: live.label,
               dir: live.dir,

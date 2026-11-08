@@ -4,8 +4,7 @@
 // which the saved JSON (an object) cannot express while they are being typed.
 
 import { MODES } from "./config-doc.js";
-
-export const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+import { ENV_NAME_RE } from "./identifiers.js";
 
 /** The fields a problem can attach to. "item" is anything about the item as a whole. */
 export const ITEM_FIELDS = ["id", "label", "command", "path", "env", "item"];

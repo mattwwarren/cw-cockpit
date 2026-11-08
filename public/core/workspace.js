@@ -1,9 +1,10 @@
 // Mapping between sessions and workspace directories, from the lists the rail already polls.
+import { KIND_TMUX } from "../lib/kinds.js";
 import { state } from "./state.js";
 
 // Where a session lives, from the lists the rail already polls.
 export function dirOf(kind, sid) {
-  if (kind === "tmux") return state.terminals.find((x) => x.name === sid)?.dir ?? "";
+  if (kind === KIND_TMUX) return state.terminals.find((x) => x.name === sid)?.dir ?? "";
   return state.agents.find((x) => x.id === sid)?.cwd ?? "";
 }
 

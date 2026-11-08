@@ -12,7 +12,9 @@ import {
   serverViews,
 } from "../core/dom.js";
 import { LAN_TERMINALS_OFF, state } from "../core/state.js";
-import { store } from "../core/store.js";
+import { KEYS, store } from "../core/store.js";
+import { MODES } from "../lib/config-doc.js";
+import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { openConfigEditor } from "./config-editor/index.js";
 import { createPane, focusPane, removePane } from "./panes.js";
@@ -24,8 +26,8 @@ let serverLaunching = false;
 export const serverPanes = () => [...state.panes.values()].filter((p) => p.server);
 
 export function saveServers() {
-  store.set("cockpit.servers", JSON.stringify(serverPanes().map((p) => ({ id: p.sid, label: p.label }))));
-  store.set("cockpit.servers.active", state.serverFocus?.sid ?? "");
+  store.set(KEYS.servers, JSON.stringify(serverPanes().map((p) => ({ id: p.sid, label: p.label }))));
+  store.set(KEYS.serversActive, state.serverFocus?.sid ?? "");
 }
 
 export function selectServer(pane, focusTab = false) {
@@ -59,9 +61,9 @@ export function renderServers() {
 }
 
 export function addServer(id, label) {
-  const existing = state.panes.get(paneKey("tmux", id));
+  const existing = state.panes.get(paneKey(KIND_TMUX, id));
   if (existing) return existing;
-  const pane = createPane({ kind: "tmux", id, label, dot: "" });
+  const pane = createPane({ kind: KIND_TMUX, id, label, dot: "" });
   pane.server = true;
   const box = el("div", "tab");
   const main = el("button", "tabmain");
@@ -107,15 +109,15 @@ export function restoreServers() {
   if (serversRestored) return;
   serversRestored = true;
   try {
-    const saved = JSON.parse(store.get("cockpit.servers") ?? "[]");
+    const saved = JSON.parse(store.get(KEYS.servers) ?? "[]");
     if (Array.isArray(saved)) {
       for (const spec of saved) {
-        if (typeof spec?.id !== "string" || state.panes.has(paneKey("tmux", spec.id))) continue;
-        const live = state.terminals.find((t) => t.name === spec.id && t.purpose === "server");
+        if (typeof spec?.id !== "string" || state.panes.has(paneKey(KIND_TMUX, spec.id))) continue;
+        const live = state.terminals.find((t) => t.name === spec.id && isServerTerminal(t));
         if (live) addServer(live.name, live.label);
       }
     }
-    const active = state.panes.get(paneKey("tmux", store.get("cockpit.servers.active")));
+    const active = state.panes.get(paneKey(KIND_TMUX, store.get(KEYS.serversActive)));
     if (active?.server) state.serverFocus = active;
   } catch {
     /* Invalid saved views do not prevent starting a configured server. */
@@ -169,15 +171,15 @@ async function startServer(id) {
 }
 
 export function initServers() {
-  serverDrawer.open = store.get("cockpit.servers.open") === "1";
-  serverDrawer.addEventListener("toggle", () => store.set("cockpit.servers.open", serverDrawer.open ? "1" : "0"));
+  serverDrawer.open = store.get(KEYS.serversOpen) === "1";
+  serverDrawer.addEventListener("toggle", () => store.set(KEYS.serversOpen, serverDrawer.open ? "1" : "0"));
   serverStart.addEventListener("change", () => {
     const id = serverStart.value;
     if (id === "__retry") void refreshServerCommands();
     else if (id) void startServer(id);
   });
   document.getElementById("serverconfig").addEventListener("click", () => openConfigEditor({ mode: "servers" }));
-  window.addEventListener("cockpit:server-config-saved", () => void refreshServerCommands());
+  window.addEventListener(MODES.servers.savedEvent, () => void refreshServerCommands());
   renderServers();
   refreshServerCommands();
 }

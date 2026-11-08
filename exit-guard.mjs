@@ -84,6 +84,8 @@ export function createExitGuard({
       proceed();
       return;
     }
+    // A reload must not replace a quit already waiting on the question: the operator asked to leave.
+    if (pending?.final && !final) return;
     if (pending?.timer) clearTimeout(pending.timer);
     const id = ++nextId;
     pending = {
@@ -94,7 +96,8 @@ export function createExitGuard({
         if (pending?.id !== id) return;
         leave(proceed, final);
         // The page never answered: it may be hung, and a hung renderer never finishes closing.
-        if (forceExit) setTimeout(forceExit, forceExitMs).unref();
+        // Only a window-leaving action may end the process: a reload that times out keeps the app up.
+        if (final && forceExit) setTimeout(forceExit, forceExitMs).unref();
       }, timeoutMs),
     };
     win.webContents.send(CLOSE_REQUEST, id);

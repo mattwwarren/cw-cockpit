@@ -18,7 +18,7 @@ const LAYERS = [
 ];
 
 /** Relative-path join without touching the filesystem. Returns null when it climbs above the root. */
-function resolveImport(fromPath, specifier) {
+export function resolveImport(fromPath, specifier) {
   const parts = fromPath.split("/").slice(0, -1);
   for (const seg of specifier.split("/")) {
     if (seg === "." || seg === "") continue;
@@ -34,7 +34,7 @@ function resolveImport(fromPath, specifier) {
  * Import specifiers (null specifier = computed) with their offsets, comments and string contents handled by the scanner.
  * @returns {{specifier: string | null, offset: number}[]}
  */
-function importsOf(text) {
+export function importsOf(text) {
   const { skeleton, strings } = scanJs(text);
   const literalAt = (quoteOffset) => strings.find((s) => s.quoteStart === quoteOffset && s.quote !== "`")?.text ?? null;
   const found = [];

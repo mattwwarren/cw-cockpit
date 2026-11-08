@@ -47,13 +47,23 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
   - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
-  - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered, drained on open).
+  - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered,
+    drained on open; once it refused input it refuses until drained or cleared, so a gapped stream is never replayed).
+  - `kinds.js`: pane kinds (`tmux`, `claude`), session purposes and `isServerTerminal`, shared with
+    `launcher.mjs`. `events.js`: page event names. `identifiers.js`: the id and environment-name
+    rules, shared with `launcher.mjs` (a test pins them to both JSON schemas). `config-hints.js`:
+    editor field hints read from the schema descriptions the server sends.
   - `tab-order.js`: wrapping next/previous index, Ctrl+1..9 "go to tab" maths, and the focus-mode
     settle state machine (`createFocusMode`, no timers).
-- `public/core/` shared plumbing. May touch the DOM and `state`; knows no feature.
+- `public/core/` shared plumbing. May touch the DOM and `state`; imports no feature module.
   - `state.js`: the one shared mutable state object (no cross-module `let`).
-  - `dom.js`: fixed elements by id, `el()`, `icon()`, `ownTabs()` (attach tab buttons to a tablist with aria-owns), `reportError()`.
-  - `api.js`: token-carrying `getJson` / `postJson` / `ptyUrl`. `store.js`: safe `localStorage`.
+  - `dom.js`: the registry of the page's fixed elements by id (including ones that belong to one
+    feature, such as the tree list and the Servers drawer: they are `index.html` ids, looked up once
+    here, not feature logic), the tree-collapsed body class, `el()`, `icon()`, `ownTabs()` (attach tab
+    buttons to a tablist with aria-owns), `reportError()`. Feature-specific lookups of elements a
+    feature creates itself stay in that feature.
+  - `api.js`: token-carrying `getJson` / `postJson` / `ptyUrl`. `store.js`: safe `localStorage` and
+    `KEYS`, every storage key the page uses.
   - `workspace.js`: session to workspace-directory mapping.
 - `public/features/` one concern per file. May import lib, core and other features.
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus),
@@ -136,6 +146,11 @@ names the step. What each step protects:
   `tokens.css`; inline JS styles limited to geometry (`scripts/lib/design-tokens.mjs`,
   `css-scan.mjs`, `js-scan.mjs`).
 - `layering`: the direction rule above.
+- `import cycles`: strongly connected components among `public/features/**/*.js`, recorded by size
+  in `scripts/import-cycles.json` (`{"cycle-1": 10}`: the largest cycle has ten modules). The file
+  may only lose entries or lower counts relative to the merge base, and the code must match it: no
+  new cycle, no cycle that grows, and a cycle that shrinks must be lowered in the file.
+  `node scripts/check-import-cycles.mjs --list` prints the modules of each cycle.
 - `uv lock`, `biome` (warnings are errors), `tsc` (baseline over all JS), `tsc --strict`
   (root `*.mjs`), `ruff`, `mypy --strict`: static correctness.
 - `install: electron binary`: fetches the Electron binary so the first e2e launch is not
@@ -210,8 +225,10 @@ These holes are accepted and recorded. They are not permission to exploit them.
   - Xvfb + icewm is not GNOME or KDE: window-edge resize and real window-manager
     behaviour are unverified.
   - macOS is unverified (no Mac in the loop).
-- **Structural debt.** `polling`, `servers`, `launch`, `menu` and `tree` import each
-  other in a cycle that works only because the imports are used at call time, not at
-  module load. Do not add a load-time use inside that cluster. The fix is a small
-  event or registration seam in `core/`; it needs a ticket, not a drive-by.
+- **Structural debt.** Ten feature modules form one import cycle: `launch`, `menu`, `panes`,
+  `persistence`, `polling`, `rail`, `servers`, `splits`, `tabs` and `tree` (all under
+  `public/features/`). It works only because the imports are used at call time, not at module
+  load. Do not add a load-time use inside that cluster, and do not add imports to it: the
+  `import cycles` gate fails if it grows. The fix is a small event or registration seam in
+  `core/`; it needs a ticket, not a drive-by.
 - `public/` and the tests are checked by baseline (non-strict) `tsc` only; strict typing is tracked in #4.

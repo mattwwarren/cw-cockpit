@@ -9,10 +9,11 @@
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { desktopMenu } from "./desktop-menu.mjs";
 import { createMainActions } from "./main-actions.mjs";
 import { parsePreferredPort, pickPort } from "./ports.mjs";
+import { registerWindowControls } from "./window-controls.mjs";
 
 // Not a top-level await: Electron holds 'ready' until an ESM entry finishes evaluating, so
 // awaiting whenReady() at the top level never resolves.
@@ -34,19 +35,15 @@ async function main() {
   await import("./server.mjs"); // reads the env above at import time
 
   const origin = `http://127.0.0.1:${port}`;
-  const titleBarOverlayOptions = () => ({
-    color: nativeTheme.shouldUseDarkColors ? "#19191d" : "#e4e4e1",
-    symbolColor: nativeTheme.shouldUseDarkColors ? "#e8e8ec" : "#1b1b1d",
-    height: 32,
-  });
+  // No native title bar and no native window buttons: the page draws its own one-row title bar
+  // (menu, drag region, minimize / maximize / close). macOS keeps its native traffic lights.
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 520,
     minHeight: 400,
     title: "cw cockpit",
-    titleBarStyle: "hidden",
-    titleBarOverlay: process.platform === "darwin" ? true : titleBarOverlayOptions(),
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
     autoHideMenuBar: false,
     webPreferences: {
       contextIsolation: true,
@@ -55,7 +52,7 @@ async function main() {
       preload: fileURLToPath(new URL("./desktop-preload.cjs", import.meta.url)),
     },
   });
-  if (process.platform !== "darwin") nativeTheme.on("updated", () => win.setTitleBarOverlay(titleBarOverlayOptions()));
+  registerWindowControls({ ipcMain, win });
   app.setName("cw cockpit");
   const mainActions = createMainActions({ app, win, dialog });
   // Keys: main-scope shortcuts are consumed here, before the page (or a terminal) sees them.

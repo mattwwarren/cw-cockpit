@@ -1,14 +1,13 @@
+/* The desktop window's one-row title bar: menu buttons, an empty drag region, window buttons. */
 #desktopmenubar {
   display: none;
   position: fixed;
   z-index: var(--z-menubar);
   inset: 0 0 auto;
-  height: var(--titlebar-area-height);
+  height: var(--menubar-height);
   align-items: stretch;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-  padding-left: var(--titlebar-area-x);
-  padding-right: max(0px, calc(100vw - var(--titlebar-area-x) - var(--titlebar-area-width)));
   -webkit-app-region: drag;
 }
 body.desktop-menus #desktopmenubar {
@@ -16,17 +15,53 @@ body.desktop-menus #desktopmenubar {
 }
 #desktopmenubar button {
   flex: none;
-  min-width: 44px;
   height: 100%;
-  padding: 0 10px;
   border: 0;
-  border-right: 1px solid var(--line-soft);
   background: transparent;
   cursor: pointer;
   -webkit-app-region: no-drag;
+}
+#desktopmenubar button[data-menu] {
+  min-width: 44px;
+  padding: 0 10px;
+  border-right: 1px solid var(--line-soft);
 }
 #desktopmenubar button:hover,
 #desktopmenubar button:focus-visible {
   background: var(--accent);
   color: var(--on-accent);
+}
+/* the window buttons sit at the right end; the gap between them and the menus is the drag region */
+#windowcontrols {
+  display: flex;
+  margin-left: auto;
+}
+#desktopmenubar .winbtn {
+  width: var(--window-button-width);
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-left: 1px solid var(--line-soft);
+}
+/* keyboard focus fills the button with accent (bad for Close), so the ring is the on-accent colour */
+#desktopmenubar button:focus-visible {
+  outline: 2px solid var(--on-accent);
+  outline-offset: -4px;
+}
+#desktopmenubar .winclose:hover,
+#desktopmenubar .winclose:focus-visible {
+  background: var(--bad);
+  color: var(--on-accent);
+}
+.glyph-restore,
+.maximized .glyph-maximize {
+  display: none;
+}
+.maximized .glyph-restore {
+  display: block;
+}
+/* macOS: native traffic lights at the left of the sidebar header (the menu is the native one) */
+html.native-traffic-lights {
+  --traffic-lights-inset: var(--traffic-lights-width);
 }

@@ -1,9 +1,12 @@
 /* Design tokens: the only file that holds raw colours, font sizes, z-index numbers and shadows.
    Components reference these through var(). */
 :root {
-  --titlebar-area-x: 0px;
-  --titlebar-area-width: 100vw;
-  --titlebar-area-height: 0px;
+  /* app-drawn title bar (desktop window): the one top row and its window buttons */
+  --menubar-height: 32px;
+  --window-button-width: 46px;
+  /* macOS: room for the native traffic lights at the left of the first row (unverified, no Mac) */
+  --traffic-lights-width: 72px;
+  --traffic-lights-inset: 0px;
 
   --font-body: 16px;
   --font-label: 14px;

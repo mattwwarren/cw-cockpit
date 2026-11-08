@@ -11,7 +11,7 @@
     "DejaVu Sans Mono",
     monospace;
   margin: 0;
-  padding: 0 0 0 calc(12px + var(--titlebar-area-x));
+  padding: 0 0 0 calc(12px + var(--traffic-lights-inset));
   -webkit-app-region: drag;
   letter-spacing: 0.12em;
   text-transform: uppercase;

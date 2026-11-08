@@ -16,7 +16,7 @@ body {
   display: flex;
 }
 body.desktop-menus {
-  padding-top: var(--titlebar-area-height);
+  padding-top: var(--menubar-height);
 }
 button {
   font: inherit;

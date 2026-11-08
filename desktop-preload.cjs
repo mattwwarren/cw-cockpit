@@ -8,4 +8,11 @@ contextBridge.exposeInMainWorld("CockpitDesktop", {
   appAction(id) {
     ipcRenderer.send("cockpit:app-action", id);
   },
+  windowAction(action) {
+    ipcRenderer.send("cockpit:window-action", action);
+  },
+  // cb({ maximized }) on every maximize/unmaximize and once when the page has loaded.
+  onWindowState(cb) {
+    ipcRenderer.on("cockpit:window-state", (_event, state) => cb({ maximized: state?.maximized === true }));
+  },
 });

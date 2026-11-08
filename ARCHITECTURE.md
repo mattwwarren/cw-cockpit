@@ -53,7 +53,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - Sources and panels: `polling.js` (the three polls), `rail.js` (cw and Claude list),
     `tree.js` (workspace tree), `servers.js` (Servers drawer), `keybar.js` (phone key bar).
   - Launching: `launch.js` (start sessions, split with a new one), `menu.js` (the launcher menu).
-  - Desktop: `desktop-chrome.js` (title-bar geometry, menu bar), `desktop-actions.js`
+  - Desktop: `desktop-chrome.js` (the app-drawn title row: menu buttons and window buttons), `desktop-actions.js`
     (app-scope shortcut actions; the native menu's actions enter here), `keyboard.js`
     (the one capture-phase key dispatcher).
 - `public/app.js`: wiring only. Imports each feature's `init*` and calls it. No logic.

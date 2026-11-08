@@ -51,11 +51,17 @@ Window chrome:
 - One app-drawn top row: menu buttons, drag region, and app-drawn minimize /
   maximize-restore / close buttons using the app's tokens and focus styles
   (Linux/Windows). macOS keeps native traffic lights.
-- Double-click on the drag region maximizes/restores.
+- Double-click on the empty drag region maximizes/restores (native; tested with
+  real X11 input, `test/e2e/x-input.mjs`). The window buttons' names follow the
+  window state ("Maximize" / "Restore").
 
 Panes:
 - Focus indicator never overlaps terminal content: the terminal's rows are
-  fully visible in both focused and unfocused panes.
+  fully visible in both focused and unfocused panes. The focused pane shows
+  focus with its header (accent underline) and its outer border colour only;
+  no outline, border or shadow paints inside the terminal, and the last row
+  (where Claude Code's status line sits) stays fully inside the pane at any
+  window size (`test/e2e/chrome.e2e.mjs`).
 
 General: visible focus on every control, 24×24 px minimum targets, WCAG 2.2 AA
 contrast, focus returns to the invoking control when a dialog/menu closes.
@@ -83,12 +89,9 @@ not listed here is expected to hold today.
   (a group button's accessible name is the full path, its visible text the short label).
   `test/e2e/tabs.e2e.mjs` therefore scans only the new scroll arrows. Not scheduled;
   flagged by Task 7.
-- Window chrome: the app-drawn minimize / maximize-restore / close buttons in the
-  one top row and double-click on the drag region to maximize/restore (Electron's
-  generic overlay buttons are used today). Delivered by Task 8.
-- Panes: the focus indicator must not overlap terminal content (the focused
-  pane's outline may hide the last row today; the cause is unconfirmed).
-  Delivered by Task 8.
+- Window chrome: drag-resizing a frameless window from its edges is unverified on GNOME/KDE
+  (the e2e window manager, icewm, cannot judge it), and the macOS traffic-light inset
+  (`--traffic-lights-width`) is a guess (no Mac in the loop).
 - Config editor: the list + detail layout in the "Config editor — list + detail"
   section of `docs/superpowers/specs/2026-11-08-agentic-harness-design.md` is its
   acceptance criteria; today it is one long form. Delivered by Task 9.

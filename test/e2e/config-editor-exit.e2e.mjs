@@ -41,11 +41,17 @@ async function editSomething(/** @type {Cockpit} */ c) {
   return editor;
 }
 
-/** Waits for the question, then answers it by clicking the named button. */
-async function answer(/** @type {Cockpit} */ c, /** @type {string} */ name) {
+/**
+ * Waits for the question, then answers it by clicking the named button. `leaves`: the answer makes the
+ * app quit, so the click may be cut short by the page going away (that is the outcome, not an error).
+ */
+async function answer(/** @type {Cockpit} */ c, /** @type {string} */ name, { leaves = false } = {}) {
   const ask = askDialog(c);
   await ask.waitFor();
-  await ask.getByRole("button", { name, exact: true }).click();
+  const click = ask.getByRole("button", { name, exact: true }).click();
+  await (leaves
+    ? click.catch((err) => (/has been closed/.test(String(err)) ? undefined : Promise.reject(err)))
+    : click);
 }
 
 test("quit, restart and the Close button ask before throwing away unsaved changes", async () => {
@@ -90,7 +96,7 @@ test("quit, restart and the Close button ask before throwing away unsaved change
     // Restart then Discard: relaunch is scheduled and the app leaves.
     const gone = exited(c);
     await pressNativeKey(c.app, "Control+Alt+R");
-    await answer(c, "Discard");
+    await answer(c, "Discard", { leaves: true });
     await within(gone, "the app exiting");
   } finally {
     await c.close();

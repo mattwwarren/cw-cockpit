@@ -62,7 +62,7 @@ export function activateTab(tab, reveal = true) {
     t.main.setAttribute("aria-selected", String(on));
     t.view.classList.toggle("active", on);
   }
-  emptyEl.style.display = state.tabList.length ? "none" : "";
+  emptyEl.hidden = state.tabList.length > 0;
   refreshTabGroups();
   if (tab) {
     (tab.el.hidden ? tabGroups.get(workspaceOf(tab))?.button : tab.el)?.scrollIntoView({

@@ -33,6 +33,9 @@ run "install: node deps (frozen lockfile)" pnpm install --frozen-lockfile
 run "install: python deps (frozen lockfile)" uv sync --frozen
 
 run "no suppression comments" scripts/check-no-suppressions.sh
+run "size budget (<=400 lines, shrink-only ratchet)" node scripts/check-size-budget.mjs
+run "design tokens (raw values only in tokens.css)" node scripts/check-design-tokens.mjs
+run "layering (lib <- core <- features <- app)" node scripts/check-layering.mjs
 run "uv lockfile is current" uv lock --check
 run "biome: lint + format + imports (warnings are errors)" pnpm exec biome check --error-on-warnings .
 run "tsc: all JS, baseline" pnpm exec tsc -p tsconfig.json

@@ -1,0 +1,8 @@
+{
+  "cw_feed.mjs": 500,
+  "launcher.mjs": 562,
+  "public/config-dialog.js": 1187,
+  "server.mjs": 533,
+  "test/launcher.integration.test.mjs": 570,
+  "test/launcher.test.mjs": 413
+}

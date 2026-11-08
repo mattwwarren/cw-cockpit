@@ -39,16 +39,16 @@
     const css = `
       #cfg-dialog { padding: 0; border: 2px solid var(--line); background: var(--bg); color: var(--fg);
                     width: min(860px, calc(100vw - 32px)); max-width: none; height: min(760px, calc(100vh - 32px));
-                    max-height: none; font: 14px/1.45 system-ui, sans-serif; }
+                    max-height: none; font: var(--font-label)/1.45 system-ui, sans-serif; }
       #cfg-dialog[open] { display: flex; flex-direction: column; }
-      #cfg-dialog::backdrop { background: rgba(0, 0, 0, .58); }
+      #cfg-dialog::backdrop { background: var(--backdrop); }
       #cfg-dialog * { box-sizing: border-box; }
       #cfg-dialog .cfg-head { padding: 12px 16px; background: var(--panel); border-bottom: 2px solid var(--line); flex: none; }
-      #cfg-dialog h2 { margin: 0; font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+      #cfg-dialog h2 { margin: 0; font: 600 var(--font-micro)/1 ui-monospace, 'DejaVu Sans Mono', monospace;
                        letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-      #cfg-dialog .cfg-path { margin-top: 8px; font: 12px/1.35 ui-monospace, 'DejaVu Sans Mono', monospace;
+      #cfg-dialog .cfg-path { margin-top: 8px; font: var(--font-meta)/1.35 ui-monospace, 'DejaVu Sans Mono', monospace;
                               color: var(--muted); overflow-wrap: anywhere; }
-      #cfg-dialog .cfg-new { margin-top: 4px; font-size: 12px; color: var(--warn); }
+      #cfg-dialog .cfg-new { margin-top: 4px; font-size: var(--font-meta); color: var(--warn); }
       #cfg-dialog .cfg-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
       #cfg-dialog .cfg-body[hidden] { display: none; }
       #cfg-dialog .cfg-form { overflow: auto; min-height: 0; padding: 16px; }
@@ -56,8 +56,8 @@
       #cfg-dialog .cfg-field > label, #cfg-dialog .cfg-group > legend, #cfg-dialog .cfg-choice > legend {
         font-weight: 600; color: var(--fg);
       }
-      #cfg-dialog .cfg-required { color: var(--fg); font-size: 11px; font-weight: 500; }
-      #cfg-dialog .cfg-help { color: var(--muted); font-size: 12px; }
+      #cfg-dialog .cfg-required { color: var(--fg); font-size: var(--font-micro); font-weight: 500; }
+      #cfg-dialog .cfg-help { color: var(--muted); font-size: var(--font-meta); }
       #cfg-dialog input, #cfg-dialog select { min-height: 40px; width: 100%; min-width: 0; padding: 7px 9px;
         border: 1px solid var(--line); border-radius: 0; background: var(--panel); color: var(--fg); font: inherit; }
       #cfg-dialog input:focus-visible, #cfg-dialog select:focus-visible, #cfg-dialog button:focus-visible {
@@ -66,7 +66,7 @@
       #cfg-dialog .cfg-root > .cfg-field:first-child { grid-column: 1 / -1; }
       #cfg-dialog .cfg-root > .cfg-group { grid-column: 1 / -1; }
       #cfg-dialog .cfg-group { min-width: 0; margin: 8px 0 20px; padding: 12px; border: 1px solid var(--line); }
-      #cfg-dialog .cfg-group > legend { padding: 0 6px; font-size: 15px; }
+      #cfg-dialog .cfg-group > legend { padding: 0 6px; font-size: var(--font-group); }
       #cfg-dialog .cfg-collection { display: flex; flex-direction: column; gap: 12px; }
       #cfg-dialog .cfg-card { min-width: 0; padding: 12px; border: 1px solid var(--line-soft); background: var(--panel); }
       #cfg-dialog .cfg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -90,7 +90,7 @@
       #cfg-dialog button.remove { flex: none; color: var(--bad); }
       #cfg-dialog button:disabled { opacity: .5; cursor: not-allowed; }
       #cfg-dialog .cfg-status { flex: none; max-height: 28%; overflow: auto; padding: 8px 12px;
-        border-top: 1px solid var(--line); background: var(--panel); font: 12px/1.4 ui-monospace, 'DejaVu Sans Mono', monospace;
+        border-top: 1px solid var(--line); background: var(--panel); font: var(--font-meta)/1.4 ui-monospace, 'DejaVu Sans Mono', monospace;
         min-height: 36px; }
       #cfg-dialog .cfg-status.ok { color: var(--done); }
       #cfg-dialog .cfg-status.bad { color: var(--bad); }

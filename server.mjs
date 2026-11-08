@@ -21,7 +21,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import { readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
+import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import {
@@ -33,7 +33,12 @@ import {
   resolveInRoot,
   SESSION_RE,
 } from "./launcher.mjs";
-import { defaultServerConfigText, loadServerConfig, validateServerConfigText } from "./server-config.mjs";
+import {
+  defaultServerConfigText,
+  loadServerConfig,
+  SERVER_CONFIG_SCHEMA,
+  validateServerConfigText,
+} from "./server-config.mjs";
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -270,7 +275,14 @@ async function handleLauncherApi(req, res, url) {
       sendJson(res, 200, await tmux.launch({ cwd: abs, launcher: preset, purpose: "server" }));
     } else if (path === "/api/server-config" && req.method !== "POST") {
       requireShellAccess();
-      sendJson(res, 200, await readEditorState(SERVER_CONFIG_PATH, { defaultText: defaultServerConfigText() }));
+      sendJson(
+        res,
+        200,
+        await readEditorState(SERVER_CONFIG_PATH, {
+          defaultText: defaultServerConfigText(),
+          schema: SERVER_CONFIG_SCHEMA,
+        }),
+      );
     } else if (path === "/api/server-config/validate") {
       requireSameOriginJsonPost(req);
       requireShellAccess();
@@ -325,7 +337,7 @@ async function handleLauncherApi(req, res, url) {
     } else if (path === "/api/config" && req.method !== "POST") {
       // The config defines what the launcher runs (and may hold env secrets): same gate as launching.
       requireShellAccess();
-      sendJson(res, 200, await readEditorState(CONFIG_PATH));
+      sendJson(res, 200, await readEditorState(CONFIG_PATH, { schema: CONFIG_SCHEMA }));
     } else if (path === "/api/config/validate") {
       requireSameOriginJsonPost(req);
       requireShellAccess();

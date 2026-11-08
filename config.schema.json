@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "cw-cockpit launcher configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "root": {
+      "title": "Workspace root",
+      "description": "Absolute path to the directory tree shown in the workspace sidebar. ~/ is expanded to your home directory.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(\\/|~\\/)",
+      "default": "~/workspace"
+    },
+    "default": {
+      "title": "Default launcher",
+      "description": "Used when you open a directory directly.",
+      "type": "string",
+      "x-editor": "launcher-default",
+      "default": "claude"
+    },
+    "launchers": {
+      "title": "Launchers",
+      "description": "Commands available from workspace directories and new terminal panes.",
+      "type": "array",
+      "x-editor-collection": true,
+      "default": [],
+      "items": {
+        "title": "Launcher",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "command"],
+        "properties": {
+          "id": {
+            "title": "ID",
+            "description": "Unique short name used internally and by the default launcher setting.",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,30}$"
+          },
+          "label": {
+            "title": "Name shown in menus",
+            "description": "Leave blank to use the ID.",
+            "type": "string",
+            "pattern": "^[^\\u0000]*$"
+          },
+          "command": {
+            "title": "Command",
+            "description": "Enter the program followed by its arguments. Each argument is passed directly; no shell is used.",
+            "oneOf": [
+              {
+                "title": "Command and arguments",
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "pattern": "^(?!.*\\u0000)(?!.*;$)[\\s\\S]*$" },
+                "prefixItems": [
+                  { "type": "string", "minLength": 1, "pattern": "^[^=\\u0000]*[^;=\\u0000]$|^[^;=\\u0000]$" }
+                ]
+              },
+              { "title": "Login shell", "type": "null" }
+            ],
+            "default": [""]
+          },
+          "env": {
+            "title": "Environment variables",
+            "description": "Optional environment variables set for this command.",
+            "type": "object",
+            "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^(?!.*\\u0000)(?!.*;$)[\\s\\S]*$"
+            },
+            "default": {}
+          }
+        }
+      }
+    }
+  }
+}

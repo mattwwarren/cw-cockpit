@@ -15,6 +15,7 @@
     "tmux.conf",
     "public",
     "config.example.json",
+    "config.schema.json",
     "servers.example.json",
     "server-config.schema.json"
   ],

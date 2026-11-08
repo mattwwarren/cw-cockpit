@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { readEditorState, saveConfigText } from "../config-editor.mjs";
-import { defaultServerConfigText, loadServerConfig, validateServerConfigText } from "../server-config.mjs";
+import {
+  defaultServerConfigText,
+  loadServerConfig,
+  SERVER_CONFIG_KEYS,
+  SERVER_CONFIG_SCHEMA,
+  validateServerConfigText,
+} from "../server-config.mjs";
 
 let home;
 let root;
@@ -16,6 +22,12 @@ before(async () => {
 after(async () => rm(home, { recursive: true, force: true }));
 const text = (servers, extra = {}) => JSON.stringify({ root, servers, ...extra });
 const preset = { id: "dev", label: "Dev", path: "project", command: ["node", "server.js"] };
+
+test("server editor schema lists the server config fields", () => {
+  assert.deepEqual(Object.keys(SERVER_CONFIG_SCHEMA.properties).sort(), [...SERVER_CONFIG_KEYS.top].sort());
+  assert.deepEqual(Object.keys(SERVER_CONFIG_SCHEMA.properties.servers.items.properties).sort(), [...SERVER_CONFIG_KEYS.server].sort());
+  assert.equal(SERVER_CONFIG_SCHEMA.properties.servers["x-editor-collection"], true);
+});
 
 test("server defaults are empty and never contain launcher agents", async () => {
   assert.deepEqual(JSON.parse(defaultServerConfigText()).servers, []);

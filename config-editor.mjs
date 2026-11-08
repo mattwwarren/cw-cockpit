@@ -11,7 +11,7 @@
 // so the HTTP layer gates it exactly like launching. The file is written 0600.
 
 import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, readFileSync } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -32,6 +32,8 @@ import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig, RequestError } from "./launcher.mjs";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
+/** @type {Record<string, unknown>} */
+export const CONFIG_SCHEMA = JSON.parse(readFileSync(new URL("./config.schema.json", import.meta.url), "utf8"));
 const TOP_LEVEL_KEYS = CONFIG_KEYS.top;
 const LAUNCHER_KEYS = CONFIG_KEYS.launcher;
 
@@ -123,17 +125,17 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
 /**
  * What the editor shows: the file as it is, or the default template when there is no file yet.
  * @param {string} path
- * @param {{ defaultText?: string }} [opts]
- * @returns {Promise<{ path: string, exists: boolean, text: string, defaultText: string }>}
+ * @param {{ defaultText?: string, schema?: Record<string, unknown> }} [opts]
+ * @returns {Promise<{ path: string, exists: boolean, text: string, defaultText: string, schema: Record<string, unknown>, tooLarge?: boolean }>}
  */
-export async function readEditorState(path, { defaultText = defaultConfigText() } = {}) {
+export async function readEditorState(path, { defaultText = defaultConfigText(), schema = CONFIG_SCHEMA } = {}) {
   try {
     if ((await stat(path)).size > MAX_CONFIG_BYTES) {
-      throw new RequestError(`${path} is larger than ${MAX_CONFIG_BYTES} bytes; edit it by hand`, 413);
+      return { path, exists: true, text: defaultText, defaultText, schema, tooLarge: true };
     }
-    return { path, exists: true, text: await readFile(path, "utf8"), defaultText };
+    return { path, exists: true, text: await readFile(path, "utf8"), defaultText, schema };
   } catch (err) {
-    if (errCode(err) === "ENOENT") return { path, exists: false, text: defaultText, defaultText };
+    if (errCode(err) === "ENOENT") return { path, exists: false, text: defaultText, defaultText, schema };
     throw err;
   }
 }

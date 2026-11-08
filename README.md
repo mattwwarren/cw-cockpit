@@ -121,9 +121,12 @@ auxiliary commands here. Running server sessions carry a separate purpose marker
 agent terminals are never restored into the drawer.
 
 The gear in the sidebar header (or "Edit launchers..." at the bottom of the launch menu)
-opens the config as JSON. It validates as you type, and **Save is blocked while anything is
-wrong**, which is stricter than the runtime on purpose: the runtime ignores unknown keys, so a
-typo like `"lauchers"` would otherwise silently drop every preset. Save is atomic and writes
+opens a structured configuration editor. The editor builds its fields from the launcher or
+server JSON Schema, so add and remove commands, enter each command argument, choose the default,
+and edit environment variables without hand-editing JSON. It validates as you make changes, and
+**Save is blocked while anything is wrong**, which is stricter than the runtime on purpose: the
+runtime ignores unknown keys, so a typo like `"lauchers"` would otherwise silently drop every
+preset. Save is atomic and writes
 mode 0600 (env values can be sensitive). It keeps `config.json.bak` (the previous version) and
 `config.json.orig` (the first version it ever overwrote, never touched again, so a hand-written
 config survives any number of edits), both 0600. A config that is a symlink (say, into a
@@ -135,8 +138,9 @@ menu picks the change up immediately.
 A `command` is an argv array and is executed directly, never by a shell (tmux would otherwise
 hand a one-element command to `sh`, so those go through `env --`). Arguments that contain a
 NUL, or are exactly `;` or end with `;` (tmux reads that as the end of the command and would
-parse what follows as a tmux command), are rejected, as is a program name containing `=`. "Insert example" adds the two presets people ask for first;
-replace the placeholder values.
+parse what follows as a tmux command), are rejected, as is a program name containing `=`. The
+editor surfaces these validation errors before the config is saved. Starter examples are
+available for Claude worktrees, Claude via Bedrock, and a development server.
 
 Worktrees: Claude has a flag, so `{"id": "claude-worktree", "label": "Claude (worktree)",
 "command": ["claude", "--worktree"]}` is a preset like any other (it needs a git repo; each

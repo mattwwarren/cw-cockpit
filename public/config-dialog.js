@@ -1,293 +1,911 @@
-// Launcher config editor dialog. Self-contained: injects its own markup and styles and
-// exposes window.CockpitConfigEditor.open() for app.js to call. On a successful save it
-// dispatches a "cockpit:config-saved" event on window so the sidebar can reload.
+// Schema-driven launcher and server command editors. The browser builds a form
+// from the schema returned with each config; JSON remains an internal save format.
 (() => {
   for (const serverMode of [false, true]) {
     const prefix = serverMode ? "server-cfg" : "cfg";
     const endpoint = serverMode ? "/api/server-config" : "/api/config";
     const savedEvent = serverMode ? "cockpit:server-config-saved" : "cockpit:config-saved";
     const collection = serverMode ? "servers" : "launchers";
+    const title = serverMode ? "Server commands" : "Launchers";
     const token = new URLSearchParams(location.search).get("t") ?? "";
-    const q = `t=${encodeURIComponent(token)}`;
-    const VALIDATE_DELAY_MS = 400;
-
-    const EXAMPLES = {
-      worktree: {
-        id: "claude-worktree",
-        label: "Claude (worktree)",
-        command: ["claude", "--worktree"],
-      },
-      bedrock: {
-        id: "claude-bedrock",
-        label: "Claude (Bedrock)",
-        command: ["claude"],
-        env: {
-          CLAUDE_CODE_USE_BEDROCK: "1",
-          AWS_REGION: "us-east-1",
-          AWS_PROFILE: "your-profile",
-        },
-      },
-    };
+    const query = `t=${encodeURIComponent(token)}`;
+    const validateDelay = 400;
     const examples = serverMode
-      ? {
-          server: { id: "dev-server", label: "Development server", command: ["pnpm", "dev"], path: "" },
-        }
-      : EXAMPLES;
+      ? [
+          {
+            value: "server",
+            label: "Development server",
+            config: { id: "dev-server", label: "Development server", command: ["pnpm", "dev"], path: "" },
+          },
+        ]
+      : [
+          {
+            value: "worktree",
+            label: "Claude in a git worktree",
+            config: { id: "claude-worktree", label: "Claude (worktree)", command: ["claude", "--worktree"] },
+          },
+          {
+            value: "bedrock",
+            label: "Claude via Amazon Bedrock",
+            config: {
+              id: "claude-bedrock",
+              label: "Claude (Bedrock)",
+              command: ["claude"],
+              env: { CLAUDE_CODE_USE_BEDROCK: "1", AWS_REGION: "us-east-1", AWS_PROFILE: "your-profile" },
+            },
+          },
+        ];
 
     const css = `
-    #cfg-dialog { padding: 0; border: 2px solid var(--line); background: var(--bg); color: var(--fg);
-                  width: min(860px, calc(100vw - 32px)); max-width: none; height: min(720px, calc(100vh - 32px));
-                  max-height: none; font: 14px/1.4 system-ui, sans-serif; }
-    #cfg-dialog[open] { display: flex; flex-direction: column; }
-    #cfg-dialog::backdrop { background: rgba(0, 0, 0, .55); }
-    #cfg-dialog * { box-sizing: border-box; }
-    #cfg-dialog .cfg-head { padding: 12px; background: var(--panel); border-bottom: 2px solid var(--line); flex: none; }
-    #cfg-dialog h2 { margin: 0; font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
-                     letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-    #cfg-dialog .cfg-path { margin-top: 8px; font: 12px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace;
-                            color: var(--muted); word-break: break-all; }
-    #cfg-dialog .cfg-new { margin-top: 4px; font-size: 12px; color: var(--warn); }
-    #cfg-dialog .cfg-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-    #cfg-dialog .cfg-body[hidden] { display: none; }
-    #cfg-dialog .cfg-tools { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex;
-                             flex-wrap: wrap; gap: 4px 12px; align-items: center; flex: none; }
-    #cfg-dialog .cfg-tools label { font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
-                                   letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-    #cfg-dialog select { min-height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 0;
-                         background: var(--panel); color: var(--fg); font: inherit; max-width: 100%; }
-    #cfg-dialog .cfg-hint { flex-basis: 100%; font-size: 12px; color: var(--muted); }
-    #cfg-dialog .cfg-hint:empty { display: none; }
-    #cfg-dialog .cfg-hint.warn { color: var(--warn); }
-    #cfg-dialog textarea { flex: 1; min-height: 120px; width: 100%; margin: 0; padding: 10px 12px; resize: none;
-                           border: 0; border-radius: 0; background: var(--term-bg); color: var(--term-fg);
-                           font: 13px/1.5 ui-monospace, 'DejaVu Sans Mono', monospace; white-space: pre;
-                           overflow: auto; tab-size: 2; }
-    #cfg-dialog textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    #cfg-dialog .cfg-status { flex: none; max-height: 30%; overflow: auto; padding: 8px 12px;
-                              border-top: 1px solid var(--line); background: var(--panel);
-                              font: 12px/1.4 ui-monospace, 'DejaVu Sans Mono', monospace; min-height: 36px; }
-    #cfg-dialog .cfg-status.ok { color: var(--done); }
-    #cfg-dialog .cfg-status.bad { color: var(--bad); }
-    #cfg-dialog .cfg-status.pending { color: var(--muted); }
-    #cfg-dialog .cfg-status ul { margin: 0; padding: 0; list-style: none; }
-    #cfg-dialog .cfg-status li { padding: 2px 0 2px 10px; border-left: 3px solid var(--bad); margin: 2px 0;
-                                 white-space: pre-wrap; word-break: break-word; }
-    #cfg-dialog .cfg-msg { padding: 16px 12px; color: var(--warn); }
-    #cfg-dialog .cfg-foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px;
-                            border-top: 2px solid var(--line); background: var(--panel); }
-    #cfg-dialog .cfg-foot .cfg-spacer { flex: 1; }
-    #cfg-dialog button { min-height: 40px; min-width: 40px; padding: 0 16px; border: 1px solid var(--line);
-                         border-radius: 0; background: var(--bg); color: var(--fg); font: inherit; cursor: pointer; }
-    #cfg-dialog button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
-    #cfg-dialog button.primary { border: 2px solid var(--accent); font-weight: 600; }
-    #cfg-dialog button:disabled { opacity: .45; cursor: not-allowed; }
-    @media (max-width: 700px) {
-      #cfg-dialog { width: 100vw; height: 100vh; height: 100dvh; border: 0; }
-      #cfg-dialog .cfg-foot button { flex: 1 1 auto; }
-      #cfg-dialog .cfg-foot .cfg-spacer { display: none; }
-    }
-  `;
+      #cfg-dialog { padding: 0; border: 2px solid var(--line); background: var(--bg); color: var(--fg);
+                    width: min(860px, calc(100vw - 32px)); max-width: none; height: min(760px, calc(100vh - 32px));
+                    max-height: none; font: 14px/1.45 system-ui, sans-serif; }
+      #cfg-dialog[open] { display: flex; flex-direction: column; }
+      #cfg-dialog::backdrop { background: rgba(0, 0, 0, .58); }
+      #cfg-dialog * { box-sizing: border-box; }
+      #cfg-dialog .cfg-head { padding: 12px 16px; background: var(--panel); border-bottom: 2px solid var(--line); flex: none; }
+      #cfg-dialog h2 { margin: 0; font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+                       letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+      #cfg-dialog .cfg-path { margin-top: 8px; font: 12px/1.35 ui-monospace, 'DejaVu Sans Mono', monospace;
+                              color: var(--muted); overflow-wrap: anywhere; }
+      #cfg-dialog .cfg-new { margin-top: 4px; font-size: 12px; color: var(--warn); }
+      #cfg-dialog .cfg-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+      #cfg-dialog .cfg-body[hidden] { display: none; }
+      #cfg-dialog .cfg-form { overflow: auto; min-height: 0; padding: 16px; }
+      #cfg-dialog .cfg-field { display: flex; flex-direction: column; gap: 5px; margin: 0 0 16px; min-width: 0; }
+      #cfg-dialog .cfg-field > label, #cfg-dialog .cfg-group > legend, #cfg-dialog .cfg-choice > legend {
+        font-weight: 600; color: var(--fg);
+      }
+      #cfg-dialog .cfg-required { color: var(--fg); font-size: 11px; font-weight: 500; }
+      #cfg-dialog .cfg-help { color: var(--muted); font-size: 12px; }
+      #cfg-dialog input, #cfg-dialog select { min-height: 40px; width: 100%; min-width: 0; padding: 7px 9px;
+        border: 1px solid var(--line); border-radius: 0; background: var(--panel); color: var(--fg); font: inherit; }
+      #cfg-dialog input:focus-visible, #cfg-dialog select:focus-visible, #cfg-dialog button:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px; }
+      #cfg-dialog .cfg-root { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+      #cfg-dialog .cfg-root > .cfg-field:first-child { grid-column: 1 / -1; }
+      #cfg-dialog .cfg-root > .cfg-group { grid-column: 1 / -1; }
+      #cfg-dialog .cfg-group { min-width: 0; margin: 8px 0 20px; padding: 12px; border: 1px solid var(--line); }
+      #cfg-dialog .cfg-group > legend { padding: 0 6px; font-size: 15px; }
+      #cfg-dialog .cfg-collection { display: flex; flex-direction: column; gap: 12px; }
+      #cfg-dialog .cfg-card { min-width: 0; padding: 12px; border: 1px solid var(--line-soft); background: var(--panel); }
+      #cfg-dialog .cfg-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line-soft); }
+      #cfg-dialog .cfg-card-title { overflow-wrap: anywhere; font-weight: 600; }
+      #cfg-dialog .cfg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+      #cfg-dialog .cfg-grid > .cfg-field { min-width: 0; }
+      #cfg-dialog .cfg-array, #cfg-dialog .cfg-map { display: flex; flex-direction: column; gap: 8px; }
+      #cfg-dialog .cfg-array-row, #cfg-dialog .cfg-map-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      #cfg-dialog .cfg-array-row input, #cfg-dialog .cfg-map-row input { flex: 1; }
+      #cfg-dialog .cfg-map-row { align-items: flex-start; }
+      #cfg-dialog .cfg-map-row .cfg-map-name { flex: .9; }
+      #cfg-dialog .cfg-map-row .cfg-map-value { flex: 1.1; }
+      #cfg-dialog .cfg-choice { min-width: 0; margin: 0 0 12px; padding: 0; border: 0; }
+      #cfg-dialog .cfg-choice > legend { margin-bottom: 6px; }
+      #cfg-dialog .cfg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+      #cfg-dialog button { min-height: 40px; min-width: 40px; padding: 0 12px; border: 1px solid var(--line);
+        border-radius: 0; background: var(--bg); color: var(--fg); font: inherit; cursor: pointer; }
+      #cfg-dialog button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+      #cfg-dialog button.primary { border: 2px solid var(--accent); font-weight: 600; }
+      #cfg-dialog button.remove { flex: none; color: var(--bad); }
+      #cfg-dialog button:disabled { opacity: .5; cursor: not-allowed; }
+      #cfg-dialog .cfg-status { flex: none; max-height: 28%; overflow: auto; padding: 8px 12px;
+        border-top: 1px solid var(--line); background: var(--panel); font: 12px/1.4 ui-monospace, 'DejaVu Sans Mono', monospace;
+        min-height: 36px; }
+      #cfg-dialog .cfg-status.ok { color: var(--done); }
+      #cfg-dialog .cfg-status.bad { color: var(--bad); }
+      #cfg-dialog .cfg-status.pending { color: var(--muted); }
+      #cfg-dialog .cfg-status ul { margin: 0; padding: 0; list-style: none; }
+      #cfg-dialog .cfg-status li { padding: 2px 0 2px 10px; border-left: 3px solid var(--bad); margin: 2px 0;
+        white-space: pre-wrap; overflow-wrap: anywhere; }
+      #cfg-dialog .cfg-alert { margin: 12px 16px 0; padding: 10px 12px; border-left: 3px solid var(--warn);
+        background: var(--panel); color: var(--fg); }
+      #cfg-dialog .cfg-alert[hidden] { display: none; }
+      #cfg-dialog .cfg-alert p { margin: 0 0 8px; }
+      #cfg-dialog .cfg-blocked { padding: 16px; color: var(--bad); }
+      #cfg-dialog .cfg-foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px;
+        border-top: 2px solid var(--line); background: var(--panel); }
+      #cfg-dialog .cfg-foot .cfg-spacer { flex: 1; }
+      @media (max-width: 700px) {
+        #cfg-dialog { width: 100vw; height: 100vh; height: 100dvh; border: 0; }
+        #cfg-dialog .cfg-form { padding: 12px; }
+        #cfg-dialog .cfg-root, #cfg-dialog .cfg-grid { grid-template-columns: minmax(0, 1fr); }
+        #cfg-dialog .cfg-root > .cfg-field:first-child { grid-column: auto; }
+        #cfg-dialog .cfg-foot button { flex: 1 1 auto; }
+        #cfg-dialog .cfg-foot .cfg-spacer { display: none; }
+      }
+    `;
 
-    /**
-     * @param {string} tag
-     * @param {{className?: string, text?: string, id?: string}} [opts]
-     * @returns {HTMLElement}
-     */
-    function make(tag, opts = {}) {
+    const make = (tag, className, text) => {
       const node = document.createElement(tag);
-      if (opts.className) node.className = opts.className;
-      if (opts.text !== undefined) node.textContent = opts.text;
-      if (opts.id) node.id = opts.id;
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
       return node;
-    }
+    };
 
-    /**
-     * @param {string} text
-     * @param {string} className
-     * @returns {HTMLButtonElement}
-     */
-    function makeButton(text, className = "") {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = text;
-      if (className) b.className = className;
-      return b;
-    }
+    const makeButton = (text, className = "") => {
+      const button = make("button", className, text);
+      button.type = "button";
+      return button;
+    };
 
-    /** @type {null | {dialog: HTMLDialogElement, path: HTMLElement, isNew: HTMLElement, body: HTMLElement,
-     *    area: HTMLTextAreaElement, status: HTMLElement, hint: HTMLElement, select: HTMLSelectElement,
-     *    save: HTMLButtonElement, reset: HTMLButtonElement, close: HTMLButtonElement, msg: HTMLElement}} */
     let ui = null;
-
-    // Per-open state.
     let opener = null;
-    let loadedText = "";
+    let schema = null;
+    let model = null;
     let defaultText = "";
-    let seq = 0; // validation request counter; stale responses are ignored
-    let validatedText = null; // text the last accepted validation response was for
+    let loadedSnapshot = "";
+    let forceDirty = false;
+    let recoveryNeedsReset = false;
+    let seq = 0;
+    let gen = 0;
+    let validatedSnapshot = null;
     let validOk = false;
-    let inFlight = 0; // validate/save requests that gate the Save button
+    let inFlight = 0;
     let saving = false;
     let timer = 0;
-    // Bumped on every open and every close. Async work captures it at start and drops its
-    // results (and its inFlight/saving bookkeeping, which open() already reset) when it changed.
-    let gen = 0;
-    // True while the file does not exist yet, or after "Reset to defaults": Save is allowed even
-    // though the text equals what was loaded, so a first-time user can write the template.
-    let forceDirty = false;
 
     function build() {
       const style = document.createElement("style");
       style.textContent = css.replaceAll("#cfg-", `#${prefix}-`);
       document.head.appendChild(style);
 
-      const dialog = document.createElement("dialog");
+      const dialog = make("dialog", "");
       dialog.id = `${prefix}-dialog`;
       dialog.setAttribute("aria-labelledby", `${prefix}-title`);
-
-      const head = make("div", { className: "cfg-head" });
-      const title = make("h2", { text: serverMode ? "Server commands" : "Launchers", id: `${prefix}-title` });
-      const path = make("div", { className: "cfg-path" });
-      const isNew = make("div", { className: "cfg-new", text: "will be created on first save" });
+      const head = make("div", "cfg-head");
+      const heading = make("h2", "", title);
+      heading.id = `${prefix}-title`;
+      const path = make("div", "cfg-path");
+      const isNew = make("div", "cfg-new", "This file will be created when you save.");
       isNew.hidden = true;
-      head.append(title, path, isNew);
+      head.append(heading, path, isNew);
 
-      const msg = make("div", { className: "cfg-msg" });
-      msg.setAttribute("role", "alert");
-      msg.hidden = true;
-
-      const body = make("div", { className: "cfg-body" });
-      const tools = make("div", { className: "cfg-tools" });
-      const selLabel = make("label", { text: "Insert example" });
-      selLabel.setAttribute("for", `${prefix}-example`);
-      const select = document.createElement("select");
-      select.id = `${prefix}-example`;
-      for (const [value, text] of serverMode
-        ? [
-            ["", "Insert example…"],
-            ["server", "Development server"],
-          ]
-        : [
-            ["", "Insert example…"],
-            ["worktree", "Claude in a git worktree"],
-            ["bedrock", "Claude via Amazon Bedrock"],
-          ]) {
-        const o = document.createElement("option");
-        o.value = value;
-        o.textContent = text;
-        select.appendChild(o);
-      }
-      const hint = make("div", { className: "cfg-hint" });
-      hint.setAttribute("aria-live", "polite");
-      tools.append(selLabel, select, hint);
-
-      const area = document.createElement("textarea");
-      area.id = `${prefix}-text`;
-      area.setAttribute(
-        "aria-label",
-        serverMode ? "Server command configuration (JSON)" : "Launcher configuration (JSON)",
-      );
-      area.spellcheck = false;
-      area.wrap = "off";
-      area.setAttribute("autocapitalize", "off");
-      area.setAttribute("autocomplete", "off");
-      area.setAttribute("autocorrect", "off");
-
-      const status = make("div", { className: "cfg-status pending" });
+      const recovery = make("div", "cfg-alert");
+      recovery.setAttribute("role", "alert");
+      recovery.hidden = true;
+      const alert = make("div", "cfg-alert");
+      alert.setAttribute("role", "alert");
+      alert.hidden = true;
+      const body = make("div", "cfg-body");
+      const form = make("form", "cfg-form");
+      form.setAttribute("aria-label", `${title} settings`);
+      body.appendChild(form);
+      const status = make("div", "cfg-status pending", "Loading…");
       status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");
-      body.append(tools, area, status);
 
-      const foot = make("div", { className: "cfg-foot" });
+      const foot = make("div", "cfg-foot");
       const save = makeButton("Save", "primary");
       save.disabled = true;
       const reset = makeButton("Reset to defaults");
-      const spacer = make("span", { className: "cfg-spacer" });
+      const spacer = make("span", "cfg-spacer");
       const close = makeButton("Close");
       foot.append(save, reset, spacer, close);
-
-      dialog.append(head, msg, body, foot);
+      dialog.append(head, recovery, alert, body, status, foot);
       document.body.appendChild(dialog);
+      ui = { dialog, path, isNew, recovery, alert, body, form, status, save, reset, close };
 
-      ui = { dialog, path, isNew, body, area, status, hint, select, save, reset, close, msg };
-
-      area.addEventListener("input", onInput);
-      select.addEventListener("change", onExample);
+      form.addEventListener("input", onFormInput);
+      form.addEventListener("change", onFormChange);
+      form.addEventListener("click", onFormClick);
+      form.addEventListener("submit", (event) => event.preventDefault());
       save.addEventListener("click", () => void doSave());
       reset.addEventListener("click", onReset);
       close.addEventListener("click", requestClose);
-      dialog.addEventListener("cancel", (e) => {
-        e.preventDefault();
+      dialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
         requestClose();
       });
       dialog.addEventListener("close", onClosed);
-      dialog.addEventListener("keydown", (e) => {
-        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
-          e.preventDefault();
+      dialog.addEventListener("keydown", (event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
+          event.preventDefault();
           if (canSave()) void doSave();
         }
       });
     }
 
+    const pathId = (path) => JSON.stringify(path);
+
+    function getAtPath(path) {
+      return path.reduce((value, part) => value?.[part], model);
+    }
+
+    function setAtPath(path, value) {
+      if (!path.length) {
+        model = value;
+        return;
+      }
+      let parent = model;
+      for (const part of path.slice(0, -1)) parent = parent[part];
+      parent[path.at(-1)] = value;
+    }
+
+    function schemaDefault(node) {
+      if (Object.hasOwn(node, "default")) return structuredClone(node.default);
+      if (node.oneOf?.length) return schemaDefault(node.oneOf[0]);
+      if (node.type === "object") return {};
+      if (node.type === "array") return node["x-editor-collection"] ? [] : node.minItems ? [""] : [];
+      if (node.type === "string") return "";
+      if (node.type === "null") return null;
+      if (node.type === "boolean") return false;
+      return undefined;
+    }
+
+    function hydrate(node, value) {
+      if (node.oneOf?.length) {
+        const branch = node.oneOf.find((candidate) =>
+          candidate.type === "null" ? value === null : candidate.type === "array" && Array.isArray(value),
+        );
+        return branch ? hydrate(branch, value) : schemaDefault(node);
+      }
+      if (node.type === "object") {
+        const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+        const result = { ...source };
+        for (const [key, child] of Object.entries(node.properties ?? {})) {
+          if (Object.hasOwn(source, key)) result[key] = hydrate(child, source[key]);
+          else if (Object.hasOwn(child, "default")) result[key] = structuredClone(child.default);
+          else if ((node.required ?? []).includes(key)) result[key] = schemaDefault(child);
+        }
+        return result;
+      }
+      if (node.type === "array") {
+        return Array.isArray(value) ? value.map((item) => hydrate(node.items ?? {}, item)) : schemaDefault(node);
+      }
+      if (node.type === "string") return typeof value === "string" ? value : schemaDefault(node);
+      if (node.type === "null") return null;
+      return value;
+    }
+
+    function documentForSave(node = schema, value = model) {
+      if (!node) return value;
+      if (node.oneOf?.length) {
+        const branch = node.oneOf.find((candidate) =>
+          candidate.type === "null" ? value === null : candidate.type === "array" && Array.isArray(value),
+        );
+        return branch ? documentForSave(branch, value) : value;
+      }
+      if (node.type === "object" && value && typeof value === "object" && !Array.isArray(value)) {
+        const result = Object.create(null);
+        for (const [key, item] of Object.entries(value)) {
+          const child = node.properties?.[key] ?? node.additionalProperties;
+          if (!child || (child["x-editor-omit-empty"] && item === "")) continue;
+          result[key] = documentForSave(child, item);
+        }
+        return result;
+      }
+      if (node.type === "array" && Array.isArray(value))
+        return value.map((item) => documentForSave(node.items ?? {}, item));
+      return value;
+    }
+
+    function snapshot() {
+      return JSON.stringify(documentForSave());
+    }
+
     function isDirty() {
-      return !!ui && ui.area.value !== loadedText;
+      return snapshot() !== loadedSnapshot;
     }
 
     function canSave() {
-      if (!ui || ui.msg.hidden === false) return false;
-      return validOk && validatedText === ui.area.value && (isDirty() || forceDirty) && inFlight === 0 && !saving;
+      return !!ui && !recoveryNeedsReset && validOk && validatedSnapshot === snapshot() &&
+        (isDirty() || forceDirty) && inFlight === 0 && !saving;
     }
 
     function refreshButtons() {
-      if (!ui) return;
-      ui.save.disabled = !canSave();
+      if (ui) ui.save.disabled = !canSave();
     }
 
-    /**
-     * @param {"ok" | "bad" | "pending"} kind
-     * @param {string | string[]} content
-     */
     function setStatus(kind, content) {
       if (!ui) return;
       ui.status.className = `cfg-status ${kind}`;
       ui.status.replaceChildren();
       if (Array.isArray(content)) {
-        const ul = document.createElement("ul");
-        for (const p of content) {
-          const li = document.createElement("li");
-          li.textContent = p;
-          ul.appendChild(li);
-        }
-        ui.status.appendChild(ul);
-      } else {
-        ui.status.textContent = content;
-      }
+        const list = document.createElement("ul");
+        for (const problem of content) list.appendChild(make("li", "", problem));
+        ui.status.appendChild(list);
+      } else ui.status.textContent = content;
     }
 
-    /**
-     * @param {{ok?: boolean, problems?: string[], summary?: {root?: string, default?: string, launchers?: unknown[], servers?: unknown[]} | null}} r
-     */
-    function showResult(r) {
-      const problems = Array.isArray(r.problems) ? r.problems : [];
-      if (r.ok && problems.length === 0) {
-        const s = r.summary ?? {};
-        const items = s[collection];
-        const n = Array.isArray(items) ? items.length : 0;
+    function showResult(result) {
+      const problems = Array.isArray(result.problems) ? result.problems : [];
+      if (result.ok && !problems.length) {
+        const summary = result.summary ?? {};
+        const count = Array.isArray(summary[collection]) ? summary[collection].length : 0;
         setStatus(
           "ok",
           serverMode
-            ? `valid: root ${s.root ?? "?"}, ${n} server command${n === 1 ? "" : "s"}`
-            : `valid: root ${s.root ?? "?"}, ${n} launcher${n === 1 ? "" : "s"}, default ${s.default ?? "?"}`,
+            ? `Valid: ${count} server command${count === 1 ? "" : "s"}`
+            : `Valid: ${count} launcher${count === 1 ? "" : "s"}; default ${summary.default ?? "not set"}`,
         );
-      } else {
-        setStatus("bad", problems.length ? problems : ["invalid configuration"]);
+      } else setStatus("bad", problems.length ? problems : ["Configuration is not valid."]);
+    }
+
+    function fieldLabel(node, key) {
+      return node.title ?? key.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+    }
+
+    function addHelp(parent, node) {
+      if (node.description) parent.appendChild(make("span", "cfg-help", node.description));
+    }
+
+    function addFieldLabel(parent, node, key, required) {
+      const label = make("label", "", fieldLabel(node, key));
+      const requiredText = required ? make("span", "cfg-required", " · required") : null;
+      if (requiredText) label.appendChild(requiredText);
+      parent.appendChild(label);
+      return label;
+    }
+
+    function renderRoot() {
+      const root = make("div", "cfg-root");
+      renderObjectProperties(schema, model, [], root, true);
+      return root;
+    }
+
+    function renderObjectProperties(node, value, path, parent, root = false) {
+      const required = new Set(node.required ?? []);
+      for (const [key, child] of Object.entries(node.properties ?? {})) {
+        if (child["x-editor-hidden"]) continue;
+        const current = value?.[key];
+        if (child["x-editor-collection"]) {
+          const group = make("fieldset", "cfg-group");
+          const legend = make("legend", "", fieldLabel(child, key));
+          group.appendChild(legend);
+          addHelp(group, child);
+          group.appendChild(renderCollection(child, Array.isArray(current) ? current : [], [...path, key]));
+          parent.appendChild(group);
+        } else if (child.type === "object" && child.additionalProperties) {
+          parent.appendChild(renderMapField(child, current ?? {}, [...path, key], key));
+        } else if (child.type === "object") {
+          const group = make("fieldset", "cfg-group");
+          group.appendChild(make("legend", "", fieldLabel(child, key)));
+          addHelp(group, child);
+          renderObjectProperties(child, current ?? {}, [...path, key], group);
+          parent.appendChild(group);
+        } else {
+          const wrapper = make("div", "cfg-field");
+          if (!root && child.type === "array") {
+            const label = make("div", "", fieldLabel(child, key));
+            label.id = `${prefix}-label-${pathId([...path, key]).replaceAll(/[^a-zA-Z0-9_-]/g, "-")}`;
+            wrapper.appendChild(label);
+            addHelp(wrapper, child);
+            const control = renderSchemaControl(child, current, [...path, key], key, required.has(key));
+            control.setAttribute("aria-labelledby", label.id);
+            wrapper.appendChild(control);
+          } else if (!root && child.oneOf) {
+            wrapper.appendChild(renderSchemaControl(child, current, [...path, key], key, required.has(key)));
+          } else {
+            const label = addFieldLabel(wrapper, child, key, required.has(key));
+            addHelp(wrapper, child);
+            const control = renderSchemaControl(child, current, [...path, key], key, required.has(key));
+            if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement) {
+              control.id = `${prefix}-field-${pathId([...path, key]).replaceAll(/[^a-zA-Z0-9_-]/g, "-")}`;
+              label.htmlFor = control.id;
+            }
+            wrapper.appendChild(control);
+          }
+          parent.appendChild(wrapper);
+        }
       }
     }
 
-    /**
-     * @param {string} url
-     * @param {unknown} payload
-     */
+    function renderSchemaControl(node, value, path, key, required) {
+      if (node.oneOf?.length) return renderChoice(node, value, path, key);
+      if (node["x-editor"] === "launcher-default") return renderDefaultChoice(node, value, path);
+      if (node.type === "array") return renderStringArray(node, Array.isArray(value) ? value : [], path);
+      if (node.type === "string") {
+        const input = make("input", "");
+        input.type = "text";
+        input.value = typeof value === "string" ? value : "";
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.required = required;
+        if (node.pattern) input.pattern = node.pattern;
+        if (node.minLength) input.minLength = node.minLength;
+        input.dataset.path = pathId(path);
+        input.dataset.focusPath = pathId(path);
+        input.setAttribute("aria-label", fieldLabel(node, key));
+        return input;
+      }
+      return make("span", "cfg-help", "This setting is not supported by the current form.");
+    }
+
+    function renderChoice(node, value, path, key) {
+      const wrapper = make("fieldset", "cfg-choice");
+      const legend = make("legend", "", fieldLabel(node, key));
+      wrapper.appendChild(legend);
+      addHelp(wrapper, node);
+      const selected = node.oneOf.findIndex((candidate) =>
+        candidate.type === "null" ? value === null : candidate.type === "array" && Array.isArray(value),
+      );
+      const select = document.createElement("select");
+      select.dataset.choicePath = pathId(path);
+      select.dataset.focusPath = pathId(path);
+      select.setAttribute("aria-label", `${fieldLabel(node, key)} type`);
+      for (const [index, branch] of node.oneOf.entries()) {
+        const option = document.createElement("option");
+        option.value = String(index);
+        option.textContent = branch.title ?? `Option ${index + 1}`;
+        option.selected = index === selected;
+        select.appendChild(option);
+      }
+      wrapper.appendChild(select);
+      if (selected >= 0 && node.oneOf[selected].type === "array") {
+        const list = renderStringArray(node.oneOf[selected], value, path);
+        list.setAttribute("aria-label", `${fieldLabel(node, key)} arguments`);
+        wrapper.appendChild(list);
+      }
+      return wrapper;
+    }
+
+    function renderDefaultChoice(node, value, path) {
+      const select = document.createElement("select");
+      select.dataset.path = pathId(path);
+      select.dataset.focusPath = pathId(path);
+      select.setAttribute("aria-label", fieldLabel(node, "default"));
+      const launchers = Array.isArray(model?.launchers) ? model.launchers : [];
+      const currentIsPresent = launchers.some((launcher) => launcher?.id === value);
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = launchers.length ? "Choose a launcher…" : "Add a launcher first…";
+      select.appendChild(placeholder);
+      for (const launcher of launchers) {
+        if (typeof launcher?.id !== "string" || !launcher.id) continue;
+        const option = document.createElement("option");
+        option.value = launcher.id;
+        option.textContent = launcher.label || launcher.id;
+        option.selected = launcher.id === value;
+        select.appendChild(option);
+      }
+      if (value && !currentIsPresent) {
+        const missing = document.createElement("option");
+        missing.value = value;
+        missing.textContent = `${value} (not configured)`;
+        missing.selected = true;
+        select.appendChild(missing);
+      }
+      return select;
+    }
+
+    function renderStringArray(node, items, path) {
+      const wrapper = make("div", "cfg-array");
+      wrapper.setAttribute("role", "group");
+      const minItems = node.minItems ?? 0;
+      const visibleItems = items.length ? items : minItems ? [""] : [];
+      visibleItems.forEach((item, index) => {
+        const row = make("div", "cfg-array-row");
+        const input = make("input", "");
+        input.type = "text";
+        input.value = typeof item === "string" ? item : "";
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.dataset.path = pathId([...path, index]);
+        input.dataset.focusPath = pathId([...path, index]);
+        input.setAttribute("aria-label", `${path.at(-1) === "command" ? "Argument" : "Value"} ${index + 1}`);
+        const itemSchema = index === 0 ? node.prefixItems?.[0] ?? node.items : node.items;
+        if (itemSchema?.minLength) input.minLength = itemSchema.minLength;
+        if (itemSchema?.pattern) input.pattern = itemSchema.pattern;
+        row.appendChild(input);
+        const remove = makeButton("Remove", "remove");
+        remove.dataset.action = "remove-array-item";
+        remove.dataset.path = pathId(path);
+        remove.dataset.index = String(index);
+        remove.setAttribute("aria-label", `Remove ${path.at(-1) === "command" ? "argument" : "value"} ${index + 1}`);
+        remove.disabled = visibleItems.length <= minItems;
+        row.appendChild(remove);
+        wrapper.appendChild(row);
+      });
+      const actions = make("div", "cfg-actions");
+      const add = makeButton(path.at(-1) === "command" ? "Add argument" : "Add value");
+      add.dataset.action = "add-array-item";
+      add.dataset.path = pathId(path);
+      actions.appendChild(add);
+      wrapper.appendChild(actions);
+      return wrapper;
+    }
+
+    function renderMapField(node, value, path, key) {
+      const wrapper = make("div", "cfg-field");
+      const label = addFieldLabel(wrapper, node, key, false);
+      addHelp(wrapper, node);
+      const map = make("div", "cfg-map");
+      label.id = `${prefix}-map-${pathId(path).replaceAll(/[^a-zA-Z0-9_-]/g, "-")}`;
+      map.setAttribute("role", "group");
+      map.setAttribute("aria-labelledby", label.id);
+      map.dataset.mapPath = pathId(path);
+      const entries = Object.entries(value && typeof value === "object" ? value : {});
+      if (!entries.length) entries.push(["", ""]);
+      entries.forEach(([name, val], index) => {
+        map.appendChild(renderMapRow(path, name, val, index, node));
+      });
+      wrapper.appendChild(map);
+      const actions = make("div", "cfg-actions");
+      const add = makeButton("Add variable");
+      add.dataset.action = "add-map-item";
+      add.dataset.path = pathId(path);
+      actions.appendChild(add);
+      wrapper.appendChild(actions);
+      return wrapper;
+    }
+
+    function renderMapRow(path, name, value, index, node) {
+      const row = make("div", "cfg-map-row");
+      row.dataset.mapRow = "true";
+      const nameInput = make("input", "cfg-map-name");
+      nameInput.type = "text";
+      nameInput.value = name;
+      nameInput.autocomplete = "off";
+      nameInput.spellcheck = false;
+      nameInput.placeholder = "VARIABLE_NAME";
+      nameInput.dataset.mapName = "true";
+      nameInput.dataset.focusPath = pathId([...path, `name-${index}`]);
+      nameInput.setAttribute("aria-label", `Environment variable name ${index + 1}`);
+      const keyPattern = node.propertyNames?.pattern;
+      if (keyPattern) nameInput.pattern = keyPattern;
+      const valueInput = make("input", "cfg-map-value");
+      valueInput.type = "text";
+      valueInput.value = typeof value === "string" ? value : "";
+      valueInput.autocomplete = "off";
+      valueInput.spellcheck = false;
+      valueInput.placeholder = "Value";
+      valueInput.dataset.mapValue = "true";
+      valueInput.dataset.focusPath = pathId([...path, `value-${index}`]);
+      valueInput.setAttribute("aria-label", `Environment variable value ${index + 1}`);
+      row.append(nameInput, valueInput);
+      const remove = makeButton("Remove", "remove");
+      remove.dataset.action = "remove-map-item";
+      remove.dataset.path = pathId(path);
+      remove.dataset.index = String(index);
+      remove.setAttribute("aria-label", `Remove environment variable ${index + 1}`);
+      row.appendChild(remove);
+      return row;
+    }
+
+    function renderCollection(node, items, path) {
+      const wrapper = make("div", "cfg-collection");
+      if (!items.length) {
+        wrapper.appendChild(
+          make("div", "cfg-help", serverMode ? "No server commands configured yet." : "No launchers configured yet."),
+        );
+      }
+      items.forEach((item, index) => {
+        const card = make("section", "cfg-card");
+        card.setAttribute("aria-label", `${fieldLabel(node.items ?? {}, collection.slice(0, -1))} ${index + 1}`);
+        const cardHead = make("div", "cfg-card-head");
+        const itemName = item?.label || item?.id || `${serverMode ? "Server command" : "Launcher"} ${index + 1}`;
+        cardHead.appendChild(make("div", "cfg-card-title", itemName));
+        const remove = makeButton("Remove", "remove");
+        remove.dataset.action = "remove-collection-item";
+        remove.dataset.path = pathId(path);
+        remove.dataset.index = String(index);
+        remove.setAttribute("aria-label", `Remove ${serverMode ? "server command" : "launcher"} ${itemName}`);
+        cardHead.appendChild(remove);
+        card.appendChild(cardHead);
+        const fields = make("div", "cfg-grid");
+        renderObjectProperties(node.items ?? {}, item, [...path, index], fields);
+        card.appendChild(fields);
+        wrapper.appendChild(card);
+      });
+      const actions = make("div", "cfg-actions");
+      const exampleSelect = document.createElement("select");
+      exampleSelect.setAttribute("aria-label", "Starter example");
+      exampleSelect.dataset.example = pathId(path);
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Starter example…";
+      exampleSelect.appendChild(placeholder);
+      for (const example of examples) {
+        const option = document.createElement("option");
+        option.value = example.value;
+        option.textContent = example.label;
+        exampleSelect.appendChild(option);
+      }
+      const addExample = makeButton("Add example");
+      addExample.disabled = true;
+      addExample.dataset.action = "add-example";
+      addExample.dataset.path = pathId(path);
+      actions.append(exampleSelect, addExample);
+      const add = makeButton(serverMode ? "Add server command" : "Add launcher", "primary");
+      add.dataset.action = "add-collection-item";
+      add.dataset.path = pathId(path);
+      actions.appendChild(add);
+      wrapper.appendChild(actions);
+      return wrapper;
+    }
+
+    function render() {
+      if (!ui || !schema || !model) return;
+      ui.form.replaceChildren(renderRoot());
+      renderUnsupportedNotice();
+      refreshButtons();
+    }
+
+    function focusPath(path) {
+      if (!ui) return;
+      const id = pathId(path);
+      const target = [...ui.form.querySelectorAll("[data-focus-path]")].find((node) => node.dataset.focusPath === id);
+      if (target instanceof HTMLElement) target.focus();
+    }
+
+    function onFormInput(event) {
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      if (target.dataset.path) {
+        const path = JSON.parse(target.dataset.path);
+        const oldValue = getAtPath(path);
+        setAtPath(path, target.value);
+        if (path.length === 3 && path[0] === collection && path[2] === "id") {
+          const index = path[1];
+          if (!serverMode) {
+            if (model.default === oldValue || !model[collection].some((item) => item?.id === model.default))
+              model.default = target.value;
+            syncDefaultSelect();
+          }
+          const cardTitle = target.closest(".cfg-card")?.querySelector(".cfg-card-title");
+          if (cardTitle) cardTitle.textContent = model[collection][index]?.label || target.value || `${serverMode ? "Server command" : "Launcher"} ${Number(index) + 1}`;
+        } else if (path.length === 3 && path[0] === collection && path[2] === "label") {
+          const index = path[1];
+          if (!serverMode) syncDefaultSelect();
+          const cardTitle = target.closest(".cfg-card")?.querySelector(".cfg-card-title");
+          if (cardTitle) cardTitle.textContent = target.value || model[collection][index]?.id || `${serverMode ? "Server command" : "Launcher"} ${Number(index) + 1}`;
+        }
+      } else if (target.dataset.mapName || target.dataset.mapValue) {
+        updateMapFromForm(target);
+      }
+      onInput();
+    }
+
+    function onFormChange(event) {
+      const target = event.target;
+      if (!(target instanceof HTMLSelectElement)) return;
+      if (target.dataset.example) {
+        const addButton = target.nextElementSibling;
+        if (addButton instanceof HTMLButtonElement) addButton.disabled = !target.value;
+        return;
+      }
+      if (target.dataset.choicePath) {
+        const path = JSON.parse(target.dataset.choicePath);
+        const node = getSchemaAtPath(path);
+        const branch = node?.oneOf?.[Number(target.value)];
+        if (!branch) return;
+        setAtPath(path, schemaDefault(branch));
+        render();
+        if (branch.type === "array") focusPath([...path, 0]);
+        else focusPath(path);
+        onInput();
+      } else if (target.dataset.path) {
+        setAtPath(JSON.parse(target.dataset.path), target.value);
+        onInput();
+      }
+    }
+
+    function getSchemaAtPath(path) {
+      let node = schema;
+      for (const part of path) {
+        if (typeof part === "number") {
+          node = node?.oneOf?.find((candidate) => candidate.type === "array") ?? node;
+          node = node?.items ?? {};
+        } else node = node?.properties?.[part] ?? node?.items ?? {};
+      }
+      return node;
+    }
+
+    function updateMapFromForm(target) {
+      const map = target.closest(".cfg-map");
+      if (!map) return;
+      const path = JSON.parse(map.dataset.mapPath);
+      const next = Object.create(null);
+      for (const row of map.querySelectorAll(".cfg-map-row")) {
+        const name = row.querySelector("[data-map-name]").value.trim();
+        const value = row.querySelector("[data-map-value]").value;
+        if (name) next[name] = value;
+      }
+      setAtPath(path, next);
+    }
+
+    function syncDefaultSelect() {
+      const current = model.default;
+      const select = [...(ui?.form.querySelectorAll("[data-path]") ?? [])].find(
+        (node) => node.dataset.path === pathId(["default"]),
+      );
+      if (!(select instanceof HTMLSelectElement)) return;
+      const replacement = renderDefaultChoice(schema.properties.default, current, ["default"]);
+      replacement.id = select.id;
+      select.replaceWith(replacement);
+    }
+
+    function onFormClick(event) {
+      const button = event.target instanceof Element ? event.target.closest("button[data-action]") : null;
+      if (!button || !ui) return;
+      const path = JSON.parse(button.dataset.path);
+      const index = Number(button.dataset.index);
+      const action = button.dataset.action;
+      if (action === "add-example") {
+        const choice = ui.form.querySelector(`[data-example='${pathId(path)}']`)?.value;
+        const template = examples.find((example) => example.value === choice)?.config;
+        if (!template) return;
+        const item = structuredClone(template);
+        const list = getAtPath(path);
+        const baseId = item.id;
+        let suffix = 2;
+        while (list.some((current) => current?.id === item.id)) item.id = `${baseId}-${suffix++}`;
+        list.push(item);
+        if (!serverMode && !list.some((current) => current?.id === model.default)) model.default = item.id;
+        render();
+        focusPath([...path, list.length - 1, "id"]);
+      } else if (action === "add-collection-item") {
+        const node = getSchemaAtPath(path);
+        const list = getAtPath(path);
+        list.push(newItem(node.items));
+        render();
+        focusPath([...path, list.length - 1, "id"]);
+      } else if (action === "remove-collection-item") {
+        const removed = getAtPath(path)[index];
+        getAtPath(path).splice(index, 1);
+        if (!serverMode && model.default === removed?.id) model.default = getAtPath(path)[0]?.id ?? "";
+        render();
+        const nextIndex = Math.min(index, getAtPath(path).length - 1);
+        if (nextIndex >= 0) focusPath([...path, nextIndex, "id"]);
+        else ui.form.querySelector(`[data-action='add-collection-item'][data-path='${pathId(path)}']`)?.focus();
+      } else if (action === "add-array-item") {
+        const list = getAtPath(path);
+        list.push("");
+        render();
+        focusPath([...path, list.length - 1]);
+      } else if (action === "remove-array-item") {
+        getAtPath(path).splice(index, 1);
+        render();
+        const remaining = getAtPath(path);
+        if (remaining.length) focusPath([...path, Math.min(index, remaining.length - 1)]);
+        else ui.form.querySelector(`[data-action='add-array-item'][data-path='${pathId(path)}']`)?.focus();
+      } else if (action === "add-map-item") {
+        const map = ui.form.querySelector(`[data-map-path='${pathId(path)}']`);
+        const rows = map.querySelectorAll(".cfg-map-row");
+        const rowIndex = rows.length;
+        map.appendChild(renderMapRow(path, "", "", rowIndex, getSchemaAtPath(path)));
+        map.querySelectorAll(".cfg-map-row")[rowIndex].querySelector("[data-map-name]").focus();
+      } else if (action === "remove-map-item") {
+        const map = button.closest(".cfg-map");
+        button.closest(".cfg-map-row").remove();
+        if (!map.querySelector(".cfg-map-row")) map.appendChild(renderMapRow(path, "", "", 0, getSchemaAtPath(path)));
+        const focus = map.querySelector("[data-map-name]");
+        focus?.focus();
+        updateMapFromForm(focus);
+      }
+      onInput();
+    }
+
+    function newItem(node) {
+      const item = schemaDefault(node);
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        for (const [key, child] of Object.entries(node.properties ?? {})) {
+          if (Object.hasOwn(item, key)) continue;
+          item[key] = schemaDefault(child);
+        }
+      }
+      return item;
+    }
+
+    function localProblems() {
+      const problems = [];
+      for (const map of ui.form.querySelectorAll(".cfg-map")) {
+        const pattern = getSchemaAtPath(JSON.parse(map.dataset.mapPath))?.propertyNames?.pattern;
+        const seen = new Set();
+        for (const row of map.querySelectorAll(".cfg-map-row")) {
+          const name = row.querySelector("[data-map-name]").value.trim();
+          const value = row.querySelector("[data-map-value]").value;
+          if (!name && value) problems.push("Enter a name for each environment variable.");
+          if (!name) continue;
+          if (pattern && !new RegExp(pattern).test(name)) problems.push(`Environment variable name “${name}” is not valid.`);
+          if (seen.has(name)) problems.push(`Environment variable “${name}” is listed more than once.`);
+          seen.add(name);
+        }
+      }
+      return [...new Set(problems)];
+    }
+
+    function unsupportedPaths(node, value, path = []) {
+      if (!node || !value || typeof value !== "object") return [];
+      if (node.oneOf?.length) {
+        const branch = node.oneOf.find((candidate) =>
+          candidate.type === "null" ? value === null : candidate.type === "array" && Array.isArray(value),
+        );
+        return branch ? unsupportedPaths(branch, value, path) : [];
+      }
+      if (node.type === "array" && Array.isArray(value))
+        return value.flatMap((item, index) => unsupportedPaths(node.items ?? {}, item, [...path, index]));
+      if (node.type !== "object" || Array.isArray(value)) return [];
+      const paths = [];
+      for (const [key, item] of Object.entries(value)) {
+        const child = node.properties?.[key] ?? (node.additionalProperties ? node.additionalProperties : null);
+        if (!child) paths.push([...path, key]);
+        else paths.push(...unsupportedPaths(child, item, [...path, key]));
+      }
+      return paths;
+    }
+
+    function pruned(node, value) {
+      if (node.oneOf?.length) {
+        const branch = node.oneOf.find((candidate) =>
+          candidate.type === "null" ? value === null : candidate.type === "array" && Array.isArray(value),
+        );
+        return branch ? pruned(branch, value) : value;
+      }
+      if (node.type === "array" && Array.isArray(value)) return value.map((item) => pruned(node.items ?? {}, item));
+      if (node.type !== "object" || !value || typeof value !== "object" || Array.isArray(value)) return value;
+      const output = Object.create(null);
+      for (const [key, item] of Object.entries(value)) {
+        const child = node.properties?.[key] ?? node.additionalProperties;
+        if (child) output[key] = pruned(child, item);
+      }
+      return output;
+    }
+
+    function renderUnsupportedNotice() {
+      if (!ui) return;
+      const paths = unsupportedPaths(schema, model);
+      ui.alert.replaceChildren();
+      if (!paths.length) {
+        ui.alert.hidden = true;
+        return;
+      }
+      ui.alert.hidden = false;
+      const paragraph = make("p", "", `This file contains ${paths.length} setting${paths.length === 1 ? "" : "s"} not supported by this configuration schema. Remove them to save.`);
+      ui.alert.appendChild(paragraph);
+      const names = paths.slice(0, 5).map((path) => path.join(" → ")).join(", ");
+      ui.alert.appendChild(make("p", "cfg-help", names + (paths.length > 5 ? " and more" : "")));
+      const remove = makeButton("Remove unsupported settings");
+      remove.addEventListener("click", () => {
+        model = pruned(schema, model);
+        forceDirty = true;
+        render();
+        onInput();
+      });
+      ui.alert.appendChild(remove);
+    }
+
+    function shapeProblems(node, value, path = []) {
+      if (value === undefined) return [];
+      if (node.oneOf?.length) {
+        const branch = node.oneOf.find((candidate) =>
+          candidate.type === "null" ? value === null : candidate.type === "array" && Array.isArray(value),
+        );
+        return branch ? shapeProblems(branch, value, path) : [path.join(" → ") || "configuration"];
+      }
+      if (node.type === "object") {
+        if (!value || typeof value !== "object" || Array.isArray(value)) return [path.join(" → ") || "configuration"];
+        return Object.entries(value).flatMap(([key, item]) => {
+          const child = node.properties?.[key] ?? node.additionalProperties;
+          return child ? shapeProblems(child, item, [...path, key]) : [];
+        });
+      }
+      if (node.type === "array") {
+        if (!Array.isArray(value)) return [path.join(" → ") || "configuration"];
+        return value.flatMap((item, index) => shapeProblems(node.items ?? {}, item, [...path, index]));
+      }
+      if (node.type === "string" && typeof value !== "string") return [path.join(" → ") || "configuration"];
+      if (node.type === "null" && value !== null) return [path.join(" → ") || "configuration"];
+      return [];
+    }
+
+    function showRecovery(message, actionLabel, action) {
+      if (!ui) return;
+      recoveryNeedsReset = true;
+      ui.recovery.hidden = false;
+      ui.recovery.replaceChildren(make("p", "", message));
+      const acknowledge = makeButton(actionLabel);
+      acknowledge.addEventListener("click", () => {
+        recoveryNeedsReset = false;
+        forceDirty = true;
+        ui.recovery.hidden = true;
+        action?.();
+        onInput();
+      });
+      ui.recovery.appendChild(acknowledge);
+    }
+
     function postJson(url, payload) {
       return fetch(url, {
         method: "POST",
@@ -297,232 +915,246 @@
     }
 
     async function validateNow() {
-      if (!ui) return;
-      const text = ui.area.value;
+      if (!ui || !schema || recoveryNeedsReset) return;
+      const current = snapshot();
       const mine = ++seq;
-      const g = gen;
+      const generation = gen;
+      const local = localProblems();
+      if (local.length) {
+        validatedSnapshot = null;
+        validOk = false;
+        setStatus("bad", local);
+        refreshButtons();
+        return;
+      }
       inFlight++;
       refreshButtons();
       try {
-        const res = await postJson(`${endpoint}/validate?${q}`, { text });
-        const data = await res.json();
-        if (g !== gen || mine !== seq || !ui) return; // closed/reopened, or a newer edit superseded this
-        if (!res.ok && !Array.isArray(data.problems)) {
+        const text = `${JSON.stringify(documentForSave(), null, 2)}\n`;
+        const response = await postJson(`${endpoint}/validate?${query}`, { text });
+        const result = await response.json();
+        if (generation !== gen || mine !== seq || !ui) return;
+        if (!response.ok && !Array.isArray(result.problems)) {
           validOk = false;
-          validatedText = null;
-          setStatus("bad", [data.error ?? `validation failed (HTTP ${res.status})`]);
+          validatedSnapshot = null;
+          setStatus("bad", [result.error ?? `Validation failed (HTTP ${response.status}).`]);
         } else {
-          validOk = !!data.ok;
-          validatedText = text;
-          showResult(data);
+          validOk = !!result.ok;
+          validatedSnapshot = current;
+          showResult(result);
         }
-      } catch (err) {
-        if (g !== gen || mine !== seq) return;
+      } catch (error) {
+        if (generation !== gen || mine !== seq) return;
         validOk = false;
-        validatedText = null;
-        setStatus("bad", [`could not reach the cockpit server to validate: ${errText(err)}`]);
+        validatedSnapshot = null;
+        setStatus("bad", [`Could not reach the cockpit server to validate: ${errorText(error)}`]);
       } finally {
-        if (g === gen) {
-          inFlight--; // a previous generation's count was already reset by open()
+        if (generation === gen) {
+          inFlight--;
           refreshButtons();
         }
       }
     }
 
-    /** @param {unknown} err */
-    function errText(err) {
-      return err instanceof Error ? err.message : String(err);
+    function errorText(error) {
+      return error instanceof Error ? error.message : String(error);
     }
 
     function onInput() {
       if (!ui) return;
-      seq++; // invalidate any in-flight validation for older text
+      seq++;
       validOk = false;
-      validatedText = null;
-      setStatus("pending", "validating…");
+      validatedSnapshot = null;
+      setStatus("pending", recoveryNeedsReset ? "Review the configuration notice before validation." : "Validation pending…");
       refreshButtons();
       clearTimeout(timer);
-      timer = window.setTimeout(() => void validateNow(), VALIDATE_DELAY_MS);
-    }
-
-    /** @param {string} text */
-    function setHint(text, warn = false) {
-      if (!ui) return;
-      ui.hint.textContent = text;
-      ui.hint.classList.toggle("warn", warn);
-    }
-
-    function onExample() {
-      if (!ui) return;
-      const key = ui.select.value;
-      ui.select.value = "";
-      if (!key || !(key in examples)) return;
-      const example = structuredClone(examples[key]);
-      let doc;
-      try {
-        doc = JSON.parse(ui.area.value);
-      } catch {
-        setHint("Fix the JSON syntax first; the editor cannot add an example to text it cannot parse.", true);
-        return;
-      }
-      if (doc === null || typeof doc !== "object" || Array.isArray(doc)) {
-        setHint("The config must be a JSON object before an example can be added.", true);
-        return;
-      }
-      if (doc[collection] === undefined) doc[collection] = [];
-      if (!Array.isArray(doc[collection])) {
-        setHint(`"${collection}" is not a list; fix it first.`, true);
-        return;
-      }
-      const taken = new Set(doc[collection].map((l) => l?.id));
-      const base = example.id;
-      let n = 2;
-      while (taken.has(example.id)) example.id = `${base}-${n++}`;
-      doc[collection].push(example);
-      ui.area.value = `${JSON.stringify(doc, null, 2)}\n`;
-      setHint(key === "bedrock" ? "Replace the placeholder region and profile with your own." : "");
-      onInput();
-      ui.area.focus();
+      timer = window.setTimeout(() => void validateNow(), validateDelay);
     }
 
     function onReset() {
-      if (!ui) return;
-      ui.area.value = defaultText;
-      setHint("");
-      // Saving must stay possible even when the defaults equal the loaded text.
+      if (!ui || !schema) return;
+      try {
+        model = hydrate(schema, JSON.parse(defaultText));
+      } catch {
+        setStatus("bad", ["The default configuration is unavailable."]);
+        return;
+      }
+      recoveryNeedsReset = false;
+      ui.recovery.hidden = true;
       forceDirty = true;
+      render();
+      ui.form.querySelector("input, select, button")?.focus();
       onInput();
-      ui.area.focus();
     }
 
     function requestClose() {
-      if (!ui) return;
-      if (isDirty() && !window.confirm(`Discard unsaved changes to the ${serverMode ? "server" : "launcher"} config?`))
-        return;
+      if (!ui || saving) return;
+      if ((isDirty() || forceDirty) && !window.confirm(`Discard unsaved changes to ${title.toLowerCase()}?`)) return;
       ui.dialog.close();
     }
 
     function onClosed() {
-      // The close event is queued, so it can arrive after a quick reopen; that open owns the state.
       if (ui?.dialog.open) return;
       clearTimeout(timer);
       seq++;
       gen++;
-      const back = opener;
+      const focusTarget = opener;
       opener = null;
-      if (back && typeof back.focus === "function" && document.contains(back)) back.focus();
+      if (focusTarget instanceof HTMLElement && document.contains(focusTarget)) focusTarget.focus();
     }
 
     async function doSave() {
       if (!ui || !canSave()) return;
-      const text = ui.area.value;
-      const g = gen;
+      const text = `${JSON.stringify(documentForSave(), null, 2)}\n`;
+      const generation = gen;
       saving = true;
-      seq++; // drop any pending validation; the save response is authoritative
+      seq++;
       clearTimeout(timer);
+      ui.form.inert = true;
+      ui.reset.disabled = true;
+      ui.close.disabled = true;
       refreshButtons();
-      setStatus("pending", "saving…");
+      setStatus("pending", "Saving…");
       try {
-        const res = await postJson(`${endpoint}?${q}`, { text });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.saved) {
-          if (g !== gen) {
-            // The dialog was closed (and maybe reopened) meanwhile; the file did change on disk.
+        const response = await postJson(`${endpoint}?${query}`, { text });
+        const result = await response.json().catch(() => ({}));
+        if (response.ok && result.saved) {
+          if (generation !== gen) {
             window.dispatchEvent(new CustomEvent(savedEvent));
             return;
           }
-          loadedText = text; // so closing does not ask about discarding
+          loadedSnapshot = snapshot();
           forceDirty = false;
           saving = false;
           ui.dialog.close();
           window.dispatchEvent(new CustomEvent(savedEvent));
           return;
         }
-        if (g !== gen) return;
+        if (generation !== gen) return;
         validOk = false;
-        validatedText = null;
-        if (Array.isArray(data.problems) && data.problems.length) {
-          showResult(data);
-        } else {
-          setStatus("bad", [data.error ?? `save failed (HTTP ${res.status})`]);
-        }
-      } catch (err) {
-        if (g !== gen) return;
-        setStatus("bad", [`could not reach the cockpit server to save: ${errText(err)}`]);
+        validatedSnapshot = null;
+        if (Array.isArray(result.problems) && result.problems.length) showResult(result);
+        else setStatus("bad", [result.error ?? `Save failed (HTTP ${response.status}).`]);
+      } catch (error) {
+        if (generation !== gen) return;
+        setStatus("bad", [`Could not reach the cockpit server to save: ${errorText(error)}`]);
       } finally {
-        if (g === gen) {
+        if (generation === gen) {
           saving = false;
+          ui.form.inert = false;
+          ui.reset.disabled = false;
+          ui.close.disabled = false;
           refreshButtons();
         }
       }
     }
 
-    /** @param {string} message */
     function showBlocked(message) {
       if (!ui) return;
-      ui.msg.textContent = message;
-      ui.msg.hidden = false;
+      ui.alert.hidden = false;
+      ui.alert.replaceChildren(make("p", "", message));
       ui.body.hidden = true;
       ui.save.hidden = true;
       ui.reset.hidden = true;
+      ui.close.focus();
+    }
+
+    function parseDocument(text, fallBackText) {
+      const parsed = JSON.parse(text);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The top level must be an object.");
+      const fallback = JSON.parse(fallBackText);
+      return { ...fallback, ...parsed };
     }
 
     async function open() {
       if (!ui) build();
       if (!ui || ui.dialog.open) return;
-      clearTimeout(timer); // a validate timer left by a previous session must not fire into this one
+      clearTimeout(timer);
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      loadedText = "";
+      schema = null;
+      model = null;
       defaultText = "";
+      loadedSnapshot = "";
+      forceDirty = false;
+      recoveryNeedsReset = false;
       validOk = false;
-      validatedText = null;
+      validatedSnapshot = null;
       inFlight = 0;
       saving = false;
-      forceDirty = false;
       seq++;
-      const g = ++gen;
-      ui.msg.hidden = true;
+      const generation = ++gen;
+      ui.alert.hidden = true;
+      ui.recovery.hidden = true;
       ui.body.hidden = false;
+      ui.form.inert = false;
       ui.save.hidden = false;
       ui.reset.hidden = false;
+      ui.reset.disabled = false;
+      ui.close.disabled = false;
       ui.isNew.hidden = true;
-      ui.path.textContent = "loading…";
-      ui.area.value = "";
-      ui.area.disabled = true;
-      ui.select.value = "";
-      setHint("");
-      setStatus("pending", "loading…");
+      ui.path.textContent = "Loading…";
+      ui.form.replaceChildren();
+      setStatus("pending", "Loading configuration…");
       refreshButtons();
       ui.dialog.showModal();
       try {
-        const res = await fetch(`${endpoint}?${q}`);
-        const data = await res.json().catch(() => ({}));
-        if (!ui || g !== gen) return; // closed or reopened while loading
-        if (!res.ok) {
+        const response = await fetch(`${endpoint}?${query}`);
+        const state = await response.json().catch(() => ({}));
+        if (!ui || generation !== gen) return;
+        if (!response.ok) {
           ui.path.textContent = "";
-          showBlocked(data.error ?? `could not load the config (HTTP ${res.status})`);
-          ui.close.focus();
+          showBlocked(state.error ?? `Could not load configuration (HTTP ${response.status}).`);
           return;
         }
-        loadedText = data.text ?? "";
-        defaultText = data.defaultText ?? "";
-        ui.path.textContent = data.path ?? "";
-        ui.isNew.hidden = !!data.exists;
-        forceDirty = !data.exists; // a file that is not on disk yet can be saved as-is
-        ui.area.disabled = false;
-        ui.area.value = loadedText;
-        ui.area.focus();
-        ui.area.setSelectionRange(0, 0);
-        ui.area.scrollTop = 0;
-        await validateNow();
-      } catch (err) {
-        if (!ui || g !== gen) return;
+        if (!state.schema || typeof state.schema !== "object") {
+          showBlocked("The cockpit server did not provide a configuration schema.");
+          return;
+        }
+        schema = state.schema;
+        defaultText = state.defaultText ?? "{}";
+        ui.path.textContent = state.path ?? "";
+        ui.isNew.hidden = !!state.exists;
+        forceDirty = !state.exists;
+        try {
+          const parsed = parseDocument(state.text ?? defaultText, defaultText);
+          const mismatches = shapeProblems(schema, parsed);
+          model = hydrate(schema, parsed);
+          if (state.tooLarge) {
+            showRecovery(
+              `This file is larger than the in-app editor limit (${64 * 1024} bytes). The form shows defaults; choosing them lets you replace the file without editing JSON.`,
+              "Use defaults",
+            );
+          } else if (mismatches.length) {
+            showRecovery(
+              `Some values do not match this configuration schema and are shown as defaults: ${mismatches.slice(0, 5).join(", ")}${mismatches.length > 5 ? ", and more" : ""}. Review the fields before saving.`,
+              "Use displayed values",
+            );
+          } else recoveryNeedsReset = false;
+        } catch (error) {
+          model = hydrate(schema, JSON.parse(defaultText));
+          showRecovery(
+            `This configuration cannot be shown as fields (${errorText(error)}). Choose defaults to replace it.`,
+            "Reset to defaults",
+            () => {
+              model = hydrate(schema, JSON.parse(defaultText));
+              render();
+            },
+          );
+        }
+        render();
+        loadedSnapshot = snapshot();
+        ui.form.querySelector("input, select, button")?.focus();
+        if (recoveryNeedsReset) setStatus("bad", ["Choose the recovery action above before saving."]);
+        else await validateNow();
+      } catch (error) {
+        if (!ui || generation !== gen) return;
         ui.path.textContent = "";
-        showBlocked(`Could not reach the cockpit server: ${errText(err)}`);
-        ui.close.focus();
+        showBlocked(`Could not reach the cockpit server: ${errorText(error)}`);
       }
     }
 
-    Object.assign(window, { [serverMode ? "CockpitServerConfigEditor" : "CockpitConfigEditor"]: { open } });
+    Object.assign(window, {
+      [serverMode ? "CockpitServerConfigEditor" : "CockpitConfigEditor"]: { open },
+    });
   }
 })();

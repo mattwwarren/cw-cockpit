@@ -93,11 +93,19 @@
   .tag.warn { color: #fff; background: var(--warn); border-color: var(--warn); }
 
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  #tabtools { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; background: var(--panel);
-              border-bottom: 1px solid var(--line); }
-  #tabtools select { min-width: 0; max-width: 100%; min-height: 34px; flex: 1 1 180px;
-    background: var(--bg); color: var(--fg); border: 1px solid var(--line); font: inherit; }
-  .tab[hidden] { display: none; }
+  #terminalresume { flex: none; width: 108px; min-height: 34px; align-self: flex-end;
+    margin: 6px 4px 0 0; background: var(--bg); color: var(--fg); border: 1px solid var(--line); font: inherit; }
+  .tab[hidden], .group-current[hidden] { display: none; }
+  .tabgroup { display: flex; align-items: stretch; flex: none; gap: 4px; padding: 0 6px 0 0;
+    margin-right: 6px; border-bottom: 2px solid var(--line); }
+  .tabgroup.contains-active { border-bottom-color: var(--accent); }
+  .tabgroup-toggle { display: flex; align-items: center; gap: 6px; min-height: 34px;
+    padding: 0 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
+    cursor: pointer; font: 12px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; }
+  .tabgroup-toggle:hover { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+  .group-label { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .group-count, .group-current { color: var(--muted); font-size: 11px; }
+  .tabgroup-members { display: flex; align-items: stretch; }
   #tabbar { display: flex; align-items: stretch; background: var(--panel); border-bottom: 2px solid var(--line);
             min-height: 42px; }
   #tabs { flex: 1; min-width: 0; display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden; padding: 6px 6px 0; gap: 0; }
@@ -115,6 +123,8 @@
   .tab .x { align-self: stretch; min-width: 30px; background: transparent; border: 0;
             border-left: 1px solid var(--line-soft); color: var(--muted); cursor: pointer; font-size: 16px; }
   .tab .x:hover { background: var(--warn); color: #fff; }
+  #tabs .tabmain { max-width: 240px; }
+  #tabs .tabmain > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .xterm-viewport { scrollbar-color: var(--line) var(--term-bg); }
   #panes { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--term-bg); }
   .tabview { position: absolute; inset: 0; padding: 4px; display: none; }
@@ -256,11 +266,7 @@
   </details>
   </div>
   <main>
-    <div id="tabtools">
-      <select id="tablocation" aria-label="Filter tabs by workspace location"><option value="">All workspace locations</option></select>
-      <select id="terminalresume" aria-label="Reopen detached terminal" title="Closing a tab detaches it; its terminal keeps running. Reopen it here." disabled><option value="">Reopen terminal…</option></select>
-    </div>
-    <div id="tabbar"><div id="tabs" role="tablist"></div><button id="addtab" type="button" title="New tab: pick a launcher" aria-label="new tab">+</button></div>
+    <div id="tabbar"><div id="tabs"></div><select id="terminalresume" aria-label="Reopen detached terminal" title="Reopen detached terminal" disabled><option value="">↶</option></select><button id="addtab" type="button" title="New tab: pick a launcher" aria-label="new tab">+</button></div>
     <div id="panes"><div id="empty">Pick a background session to attach.</div></div>
     <details id="servers">
       <summary>Servers</summary>

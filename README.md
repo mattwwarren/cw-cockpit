@@ -73,9 +73,12 @@ work), held by a **private tmux server** (`tmux -L cw-cockpit`, config in
 `tmux.conf`). You never see tmux: no status bar, no prefix key. Sessions survive
 closing the tab, restarting the app or server, and phone disconnects. Open tabs
 and splits are saved in window storage; closing a tab only detaches it. Use
-**Reopen terminal…** above the tabs to recover a detached terminal, grouped by
-its workspace directory. **All workspace locations** filters open tabs by
-location; a split tab appears for each location it contains. Server terminals
+**Reopen…** beside the tabs to recover a detached terminal, grouped by
+its workspace directory. Tabs sit in collapsible workspace groups in the tab
+strip. Click a path label to collapse or expand its tabs; long labels are
+shortened, with the full path available on hover and to assistive technology.
+Group disclosure state survives reload. A split tab belongs to its first pane's
+directory; collapsing its group leaves the active terminal on screen. Server terminals
 stay in the separate **Servers** panel. Your own tmux server is never touched.
 Needs `tmux` installed.
 

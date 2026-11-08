@@ -30,6 +30,12 @@ test("a tab that moves to another group is owned by that group's tablist only", 
     await openShell(c, "ws-a"); // U: first in the list, keeps ws-a's group alive
     await openShell(c, "ws-a"); // T: will move (second in the list, so its new group is reached after its old one)
     await openShell(c, "ws-b"); // V
+    // Focus mode folds ws-a 400 ms after the last open; wait for that, or the settle could fold it again
+    // right after the unfolding below.
+    await until(
+      "focus mode to fold ws-a",
+      async () => (await c.page.locator("#tabs .tabgroup.collapsed").count()) >= 1,
+    );
     // Unfold everything so every tablist is visible and owns its tabs.
     await c.page.evaluate(() => {
       for (const toggle of document.querySelectorAll("#tabs .tabgroup.collapsed .tabgroup-toggle"))

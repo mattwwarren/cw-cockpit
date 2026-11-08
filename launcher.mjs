@@ -411,6 +411,16 @@ export function slugOf(dirName) {
 }
 
 /**
+ * The environment for a process that runs a tmux client: the given env minus TMUX and TMUX_PANE.
+ * @param {NodeJS.ProcessEnv} source
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function tmuxClientEnv(source) {
+  const { TMUX: _tmux, TMUX_PANE: _pane, ...rest } = source;
+  return rest;
+}
+
+/**
  * @param {object} opts
  * @param {string} [opts.socket]
  * @param {string} opts.conf  tmux config file passed as `-f`.
@@ -422,8 +432,12 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
   // desktop-launched app) tmux replaces every non-ASCII character in its output,
   // and the control-character separator used by list(), with "_".
   const base = ["-u", "-L", socket, "-f", conf];
+  // A tmux client refuses to attach with "sessions should be nested with care" when TMUX is set
+  // and its tty matches one of the server's pane ttys (a recycled pty name is enough). The cockpit
+  // is often started from a cockpit terminal, so no client may inherit these. The panes' own
+  // TMUX/TMUX_PANE are set by tmux itself, so shells launched here are unaffected.
   /** @param {string[]} args */
-  const tmux = (args) => run("tmux", [...base, ...args]);
+  const tmux = (args) => run("tmux", [...base, ...args], { env: tmuxClientEnv(process.env) });
 
   async function list() {
     const fmt = [

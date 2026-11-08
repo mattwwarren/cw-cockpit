@@ -11,6 +11,7 @@ import {
   SERVER_CONFIG_SCHEMA,
   validateServerConfigText,
 } from "../server-config.mjs";
+import { collectionOf } from "./schema-helpers.mjs";
 
 let home;
 let root;
@@ -25,8 +26,9 @@ const preset = { id: "dev", label: "Dev", path: "project", command: ["node", "se
 
 test("server editor schema lists the server config fields", () => {
   assert.deepEqual(Object.keys(SERVER_CONFIG_SCHEMA.properties).sort(), [...SERVER_CONFIG_KEYS.top].sort());
-  assert.deepEqual(Object.keys(SERVER_CONFIG_SCHEMA.properties.servers.items.properties).sort(), [...SERVER_CONFIG_KEYS.server].sort());
-  assert.equal(SERVER_CONFIG_SCHEMA.properties.servers["x-editor-collection"], true);
+  const { collection, itemKeys } = collectionOf(SERVER_CONFIG_SCHEMA, "servers");
+  assert.deepEqual(itemKeys.sort(), [...SERVER_CONFIG_KEYS.server].sort());
+  assert.equal(collection["x-editor-collection"], true);
 });
 
 test("server defaults are empty and never contain launcher agents", async () => {

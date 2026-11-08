@@ -51,8 +51,7 @@ async function main() {
       preload: fileURLToPath(new URL("./desktop-preload.cjs", import.meta.url)),
     },
   });
-  if (process.platform !== "darwin")
-    nativeTheme.on("updated", () => win.setTitleBarOverlay(titleBarOverlayOptions()));
+  if (process.platform !== "darwin") nativeTheme.on("updated", () => win.setTitleBarOverlay(titleBarOverlayOptions()));
   app.setName("cw cockpit");
   const menuTemplate = desktopMenu({
     action: (name) => {
@@ -78,9 +77,7 @@ async function main() {
   ipcMain.on("cockpit:menu-popup", (event, name, x, y) => {
     if (event.sender !== win.webContents || typeof name !== "string") return;
     const template =
-      name === "all"
-        ? menuTemplate
-        : menuTemplate.find((item) => item.label?.replaceAll("&", "") === name)?.submenu;
+      name === "all" ? menuTemplate : menuTemplate.find((item) => item.label?.replaceAll("&", "") === name)?.submenu;
     if (!Array.isArray(template)) return;
     const menu = Menu.buildFromTemplate(template);
     menu.popup({

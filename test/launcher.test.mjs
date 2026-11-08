@@ -384,3 +384,30 @@ test("config key lists: every key normalizeConfig reads is in CONFIG_KEYS, and v
   assert.deepEqual(reads(/\bcfg\.(\w+)/g), [...CONFIG_KEYS.top].sort());
   assert.deepEqual(reads(/\bl\.(\w+)/g), [...CONFIG_KEYS.launcher].sort());
 });
+
+test("tmux clients never inherit TMUX or TMUX_PANE (the cockpit may be started from a cockpit terminal)", async () => {
+  const seen = [];
+  const run = async (_file, _args, opts) => {
+    seen.push(opts?.env);
+    return { stdout: "", stderr: "" };
+  };
+  const tmux = createTmux({ socket: "t-sock", conf: "/c/tmux.conf", run });
+  const saved = { TMUX: process.env.TMUX, TMUX_PANE: process.env.TMUX_PANE };
+  process.env.TMUX = "/tmp/fake-tmux-socket,1,0";
+  process.env.TMUX_PANE = "%0";
+  try {
+    await tmux.kill("cockpit-x");
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+  assert.ok(seen.length > 0);
+  for (const env of seen) {
+    assert.ok(env, "the runner gets an explicit env");
+    assert.equal(env.TMUX, undefined);
+    assert.equal(env.TMUX_PANE, undefined);
+    assert.equal(env.PATH, process.env.PATH, "the rest of the environment is kept");
+  }
+});

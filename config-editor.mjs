@@ -29,7 +29,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { errCode, errMessage, isJsonObject } from "./errors.mjs";
-import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig, RequestError } from "./launcher.mjs";
+import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
 /** @type {Record<string, unknown>} */

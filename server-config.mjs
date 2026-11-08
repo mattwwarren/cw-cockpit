@@ -16,7 +16,9 @@ export const SERVER_CONFIG_KEYS = {
 };
 
 /** @type {Record<string, unknown>} */
-export const SERVER_CONFIG_SCHEMA = JSON.parse(readFileSync(new URL("./server-config.schema.json", import.meta.url), "utf8"));
+export const SERVER_CONFIG_SCHEMA = JSON.parse(
+  readFileSync(new URL("./server-config.schema.json", import.meta.url), "utf8"),
+);
 
 export function defaultServerConfigText() {
   return `${JSON.stringify({ root: "~/workspace", servers: [] }, null, 2)}\n`;
@@ -66,8 +68,7 @@ async function parseServerConfig(text, { home = homedir() } = {}) {
     problems.push("the top level must be a JSON object");
     return result();
   }
-  for (const key of Object.keys(raw))
-    if (!SERVER_CONFIG_KEYS.top.includes(key)) problems.push(`unknown key "${key}"`);
+  for (const key of Object.keys(raw)) if (!SERVER_CONFIG_KEYS.top.includes(key)) problems.push(`unknown key "${key}"`);
   if (raw.$schema !== undefined && typeof raw.$schema !== "string") problems.push("$schema must be a string");
   if (raw.root !== undefined) {
     if (typeof raw.root !== "string" || !raw.root.trim()) problems.push("root must be a non-empty string");

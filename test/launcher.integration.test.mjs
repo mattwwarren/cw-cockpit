@@ -66,6 +66,10 @@ function startServer(extraEnv = {}) {
         // Without `tmux -u`, tmux replaces non-ASCII output (and control separators) with "_".
         LANG: "C",
         LC_ALL: "C",
+        // Started from inside a tmux pane (the cockpit's own terminals): tmux clients refuse to
+        // attach with "sessions should be nested with care" unless the server strips these.
+        TMUX: "/tmp/fake-tmux-socket,1,0",
+        TMUX_PANE: "%0",
         ...extraEnv,
       },
       stdio: ["ignore", "pipe", "pipe"],

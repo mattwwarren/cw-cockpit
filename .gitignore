@@ -2,3 +2,5 @@ node_modules/
 .venv/
 .claude/prep-pr-state.json
 .cw/
+.claude/worktrees/
+.superpowers/

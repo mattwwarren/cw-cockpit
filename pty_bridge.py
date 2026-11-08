@@ -68,6 +68,12 @@ def main() -> int:
     pid, master = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "xterm-256color"
+        if argv[0] == "tmux":
+            # Started from inside a tmux pane, a client refuses to attach ("sessions should be
+            # nested with care") whenever its tty matches one of the server's pane ttys, which a
+            # recycled pty name is enough to cause. Panes get their own TMUX from the server.
+            os.environ.pop("TMUX", None)
+            os.environ.pop("TMUX_PANE", None)
         os.execvp(argv[0], argv)
     set_size(master, rows, cols)
 

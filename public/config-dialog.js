@@ -289,8 +289,15 @@
     }
 
     function canSave() {
-      return !!ui && !recoveryNeedsReset && validOk && validatedSnapshot === snapshot() &&
-        (isDirty() || forceDirty) && inFlight === 0 && !saving;
+      return (
+        !!ui &&
+        !recoveryNeedsReset &&
+        validOk &&
+        validatedSnapshot === snapshot() &&
+        (isDirty() || forceDirty) &&
+        inFlight === 0 &&
+        !saving
+      );
     }
 
     function refreshButtons() {
@@ -484,7 +491,7 @@
         input.dataset.path = pathId([...path, index]);
         input.dataset.focusPath = pathId([...path, index]);
         input.setAttribute("aria-label", `${path.at(-1) === "command" ? "Argument" : "Value"} ${index + 1}`);
-        const itemSchema = index === 0 ? node.prefixItems?.[0] ?? node.items : node.items;
+        const itemSchema = index === 0 ? (node.prefixItems?.[0] ?? node.items) : node.items;
         if (itemSchema?.minLength) input.minLength = itemSchema.minLength;
         if (itemSchema?.pattern) input.pattern = itemSchema.pattern;
         row.appendChild(input);
@@ -644,12 +651,20 @@
             syncDefaultSelect();
           }
           const cardTitle = target.closest(".cfg-card")?.querySelector(".cfg-card-title");
-          if (cardTitle) cardTitle.textContent = model[collection][index]?.label || target.value || `${serverMode ? "Server command" : "Launcher"} ${Number(index) + 1}`;
+          if (cardTitle)
+            cardTitle.textContent =
+              model[collection][index]?.label ||
+              target.value ||
+              `${serverMode ? "Server command" : "Launcher"} ${Number(index) + 1}`;
         } else if (path.length === 3 && path[0] === collection && path[2] === "label") {
           const index = path[1];
           if (!serverMode) syncDefaultSelect();
           const cardTitle = target.closest(".cfg-card")?.querySelector(".cfg-card-title");
-          if (cardTitle) cardTitle.textContent = target.value || model[collection][index]?.id || `${serverMode ? "Server command" : "Launcher"} ${Number(index) + 1}`;
+          if (cardTitle)
+            cardTitle.textContent =
+              target.value ||
+              model[collection][index]?.id ||
+              `${serverMode ? "Server command" : "Launcher"} ${Number(index) + 1}`;
         }
       } else if (target.dataset.mapName || target.dataset.mapValue) {
         updateMapFromForm(target);
@@ -798,7 +813,8 @@
           const value = row.querySelector("[data-map-value]").value;
           if (!name && value) problems.push("Enter a name for each environment variable.");
           if (!name) continue;
-          if (pattern && !new RegExp(pattern).test(name)) problems.push(`Environment variable name “${name}” is not valid.`);
+          if (pattern && !new RegExp(pattern).test(name))
+            problems.push(`Environment variable name “${name}” is not valid.`);
           if (seen.has(name)) problems.push(`Environment variable “${name}” is listed more than once.`);
           seen.add(name);
         }
@@ -852,9 +868,16 @@
         return;
       }
       ui.alert.hidden = false;
-      const paragraph = make("p", "", `This file contains ${paths.length} setting${paths.length === 1 ? "" : "s"} not supported by this configuration schema. Remove them to save.`);
+      const paragraph = make(
+        "p",
+        "",
+        `This file contains ${paths.length} setting${paths.length === 1 ? "" : "s"} not supported by this configuration schema. Remove them to save.`,
+      );
       ui.alert.appendChild(paragraph);
-      const names = paths.slice(0, 5).map((path) => path.join(" → ")).join(", ");
+      const names = paths
+        .slice(0, 5)
+        .map((path) => path.join(" → "))
+        .join(", ");
       ui.alert.appendChild(make("p", "cfg-help", names + (paths.length > 5 ? " and more" : "")));
       const remove = makeButton("Remove unsupported settings");
       remove.addEventListener("click", () => {
@@ -965,7 +988,10 @@
       seq++;
       validOk = false;
       validatedSnapshot = null;
-      setStatus("pending", recoveryNeedsReset ? "Review the configuration notice before validation." : "Validation pending…");
+      setStatus(
+        "pending",
+        recoveryNeedsReset ? "Review the configuration notice before validation." : "Validation pending…",
+      );
       refreshButtons();
       clearTimeout(timer);
       timer = window.setTimeout(() => void validateNow(), validateDelay);
@@ -1061,7 +1087,8 @@
 
     function parseDocument(text, fallBackText) {
       const parsed = JSON.parse(text);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The top level must be an object.");
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+        throw new Error("The top level must be an object.");
       const fallback = JSON.parse(fallBackText);
       return { ...fallback, ...parsed };
     }

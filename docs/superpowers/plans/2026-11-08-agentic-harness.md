@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make modularity, design consistency, keyboard behaviour and accessibility *enforced by the merge gate*, then fix the operator's wave-1 UX defects and redesign the config editor on top of that harness.
+**Goal:** Make modularity, design consistency, keyboard behaviour and accessibility _enforced by the merge gate_, then fix the operator's wave-1 UX defects and redesign the config editor on top of that harness.
 
 **Architecture:** Front-end splits into native ES modules served from a token-prefixed static route; all raw design values move into one tokens stylesheet; new gate scripts (size budget, design tokens) and a hermetic Electron end-to-end suite (playwright-core + axe-core) join `scripts/ci-local.sh`. Feature tasks then land as small modules with e2e coverage.
 
@@ -86,7 +86,6 @@ The branch starts red: `scripts/ci-local.sh` fails at biome (main tip `e57a2f1` 
 - Test: `test/launcher.integration.test.mjs` (regression), plus a `pty_bridge.py` check if the existing tests cover its argv/env (read them)
 
 **Why the `$TMUX` fix:** the operator runs the dev build (and this gate) from inside a cockpit terminal, which sets `TMUX=/run/tmux/<uid>/cw-cockpit,…`. Every tmux client the server spawns then refuses with `sessions should be nested with care, unset $TMUX to force`, so attached terminals show that message instead of the session. Reproduced: `test/launcher.integration.test.mjs:531` ("an immediately exiting server retains diagnostics…") fails with exactly that output when run with `TMUX` set.
-
 - [ ] **Step 1: Failing regression test.** In `test/launcher.integration.test.mjs`, make the spawned server's env always include a fake `TMUX=/tmp/fake-tmux-socket,1,0` and `TMUX_PANE=%0` (so the suite proves the fix regardless of where it runs). Run `node --test test/launcher.integration.test.mjs` with `TMUX` unset in your shell → the attach/reconnect assertions FAIL with the nesting message.
 - [ ] **Step 2: Fix.** Strip `TMUX`/`TMUX_PANE` from the env passed to every tmux client process (`pty_bridge.py` before `execvp`/spawn of `tmux … attach-session`; `launcher.mjs` tmux command runner). Do not strip them from the user's launched shell's own environment beyond what tmux itself sets.
 - [ ] **Step 3:** Integration test → PASS.
@@ -135,7 +134,7 @@ assert.ok(!html.includes("<style"));
 
 - [ ] **Step 2:** Run `node --test test/static-modules.test.mjs` → FAIL (404s / `<style` present).
 - [ ] **Step 3: Implement the route.** In the request handler, **before** the query-token check at `server.mjs:~369`, match `^/m/([^/]+)/(.+)$` on the raw (undecoded) pathname. Responses carry `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Update `test/package.test.mjs` (pack-and-boot) so the new `public/styles/` (and, after Task 2, `public/lib|core|features/`) files are fetched through `/m/<token>/` from the packed copy. Add a `CLAUDE.md` "Things that bite" line: every `.js`/`.css` under `public/` is served to anyone holding the token, so never put secrets or server-only code there. Verify group 1 with the existing constant-time `tokenOk`; 403 on mismatch. Decode group 2, reject if it contains `\0`; resolve `join(publicDir, rel)`, `realpath` it, require the result to start with `realpath(publicDir) + sep`, require extension `.js` or `.css`; else 404. Same `ALLOWED_HOSTS` check as other routes. Cache header: `no-store` (dev tool; avoids stale modules after restart).
-- [ ] **Step 4: Extract CSS.** Move the `<style>` contents into the files above *verbatim*, except: every raw colour, `rgba(…)`, font-size px, z-index number and shadow becomes a `var(--…)` defined in `tokens.css` (keep the exact computed values — this task is no-visible-change). Keep the light/dark structure the current `:root` uses. Order the `<link>`s tokens → base → components.
+- [ ] **Step 4: Extract CSS.** Move the `<style>` contents into the files above _verbatim_, except: every raw colour, `rgba(…)`, font-size px, z-index number and shadow becomes a `var(--…)` defined in `tokens.css` (keep the exact computed values — this task is no-visible-change). Keep the light/dark structure the current `:root` uses. Order the `<link>`s tokens → base → components.
 - [ ] **Step 5:** Run `node --test test/static-modules.test.mjs` → PASS.
 - [ ] **Step 6: Visual parity check.** Before and after, run
   `COCKPIT_DESKTOP_PORT=0 COCKPIT_SMOKE=1 COCKPIT_SHOT=<scratch>/t1-{before,after}.png pnpm desktop` (stash the change for "before"), Read both PNGs, confirm they match. Also open the config dialog the same way with `COCKPIT_SMOKE_JS='document.getElementById("treeconfig").click()'`.
@@ -145,7 +144,7 @@ assert.ok(!html.includes("<style"));
 ### Task 2: Split `public/app.js` into modules; extract pure layout logic (no visible change)
 
 **Files:**
-- Modify: `public/app.js` (becomes wiring only), `public/index.html` (one `<script type="module" src="/m/__T__/app.js">`; xterm UMD tags stay as classic scripts *before* it; `config-dialog.js` stays a classic script for now but is served via `/m/__T__/config-dialog.js`)
+- Modify: `public/app.js` (becomes wiring only), `public/index.html` (one `<script type="module" src="/m/__T__/app.js">`; xterm UMD tags stay as classic scripts _before_ it; `config-dialog.js` stays a classic script for now but is served via `/m/__T__/config-dialog.js`)
 - Modify: `server.mjs` (drop now-unused `/app.js` and `/config-dialog.js` allowlist entries)
 - Modify: `tsconfig.json` only if needed for ESM in `public/` (keep `checkJs`)
 - Create: `public/lib/layout.js`, `public/core/{state,dom,store,api}.js`, `public/features/{rail,panes,tabs,persistence,tree,menu,servers}.js` (+ `desktop-chrome.js` holding the parked title-bar code from the top of today's `app.js`)
@@ -172,7 +171,10 @@ const leaf = (key) => ({ type: "leaf", pane: { key, kind: "tmux", sid: key, labe
 const split = (a, b) => ({ type: "split", dir: "row", ratio: 0.5, a, b });
 
 test("leavesOf walks splits left to right", () => {
-  assert.deepEqual(leavesOf(split(leaf("a"), split(leaf("b"), leaf("c")))).map((p) => p.key), ["a", "b", "c"]);
+  assert.deepEqual(
+    leavesOf(split(leaf("a"), split(leaf("b"), leaf("c")))).map((p) => p.key),
+    ["a", "b", "c"],
+  );
 });
 test("serializeNode → cleanSpec round-trips", () => {
   const spec = serializeNode(split(leaf("a"), leaf("b")));
@@ -191,11 +193,11 @@ test("specLeaves lists leaf specs in order", () => {
 });
 ```
 
-  The runtime fixtures above match `app.js:381`. For the serialized side, adjust field names (`k`, `id`, `d`, `r`, depth limit, the `dir` values `row`/`column` or whatever is used) to what the *current* `serializeNode`/`cleanSpec` produce — read them first; the test pins today's behaviour, it does not invent a new format.
+The runtime fixtures above match `app.js:381`. For the serialized side, adjust field names (`k`, `id`, `d`, `r`, depth limit, the `dir` values `row`/`column` or whatever is used) to what the _current_ `serializeNode`/`cleanSpec` produce — read them first; the test pins today's behaviour, it does not invent a new format.
 - [ ] **Step 2:** `node --test test/layout.test.mjs` → FAIL (module missing).
 - [ ] **Step 3: Move code.** Cut `app.js` along its existing section comments (`// ---------- tabs, panes, split layouts`, `layout persistence`, `cockpit-hosted terminals`, `workspace tree + launcher`, `launcher menu`, `launching`, `split a pane`, `+ button`, `tree gestures`). Move, don't rewrite; rename only where a name collides. Every resulting file ≤400 lines.
 - [ ] **Step 4:** `node --test test/layout.test.mjs` → PASS.
-- [ ] **Step 5: Behaviour parity.** Same before/after smoke screenshots as Task 1 Step 6, plus a manual-equivalent smoke via `COCKPIT_SMOKE_JS` that clicks a tree node's `⋯` and opens the launcher menu; the `SMOKE …` line counts must match before/after. Check the DevTools console is clean: run smoke with `COCKPIT_SMOKE_JS` that returns `window.__errors` after installing an `error` listener first thing in `app.js` *only for this check* (do not commit the listener).
+- [ ] **Step 5: Behaviour parity.** Same before/after smoke screenshots as Task 1 Step 6, plus a manual-equivalent smoke via `COCKPIT_SMOKE_JS` that clicks a tree node's `⋯` and opens the launcher menu; the `SMOKE …` line counts must match before/after. Check the DevTools console is clean: run smoke with `COCKPIT_SMOKE_JS` that returns `window.__errors` after installing an `error` listener first thing in `app.js` _only for this check_ (do not commit the listener).
 - [ ] **Step 6:** `scripts/ci-local.sh` → `GATE PASSED`.
 - [ ] **Step 7: Commit** — `git commit -m "Split the front end into single-purpose ES modules; extract pure layout logic with tests"`
 
@@ -236,7 +238,8 @@ test("ratcheted file now under budget must drop its entry", () => {
 test("ratchet entry for a missing file fails", () => {
   assert.match(sizeViolations([], { "gone.js": 900 })[0], /gone\.js.*remove/);
 });
-test("exact ratchet count passes", () => assert.deepEqual(sizeViolations([{ path: "big.js", lines: 900 }], { "big.js": 900 }), []));
+test("exact ratchet count passes", () =>
+  assert.deepEqual(sizeViolations([{ path: "big.js", lines: 900 }], { "big.js": 900 }), []));
 ```
 
 `test/design-tokens.test.mjs`:
@@ -248,7 +251,8 @@ import { tokenViolations } from "../scripts/lib/design-tokens.mjs";
 const css = (text, path = "public/styles/x.css") => tokenViolations([{ path, text }]);
 const js = (text, path = "public/features/x.js") => tokenViolations([{ path, text }]);
 
-test("tokens.css may hold raw values", () => assert.deepEqual(css(":root{--a:#fff;--z:5}", "public/styles/tokens.css"), []));
+test("tokens.css may hold raw values", () =>
+  assert.deepEqual(css(":root{--a:#fff;--z:5}", "public/styles/tokens.css"), []));
 test("hex colour in a component stylesheet fails", () => assert.equal(css(".a{color:#fff}").length, 1));
 test("rgba() fails", () => assert.equal(css(".a{box-shadow:0 0 0 rgba(0,0,0,.2)}").length, 1));
 test("hsl() fails", () => assert.equal(css(".a{color:hsl(0 0% 0%)}").length, 1));
@@ -257,14 +261,21 @@ test("raw font-size px fails", () => assert.equal(css(".a{font-size:13px}").leng
 test("raw px inside font shorthand fails", () => assert.equal(css(".a{font:600 11px/1 monospace}").length, 1));
 test("raw z-index fails", () => assert.equal(css(".a{z-index:20}").length, 1));
 test("var() and color-mix with vars pass", () =>
-  assert.deepEqual(css(".a{color:var(--fg);background:color-mix(in srgb,var(--accent) 10%,transparent);font:var(--font-meta)/1 monospace;z-index:var(--z-menu)}"), []));
+  assert.deepEqual(
+    css(
+      ".a{color:var(--fg);background:color-mix(in srgb,var(--accent) 10%,transparent);font:var(--font-meta)/1 monospace;z-index:var(--z-menu)}",
+    ),
+    [],
+  ));
 test("id selectors that look like hex are not colours", () => assert.deepEqual(css("#add,#cafe{color:var(--fg)}"), []));
 test("hex colour string in JS fails", () => assert.equal(js('const c = "#19191d";').length, 1));
 test("element.style colour write in JS fails", () => assert.equal(js("el.style.color = x;").length, 1));
 test("element.style geometry write passes", () =>
   assert.deepEqual(js("el.style.left = `${x}px`; el.style.flexBasis = '50%'; el.style.setProperty('--w', w);"), []));
-test("style.setProperty on a non-custom property fails", () => assert.equal(js("el.style.setProperty('color', c)").length, 1));
-test("inline style attribute in HTML fails", () => assert.equal(css('<div style="color:red">', "public/index.html").length, 1));
+test("style.setProperty on a non-custom property fails", () =>
+  assert.equal(js("el.style.setProperty('color', c)").length, 1));
+test("inline style attribute in HTML fails", () =>
+  assert.equal(css('<div style="color:red">', "public/index.html").length, 1));
 test("modern colour functions fail", () => {
   for (const v of ["oklch(70% 0.1 200)", "color(display-p3 1 0 0)", "lab(50% 40 59)", "lch(50% 40 59)", "hwb(0 0% 0%)"])
     assert.equal(css(`.a{color:${v}}`).length, 1, v);
@@ -283,7 +294,6 @@ test("CSS injected from a JS template string is checked", () =>
 ```
 
 Named colours: embed the full CSS Color 4 named-colour list (148 names, case-insensitive) in `scripts/lib/design-tokens.mjs`; before matching names, strip `var(...)` references from the value so custom-property names never match.
-
 - [ ] **Step 2:** `node --test test/size-budget.test.mjs test/design-tokens.test.mjs` → FAIL.
 - [ ] **Step 3: Implement `scripts/lib/size-budget.mjs`.**
 
@@ -301,7 +311,8 @@ export function sizeViolations(files, ratchet, limit = 400) {
     seen.add(path);
     const recorded = ratchet[path];
     if (recorded === undefined) {
-      if (lines > limit) out.push(`${path}: ${lines} lines > ${limit}. Split it by responsibility (see ARCHITECTURE.md).`);
+      if (lines > limit)
+        out.push(`${path}: ${lines} lines > ${limit}. Split it by responsibility (see ARCHITECTURE.md).`);
     } else if (lines <= limit) {
       out.push(`${path}: now ${lines} lines, within budget — remove its entry from scripts/size-budget.json.`);
     } else if (lines > recorded) {
@@ -322,7 +333,7 @@ export function sizeViolations(files, ratchet, limit = 400) {
 - [ ] **Step 6: Implement `scripts/lib/design-tokens.mjs`.** Rules:
   - Skip `public/styles/tokens.css`. Scope: `public/**/*.css`, `public/**/*.js`, `public/index.html`.
   - CSS (and `<style>` content inside HTML, which should no longer exist): strip `/* … */` comments; for each innermost `{…}` block, split declarations on `;`, split each at the first `:` into prop/value; on the **value** flag `#[0-9a-fA-F]{3,8}\b`, `\b(rgba?|hsla?)\(`, `\b(white|black)\b`; when prop is `font-size` or `font`, flag `\b\d+(\.\d+)?px\b`; when prop is `z-index`, flag `^\s*-?\d+\s*$`.
-  - JS: flag string literals matching `["'\`]#[0-9a-fA-F]{3,8}["'\`]` or containing `rgb(`/`rgba(`/`hsl(`; flag `\.style\.([a-zA-Z]+)\s*=` unless the prop is one of `left top right bottom width height maxWidth maxHeight minWidth minHeight transform flexBasis gridTemplateColumns gridTemplateRows`; flag `\.style\.setProperty\(\s*["'\`](?!--)`.
+  - JS: flag string literals matching `["'\`]#[0-9a-fA-F]{3,8}["'\`]`or containing`rgb(`/`rgba(`/`hsl(`; flag `\.style\.([a-zA-Z]+)\s*=`unless the prop is one of`left top right bottom width height maxWidth maxHeight minWidth minHeight transform flexBasis gridTemplateColumns gridTemplateRows`; flag `\.style\.setProperty\(\s*["'\`](?!--)`.
   - HTML: flag any `style="` attribute.
   - Each violation: `${path}:${line}: ${what} — use a token from public/styles/tokens.css (add one there if no role fits).`
 - [ ] **Step 7: Implement `scripts/check-design-tokens.mjs`** (CLI: same git listing pattern, scope above, exit 1 on violations).
@@ -337,9 +348,9 @@ run "design tokens (raw values only in tokens.css)" node scripts/check-design-to
 run "layering (lib <- core <- features <- app)" node scripts/check-layering.mjs
 ```
 
-  Also `.github/workflows/ci.yml`: `actions/checkout` with `fetch-depth: 0` so the merge base exists in CI.
+Also `.github/workflows/ci.yml`: `actions/checkout` with `fetch-depth: 0` so the merge base exists in CI.
 
-  Extend `test/gate-scripts.test.mjs` only if it asserts the exact step list (read it).
+Extend `test/gate-scripts.test.mjs` only if it asserts the exact step list (read it).
 - [ ] **Step 10:** `scripts/ci-local.sh` → `GATE PASSED`.
 - [ ] **Step 11: Commit** — `git commit -m "Gate: 400-line size budget with shrink-only ratchet, and raw design values only in tokens.css"`
 
@@ -374,8 +385,12 @@ import { assertAccessible } from "./axe.mjs";
 import { launchCockpit } from "./harness.mjs";
 
 let c;
-before(async () => { c = await launchCockpit({ workspaceDirs: ["alpha", "beta"] }); });
-after(async () => { await c?.close(); });
+before(async () => {
+  c = await launchCockpit({ workspaceDirs: ["alpha", "beta"] });
+});
+after(async () => {
+  await c?.close();
+});
 
 test("boots hermetically: tree shows the temp workspace, not the operator's", async () => {
   // children load asynchronously after the root row (app.js ~1872-1876)
@@ -404,7 +419,7 @@ test("launching a shell opens a tab with a live terminal", async () => {
 ```
 
 - [ ] **Step 3:** `pnpm test:e2e` → FAIL (harness missing).
-- [ ] **Step 4: Implement** `harness.mjs`, `axe.mjs`, the `COCKPIT_USER_DATA` hook in `main.mjs`. Seed `axe-allowlist.json` with exactly the violations the current UI produces (`[{ "label": "...", "id": "...", "target": "..." }]`), so the suite is green *and* every pre-existing problem is recorded for Task 10.
+- [ ] **Step 4: Implement** `harness.mjs`, `axe.mjs`, the `COCKPIT_USER_DATA` hook in `main.mjs`. Seed `axe-allowlist.json` with exactly the violations the current UI produces (`[{ "label": "...", "id": "...", "target": "..." }]`), so the suite is green _and_ every pre-existing problem is recorded for Task 10.
 - [ ] **Step 5:** `pnpm test:e2e` → PASS. Read the PNGs in `test-results/` and confirm they show the temp workspace (`alpha`, `beta`) and nothing from the operator's real workspace.
 - [ ] **Step 6: Gate** — `scripts/ci-local.sh`: add after the "tests" step `run "e2e: electron flows + axe (hermetic)" pnpm test:e2e`. The harness already fails loudly without a display/Xvfb; the gate must not skip e2e.
 - [ ] **Step 7:** `scripts/ci-local.sh` → `GATE PASSED`. Confirm `tmux -L cw-cockpit ls` output is unchanged by the run (operator's sessions untouched) and no `cockpit-e2e-*` tmux servers survive (`ls /tmp/tmux-$(id -u)/`).
@@ -439,6 +454,7 @@ Follow `.claude/skills/ui-change/SKILL.md`.
 
 **Interfaces:**
 - Produces (`public/lib/shortcuts.js`, pure data + helpers, no DOM):
+
   ```js
   /** @typedef {{id: string, label: string, menu: "File"|"Edit"|"View"|"Terminal"|"Window"|"Help"|null,
    *   keys: {linux: string, mac: string}, // Electron accelerator syntax, e.g. "Control+Tab", "Command+Q"
@@ -461,7 +477,7 @@ Behaviour contract (spec D-4, D-5, D-14):
 - **Open dialogs:** today's desktop-action handler returns early when a `dialog[open]` exists (`app.js:~1761`). Keep that for app-scope actions that would act behind a modal (new tab, split, close tab); main-scope shortcuts (quit/restart/zoom) are unaffected because they never reach the page.
 - **Tab order** for next/previous/goto: the main tab strip's **display order** — flatten each tab group's members in group order — **including tabs in folded groups** (replace the current `visibleTabs()` use at `app.js:~1661/1801-1811`). When focus is inside the servers drawer, next/previous keep today's behaviour of cycling server tabs.
 - **xterm:** `attachCustomKeyEventHandler` returns `false` for any event `matchShortcut` recognises (so xterm neither consumes nor cancels it) — the root-cause fix for Ctrl+Q / Ctrl+Tab being swallowed. Move Ctrl+Shift+C copy into the registry.
-- **Electron menu:** items built from the registry with the accelerator *shown* and `registerAccelerator: false` on every platform, so exactly one path fires per keypress. macOS stays unverified — list it in `UX-CONVENTIONS.md` Known gaps.
+- **Electron menu:** items built from the registry with the accelerator _shown_ and `registerAccelerator: false` on every platform, so exactly one path fires per keypress. macOS stays unverified — list it in `UX-CONVENTIONS.md` Known gaps.
 - Help → Keyboard Shortcuts text generated from the registry (replace the hand-written string in `main.mjs`).
 - Restart: `Ctrl+Alt+R` (scope main) → `app.relaunch(); app.quit()`; menu item File → "Restart Cockpit".
 
@@ -489,6 +505,7 @@ Follow `.claude/skills/ui-change/SKILL.md`.
 **Interfaces:**
 - Consumes: `cycleTab(delta, {cycling})`, `gotoTab(n)` from Task 6; the keyboard dispatcher must call `settleTabs()` on Ctrl `keyup` after a cycle.
 - Produces (`public/lib/tab-order.js`, pure):
+
   ```js
   // focus-mode state machine — pure, no timers. The caller (tabs.js) owns the
   // single setTimeout: when a Plan has scheduleIdleIn !== null it (re)arms a
@@ -500,6 +517,7 @@ Follow `.claude/skills/ui-change/SKILL.md`.
         onManualToggle(workspace: string, open: boolean) → void }
   // Plan = { unfold: string[], fold: string[], scheduleIdleIn: number|null }
   ```
+
   Workspace identity is `workspaceOf(tab)` (today `app.js:~1660`: the first leaf pane's `dir`). `openGroups` is the list of currently unfolded group workspaces. Rules (from the spec): a cycling switch → `{unfold:[target], fold:[], scheduleIdleIn:null}`; a non-cycling switch → `{unfold:[target], fold:[], scheduleIdleIn: settleMs}`; `onCycleEnd`/`onIdle` settle on the last switched-to workspace: if it differs from the previously settled one → `unfold:[settled]`, `fold:` every other entry of `openGroups`; same workspace → empty plan. **Startup/restore:** `initialWorkspace` is the restored active tab's workspace and counts as already settled — the saved fold state is applied as-is and nothing auto-folds until the operator settles into a different workspace. Manual toggles are recorded and respected until the next settle into a different workspace.
 
 Behaviour:
@@ -562,7 +580,6 @@ Behaviour (spec "Config editor — list + detail"):
 Follow `.claude/skills/ui-change/SKILL.md`.
 
 **Files:** whatever the findings touch; `test/e2e/axe-allowlist.json` (target: `[]`).
-
 - [ ] **Step 1:** Run `pnpm test:e2e`; list every allowlisted axe violation. Walk DESIGN.md's checklist against the running app (screenshots + keyboard-only pass: Tab through sidebar, tab strip, panes, servers drawer, menus, config editor; check visible focus everywhere, 24×24 targets, contrast of `--muted`/status colours on both themes, `aria-expanded`/`aria-selected` correctness, focus restoration after menus/dialogs).
 - [ ] **Step 2:** For each finding: add/extend an e2e assertion (or axe coverage of that state) that fails, fix it using tokens/shared components, confirm it passes. Remove the allowlist entry as each is fixed.
 - [ ] **Step 3:** Consistency pass: identical controls look and behave identically (all icon buttons share one component class; all menus share one; all dialogs share one; all status labels use one vocabulary). Consolidate duplicates into shared classes in the component stylesheets.

@@ -11,11 +11,10 @@ The UI lives in two oversized files (`public/app.js` ~1.9k lines,
 with values copy-pasted everywhere. Nothing verifies keyboard behaviour,
 accessibility, or rendered layout, so each session invents its own style and
 regressions are invisible. The operator wants to "fire features in" and have
-modularity, reuse, stability, consistency and accessibility *enforced*, not
+modularity, reuse, stability, consistency and accessibility _enforced_, not
 remembered.
 
 Concrete operator-reported defects (this wave):
-
 1. Tab bar overflow shows a raw scrollbar; no overflow arrows.
 2. Tab groups never fold; crowding grows without bound.
 3. Focused-pane outline is drawn inside the terminal and hides the last row
@@ -32,7 +31,6 @@ Concrete operator-reported defects (this wave):
 ### Harness (the enforcement layer)
 
 All enforcement lands in `scripts/ci-local.sh`, the existing single merge gate.
-
 - **Module layout.** Front-end becomes native ES modules under `public/` (no
   bundler): one module per concern (tabs, panes/layout, workspace tree, context
   menu, servers drawer, keyboard/shortcuts, storage, desktop chrome, config
@@ -73,7 +71,6 @@ All enforcement lands in `scripts/ci-local.sh`, the existing single merge gate.
 ### UX conventions (acceptance criteria for this wave and every later one)
 
 Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
-
 - Ctrl+Tab / Ctrl+Shift+Tab — next/previous tab, positional, wraps, includes
   tabs inside folded groups.
 - Ctrl+PageDown / Ctrl+PageUp — same as above (existing).
@@ -85,7 +82,7 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
 - Ctrl+= / Ctrl+- / Ctrl+0 — zoom in / out / reset.
 - Ctrl+, — edit launchers (existing).
 - Protected terminal keys — never bound by the app: Ctrl+A…Z without Shift
-  or Alt (except Ctrl+Q), Ctrl+[ ] \ , Alt+key **without Ctrl/Meta** (readline
+  or Alt (except Ctrl+Q), Ctrl+[] \ , Alt+key **without Ctrl/Meta** (readline
   Meta bindings), Esc, Tab, arrows, Home/End, PgUp/PgDn without Ctrl, F-keys
   except F11. Ctrl+Alt+key chords are allowed for app commands; Alt+F4 is owned
   by the OS/window manager and is not an app binding.
@@ -93,12 +90,11 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
   registered always reaches the terminal.
 
 Tabs:
-
 - Overflow: no visible scrollbar; left/right arrow buttons appear only when
   tabs overflow and disable at the ends; mouse wheel scrolls the strip; the
   active tab is always scrolled into view.
 - Middle-click on a tab closes (detaches) it.
-- Focus mode: when the active tab *settles* in a different workspace than the
+- Focus mode: when the active tab _settles_ in a different workspace than the
   previous settled one, that workspace's group unfolds and all others fold.
   Settling = Ctrl released after a Ctrl+Tab/Ctrl+PageUp/Down cycle, or 400 ms
   with no further switch for any other kind of switch. During a cycle the target
@@ -107,14 +103,12 @@ Tabs:
   works and is respected until the next settle into another workspace.
 
 Window chrome:
-
 - One app-drawn top row: menu buttons, drag region, and app-drawn minimize /
   maximize-restore / close buttons using the app's tokens and focus styles
   (Linux/Windows). macOS keeps native traffic lights.
 - Double-click on the drag region maximizes/restores.
 
 Panes:
-
 - Focus indicator never overlaps terminal content: the terminal's rows are
   fully visible in both focused and unfocused panes.
 

@@ -14,7 +14,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { CONFIG_KEYS } from "../launcher.mjs";
 import {
   CONFIG_SCHEMA,
   defaultConfigText,
@@ -23,6 +22,8 @@ import {
   saveConfigText,
   validateConfigText,
 } from "../config-editor.mjs";
+import { CONFIG_KEYS } from "../launcher.mjs";
+import { collectionOf } from "./schema-helpers.mjs";
 
 let tmp;
 let home;
@@ -38,8 +39,9 @@ const problemsOf = async (text) => (await validateConfigText(text, { home })).pr
 
 test("launcher editor schema exposes the same config keys the runtime reads", () => {
   assert.deepEqual(Object.keys(CONFIG_SCHEMA.properties).sort(), [...CONFIG_KEYS.top].sort());
-  assert.deepEqual(Object.keys(CONFIG_SCHEMA.properties.launchers.items.properties).sort(), [...CONFIG_KEYS.launcher].sort());
-  assert.equal(CONFIG_SCHEMA.properties.launchers["x-editor-collection"], true);
+  const { collection, itemKeys } = collectionOf(CONFIG_SCHEMA, "launchers");
+  assert.deepEqual(itemKeys.sort(), [...CONFIG_KEYS.launcher].sort());
+  assert.equal(collection["x-editor-collection"], true);
 });
 
 test("template: the default config text is valid JSON that validates clean", async () => {

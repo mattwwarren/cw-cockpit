@@ -157,18 +157,39 @@ const runGate = ({ dir, bin }) =>
     env: { PATH: bin },
   });
 
+const GATE_TOOLS = { node: "exit 0", pnpm: "exit 0", uv: "exit 0", tmux: "exit 0", python3: "exit 0" };
+const E2E_TOOLS = { Xvfb: "exit 0", xprop: "exit 0", icewm: "exit 0" };
+
 test("ci-local.sh: refuses to run without tmux (the integration test would silently skip)", () => {
-  const r = runGate(gateRepo("no-tmux", { node: "exit 0", pnpm: "exit 0", uv: "exit 0" }));
+  const { tmux: _tmux, ...withoutTmux } = { ...GATE_TOOLS, ...E2E_TOOLS };
+  const r = runGate(gateRepo("no-tmux", withoutTmux));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /missing required tool: tmux/);
 });
 
+for (const tool of ["python3", "Xvfb", "xprop"]) {
+  test(`ci-local.sh: refuses to run without ${tool} (e2e would fail late and loudly)`, () => {
+    const present = { ...GATE_TOOLS, ...E2E_TOOLS };
+    delete present[tool];
+    const r = runGate(gateRepo(`no-${tool}`, present));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, new RegExp(`missing required tool: ${tool}`));
+  });
+}
+
+test("ci-local.sh: refuses to run without a window manager, accepts either icewm or openbox", () => {
+  const { icewm: _icewm, ...noWm } = { ...GATE_TOOLS, ...E2E_TOOLS };
+  const none = runGate(gateRepo("no-wm", noWm));
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /missing required tool: a window manager \(icewm or openbox\)/);
+  const openbox = runGate(gateRepo("openbox", { ...noWm, openbox: "exit 0", pnpm: "exit 0" }));
+  assert.equal(openbox.status, 0, openbox.stderr);
+});
+
 test("ci-local.sh: stops at the first failing step and names it", () => {
-  const ok = "exit 0";
   const g = gateRepo("fail-fast", {
-    node: ok,
-    tmux: ok,
-    uv: ok,
+    ...GATE_TOOLS,
+    ...E2E_TOOLS,
     // install passes, biome fails, so nothing after biome may run
     pnpm: 'case "$*" in "exec biome"*) echo "biome says no" >&2; exit 1;; "exec tsc"*|test) echo "LATER STEP RAN" >&2;; esac; exit 0',
   });
@@ -181,8 +202,7 @@ test("ci-local.sh: stops at the first failing step and names it", () => {
 });
 
 test("ci-local.sh: all steps green prints GATE PASSED", () => {
-  const ok = "exit 0";
-  const r = runGate(gateRepo("all-green", { node: ok, tmux: ok, uv: ok, pnpm: ok }));
+  const r = runGate(gateRepo("all-green", { ...GATE_TOOLS, ...E2E_TOOLS }));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /GATE PASSED/);
 });

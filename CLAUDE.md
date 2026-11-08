@@ -6,8 +6,12 @@ for what it does; this file is only what is not obvious from the code.
 
 Global standards (`~/.claude/CLAUDE.md`) apply and are not repeated here.
 
-For interface development and review, follow [AGENTS.md](AGENTS.md) and the
-task-focused principles and acceptance checklist in [DESIGN.md](DESIGN.md).
+For interface development and review, follow [AGENTS.md](AGENTS.md), the
+task-focused principles and acceptance checklist in [DESIGN.md](DESIGN.md),
+[ARCHITECTURE.md](ARCHITECTURE.md) (module map, where code goes, the gates),
+[UX-CONVENTIONS.md](UX-CONVENTIONS.md), and the `ui-change` skill
+(`.claude/skills/ui-change/SKILL.md`). Any change under `public/` goes through
+that skill; `ux-reviewer` is the read-only reviewer agent.
 
 ## Quality Gates
 
@@ -22,8 +26,16 @@ GitHub Actions minutes may be unavailable on this account, so the local script i
 the source of truth and the workflow is a thin wrapper.
 - No suppression comments (`@ts-ignore`, `@ts-expect-error`, `biome-ignore`,
   `# noqa`, `# type: ignore`, ...) without explicit approval; the gate enforces it.
-- Server modules (`cw_feed.mjs`, `launcher.mjs`, `server.mjs`, `main.mjs`) are
-  `tsc --strict`. `public/app.js` and the tests are non-strict for now (#4).
+- Structure gates: every source file <= 400 lines (over-budget files in
+  `scripts/size-budget.json` may only shrink); raw colours, `font-size` px and
+  `z-index` numbers only in `public/styles/tokens.css`; layering `lib <- core <-
+  features <- app`. `test/e2e/axe-allowlist.json` may only shrink. See ARCHITECTURE.md.
+- The e2e step (`pnpm test:e2e`) runs the real Electron app on a private Xvfb plus
+  one of `icewm` / `openbox`, with an axe-core accessibility scan. It writes
+  screenshots to `test-results/<suite>/<name>.png` (git-ignored; `<suite>` is the test
+  file name without `.e2e.mjs`); read them.
+- Server modules (the root `*.mjs`: `cw_feed.mjs`, `launcher.mjs`, `server.mjs`, `main.mjs`, ...,
+  and `public/lib/shortcuts.js`, which `main.mjs` imports) are `tsc --strict`. The browser modules under `public/` and the tests are non-strict for now (#4).
 
 ## Things that bite
 
@@ -47,6 +59,17 @@ the source of truth and the workflow is a thin wrapper.
   runner) prints it as the literal text `\037`. `LIST_SEPARATOR` is U+241F.
   To reproduce CI locally use an `ubuntu:24.04` container (tmux 3.4); a Debian
   one has tmux 3.3a and hid the second bug.
+- **`public/` is served to anyone holding the token.** Every `.js`/`.css` under it is
+  reachable at `/m/<token>/<path>` (token in the path so relative ES-module imports
+  inherit it). Never put secrets or server-only code there.
+- **Front-end assets are served at `/m/<token>/…`**, not by query string: relative
+  ES-module imports inherit the token only from the path. Only `.js` and `.css`
+  really inside `public/` are served. A new stylesheet needs a `<link>` in
+  `public/index.html` using the `/m/__T__/` prefix; a new module is reached by import.
+- **`COCKPIT_USER_DATA` redirects Electron's storage** (and `COCKPIT_DESKTOP_PORT=0`
+  gives a fresh origin). Browser storage is keyed by origin, so without them a
+  test or smoke run reads and overwrites the operator's saved layout. The e2e
+  harness sets both; set them for any ad-hoc desktop run.
 - **Launcher security**: the browser sends only `{path, launcher}`; commands come
   from config as argv arrays; paths are realpath-contained in the workspace root;
   terminals are refused on a non-loopback bind unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.

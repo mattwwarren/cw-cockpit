@@ -20,17 +20,20 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      # The desktop shell is smoke-tested by hand (it needs a display); do not
-      # download a 100MB Electron binary just to lint and test.
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    # Electron binary download (scripts/ci-local.sh fetches it) + the end-to-end suite on a virtual display.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install tmux (the launcher integration test needs a real tmux)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux
+          # Full history: the size-budget ratchet is compared with the merge base.
+          fetch-depth: 0
+      - name: Install tmux, Xvfb, icewm, xprop and libXtst (the launcher test needs a real tmux; the e2e suite runs Electron on a private virtual display with a window manager, probes its readiness with xprop, and sends real X input through libXtst)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux xvfb icewm x11-utils libxtst6
+      # ubuntu-24.04 blocks unprivileged user namespaces, which Chromium's sandbox needs.
+      # Relax the runner instead of launching Electron with --no-sandbox.
+      - name: Allow Chromium's sandbox (unprivileged user namespaces)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

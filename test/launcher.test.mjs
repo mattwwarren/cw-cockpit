@@ -261,8 +261,28 @@ test("tmux.launch: set-option targets the pane form `=name:` (plain `=name` does
   const { calls, tmux } = fakeTmux();
   await tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: null, env: {} } });
   const sets = calls.filter((c) => c.includes("set-option"));
-  assert.equal(sets.length, 3);
+  assert.equal(sets.length, 4);
   for (const c of sets) assert.match(c[c.indexOf("-t") + 1], /^=cockpit-x-[0-9a-f]{4}:$/);
+});
+
+test("tmux server purpose survives listing and ordinary sessions remain terminals", async () => {
+  const { calls, tmux } = fakeTmux(() => ({
+    stdout: [
+      ["cockpit-a-1234", "dev", "Dev", "/w", "0", "1", "node", "server"].join(LIST_SEPARATOR),
+      ["cockpit-b-5678", "claude", "Claude", "/w", "0", "1", "claude", ""].join(LIST_SEPARATOR),
+    ].join("\n"),
+    stderr: "",
+  }));
+  await tmux.launch({
+    cwd: "/w/x",
+    launcher: { id: "dev", label: "Dev", command: ["node", "server.js"] },
+    purpose: "server",
+  });
+  assert.ok(calls.some((c) => c.includes("@cockpit_purpose") && c.at(-1) === "server"));
+  assert.deepEqual(
+    (await tmux.list()).map((s) => s.purpose),
+    ["server", "terminal"],
+  );
 });
 
 test("tmux.launch: a failure while the session is still alive surfaces the real error", async () => {
@@ -363,4 +383,31 @@ test("config key lists: every key normalizeConfig reads is in CONFIG_KEYS, and v
   const reads = (re) => [...new Set([...fn.matchAll(re)].map((m) => m[1]))].sort();
   assert.deepEqual(reads(/\bcfg\.(\w+)/g), [...CONFIG_KEYS.top].sort());
   assert.deepEqual(reads(/\bl\.(\w+)/g), [...CONFIG_KEYS.launcher].sort());
+});
+
+test("tmux clients never inherit TMUX or TMUX_PANE (the cockpit may be started from a cockpit terminal)", async () => {
+  const seen = [];
+  const run = async (_file, _args, opts) => {
+    seen.push(opts?.env);
+    return { stdout: "", stderr: "" };
+  };
+  const tmux = createTmux({ socket: "t-sock", conf: "/c/tmux.conf", run });
+  const saved = { TMUX: process.env.TMUX, TMUX_PANE: process.env.TMUX_PANE };
+  process.env.TMUX = "/tmp/fake-tmux-socket,1,0";
+  process.env.TMUX_PANE = "%0";
+  try {
+    await tmux.kill("cockpit-x");
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+  assert.ok(seen.length > 0);
+  for (const env of seen) {
+    assert.ok(env, "the runner gets an explicit env");
+    assert.equal(env.TMUX, undefined);
+    assert.equal(env.TMUX_PANE, undefined);
+    assert.equal(env.PATH, process.env.PATH, "the rest of the environment is kept");
+  }
 });

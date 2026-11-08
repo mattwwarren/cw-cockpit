@@ -62,9 +62,22 @@ test("package: the PTY bridge, tmux config, UI and launcher entry point are ship
     "pty_bridge.py",
     "tmux.conf",
     "bin/cw-cockpit.mjs",
+    // The desktop shell: main.mjs imports these, and the preload is loaded by path (so the import
+    // follower above cannot see it).
+    "desktop-preload.cjs",
+    "window-controls.mjs",
+    "main-actions.mjs",
+    "desktop-menu.mjs",
+    "ipc.mjs",
     "public/index.html",
     "public/app.js",
-    "public/config-dialog.js",
+    "public/lib/layout.js",
+    "public/core/state.js",
+    "public/features/panes.js",
+    "public/features/config-editor/index.js",
+    "public/styles/config-editor.css",
+    "public/styles/config-editor-list.css",
+    "public/styles/config-editor-form.css",
     "config.example.json",
     "package.json",
   ]) {
@@ -210,6 +223,17 @@ test("package: a hoisted install (dependencies BESIDE the package, not inside it
       const res = await get(url);
       assert.equal(res.status, 200, `${url} should be served from the hoisted layout`);
       assert.ok((await res.text()).length > 100, `${url} should not be empty`);
+    }
+    // Every packed front-end module and stylesheet is reachable through the token-path route.
+    const frontEnd = files.filter((f) => /^public\/.+\.(js|css)$/.test(f));
+    assert.ok(
+      frontEnd.some((f) => f.startsWith("public/styles/")),
+      "expected public/styles/ to be packed",
+    );
+    for (const f of frontEnd) {
+      const res = await fetch(`http://127.0.0.1:${port}/m/${token}/${f.slice("public/".length)}`);
+      assert.equal(res.status, 200, `${f} should be served at /m/<token>/`);
+      assert.ok((await res.text()).length > 0, `${f} should not be empty`);
     }
   } finally {
     child?.kill("SIGKILL");

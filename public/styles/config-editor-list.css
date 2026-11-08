@@ -1,0 +1,132 @@
+/* Config editor, left side: the General item and the launcher / server list with its buttons and menu. */
+/* ---- list ---- */
+.ce-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.ce-toolbar,
+.ce-confirm-row {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.ce-confirm-row {
+  background: color-mix(in srgb, var(--bad) 10%, var(--panel));
+  border-bottom-color: var(--bad);
+}
+.ce-confirm-text {
+  flex: 1 1 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ce-add-wrap {
+  position: relative;
+}
+.ce-menu {
+  position: absolute;
+  z-index: var(--z-overlay);
+  top: 100%;
+  left: 0;
+  min-width: 260px;
+  margin-top: var(--space-1);
+}
+.ce-menuitem {
+  display: block;
+  width: 100%;
+}
+.ce-listbox {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ce-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 52px;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line-soft);
+  border-left: 4px solid transparent;
+  cursor: pointer;
+}
+.ce-item-general {
+  border-bottom: 2px solid var(--line);
+}
+.ce-item:hover {
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+}
+.ce-item[aria-selected="true"] {
+  background: var(--bg);
+  border-left-color: var(--accent);
+}
+.ce-item-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.ce-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ce-item[aria-selected="true"] .ce-item-name {
+  font-weight: 600;
+}
+.ce-item-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-meta);
+  color: var(--muted);
+}
+.ce-default,
+.ce-flag {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  font-size: var(--font-micro);
+  line-height: 18px;
+}
+.ce-star {
+  color: var(--accent);
+}
+.ce-flag {
+  border-color: var(--bad);
+}
+.ce-flag::before {
+  content: "! " / "";
+  color: var(--bad);
+  font-weight: 700;
+}
+.ce-list-note,
+.ce-notice {
+  flex: none;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line-soft);
+}
+.ce-notice {
+  border-left: 4px solid var(--accent);
+  font-size: var(--font-label);
+}
+.ce-list-foot {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.ce-list-foot .ce-btn {
+  flex: 1;
+}

@@ -8,12 +8,22 @@
 
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { app, BrowserWindow, Menu, shell } from "electron";
+import { fileURLToPath } from "node:url";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { desktopMenu } from "./desktop-menu.mjs";
+import { createExitGuard } from "./exit-guard.mjs";
+import { isOwnOrigin, isWebUrl, onFromPage } from "./ipc.mjs";
+import { createMainActions } from "./main-actions.mjs";
 import { parsePreferredPort, pickPort } from "./ports.mjs";
+import { DESKTOP_ACTION_EVENT } from "./public/lib/events.js";
+import { registerWindowControls } from "./window-controls.mjs";
 
 // Not a top-level await: Electron holds 'ready' until an ESM entry finishes evaluating, so
 // awaiting whenReady() at the top level never resolves.
 async function main() {
+  // Tests point Electron's storage (layout, cookies, caches) at a temp dir so they never read or
+  // clobber the operator's. Must run before 'ready': the path is fixed once the app is ready.
+  if (process.env.COCKPIT_USER_DATA) app.setPath("userData", process.env.COCKPIT_USER_DATA);
   await app.whenReady();
 
   // A stable port keeps the window's origin, and so its saved pane layout, across launches
@@ -28,31 +38,77 @@ async function main() {
   await import("./server.mjs"); // reads the env above at import time
 
   const origin = `http://127.0.0.1:${port}`;
+  // No native title bar and no native window buttons: the page draws its own one-row title bar
+  // (menu, drag region, minimize / maximize / close). macOS keeps its native traffic lights.
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 520,
     minHeight: 400,
     title: "cw cockpit",
-    autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
+    autoHideMenuBar: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: fileURLToPath(new URL("./desktop-preload.cjs", import.meta.url)),
+    },
   });
-  Menu.setApplicationMenu(null);
+  registerWindowControls({ ipcMain, win, origin });
+  app.setName("cw cockpit");
+  // Quit, restart and every way of closing the window wait for the page to agree (unsaved editor changes).
+  const exitGuard = createExitGuard({ ipcMain, win, origin, forceExit: () => app.exit(0) });
+  win.on("close", exitGuard.onWindowClose);
+  const mainActions = createMainActions({ app, win, dialog, guarded: exitGuard.guarded });
+  // Keys: main-scope shortcuts are consumed here, before the page (or a terminal) sees them.
+  win.webContents.on("before-input-event", mainActions.handleInput);
+  // Clicks: main-scope ids run here; app-scope ids go to the page's dispatcher.
+  const menuTemplate = desktopMenu({
+    action: (id) => {
+      if (win.isDestroyed() || mainActions.run(id)) return;
+      void win.webContents
+        .executeJavaScript(
+          `window.dispatchEvent(new CustomEvent(${JSON.stringify(DESKTOP_ACTION_EVENT)}, { detail: ${JSON.stringify(id)} }))`,
+          true,
+        )
+        .catch((err) => console.error("Desktop action failed:", err));
+    },
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
+  const fromPage = { ipcMain, win, origin };
+  onFromPage(fromPage, "cockpit:app-action", (id) => {
+    if (typeof id === "string") mainActions.run(id); // run() refuses anything but a main-scope registry id
+  });
+  onFromPage(fromPage, "cockpit:menu-popup", (name, x, y) => {
+    if (typeof name !== "string") return;
+    const template =
+      name === "all" ? menuTemplate : menuTemplate.find((item) => item.label?.replaceAll("&", "") === name)?.submenu;
+    if (!Array.isArray(template)) return;
+    const menu = Menu.buildFromTemplate(template);
+    menu.popup({
+      window: win,
+      x: typeof x === "number" && Number.isFinite(x) ? Math.round(x) : 0,
+      y: typeof y === "number" && Number.isFinite(y) ? Math.round(y) : 0,
+    });
+  });
 
   // The window may only ever show our own origin; anything else opens in the
   // system browser (never inside a window that can reach the PTY socket).
   win.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(origin)) {
+    if (!isOwnOrigin(url, origin)) {
       event.preventDefault();
-      shell.openExternal(url);
+      if (isWebUrl(url)) shell.openExternal(url);
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (isWebUrl(url)) shell.openExternal(url);
     return { action: "deny" };
   });
 
-  await win.loadURL(`${origin}/?t=${token}`);
+  const desktopMenus = process.platform === "darwin" ? "" : "&desktopMenus=1";
+  await win.loadURL(`${origin}/?t=${token}${desktopMenus}`);
+  if (process.platform !== "darwin") win.setMenuBarVisibility(false);
 
   if (process.env.COCKPIT_SMOKE === "1") {
     await new Promise((r) => setTimeout(r, 11000)); // let the agents poll and the first cw refresh render

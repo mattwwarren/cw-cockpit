@@ -1,0 +1,181 @@
+/* workspace tree sidebar */
+#tree {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* macOS: native traffic lights at the left of the sidebar header (the menu is the native one) */
+html.native-traffic-lights {
+  --traffic-lights-inset: var(--traffic-lights-width);
+}
+#tree h1 {
+  font:
+    600 var(--font-label) / 1 ui-monospace,
+    "DejaVu Sans Mono",
+    monospace;
+  margin: 0;
+  padding: 0 0 0 calc(12px + var(--traffic-lights-inset));
+  -webkit-app-region: drag;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  min-height: var(--control-lg);
+  border-bottom: 2px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#tree h1 .hbtns {
+  align-self: stretch;
+  display: flex;
+}
+#treecollapse,
+#treeconfig {
+  align-self: stretch;
+  min-width: var(--control-lg);
+  font-size: var(--font-icon);
+}
+#treeopen:hover {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+#treeopen {
+  display: none;
+  width: var(--control-sm);
+  flex: none;
+  background: var(--panel);
+  border: 0;
+  border-right: 2px solid var(--line);
+  cursor: pointer;
+  padding: 10px 0;
+}
+#treeopen span {
+  writing-mode: vertical-rl;
+  font:
+    600 var(--font-meta) / 1 ui-monospace,
+    "DejaVu Sans Mono",
+    monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+body.tree-collapsed #tree {
+  display: none;
+}
+body.tree-collapsed #treeopen {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control-lg);
+  padding: 0 12px;
+  border: 0;
+}
+body.tree-collapsed #treeopen span {
+  writing-mode: horizontal-tb;
+  margin: 0;
+  flex: 1;
+  text-align: left;
+}
+#treemsg:empty {
+  display: none;
+}
+#treemsg {
+  padding: 6px 12px;
+  font-size: var(--font-label);
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  word-break: break-word;
+}
+#treemsg.bad {
+  color: var(--bad);
+}
+#treelist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex: 1;
+  background: var(--bg);
+  scrollbar-color: var(--line) var(--bg);
+  scrollbar-width: thin;
+}
+#treelist::-webkit-scrollbar {
+  width: 12px;
+}
+#treelist::-webkit-scrollbar:horizontal {
+  height: 0;
+}
+#treelist::-webkit-scrollbar-track {
+  background: var(--bg);
+  border-left: 1px solid var(--line-soft);
+}
+#treelist::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border: 3px solid var(--bg);
+}
+#treelist::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+.noderow {
+  display: flex;
+  border-bottom: 1px solid var(--line-soft);
+}
+.node {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-sm);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding-right: 8px;
+  padding-left: calc(8px + var(--depth, 0) * 14px); /* --depth is set per row by features/tree.js */
+  user-select: none;
+}
+.node:hover,
+.noderow.menuopen .node {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.node .caret {
+  width: 18px;
+  flex: none;
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--font-body);
+  line-height: 1;
+}
+.terminal-count[hidden] {
+  display: none;
+}
+.node .nname {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node.isroot .nname {
+  font:
+    600 var(--font-body) / 1.2 ui-monospace,
+    "DejaVu Sans Mono",
+    monospace;
+}
+.more {
+  flex: none;
+  min-width: 36px;
+}
+.nodeerr {
+  padding: 4px 12px;
+  font-size: var(--font-meta);
+  color: var(--bad);
+  border-bottom: 1px solid var(--line-soft);
+}
+/* See tabs.css: the no-drag exception for the header buttons. */
+#tree h1 button {
+  -webkit-app-region: no-drag;
+}

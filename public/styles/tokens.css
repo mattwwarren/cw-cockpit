@@ -1,0 +1,80 @@
+/* Design tokens: the only file that holds raw colours, font sizes, z-index numbers and shadows.
+   Components reference these through var(). */
+:root {
+  /* app-drawn title bar (desktop window): the one top row and its window buttons */
+  --menubar-height: 32px;
+  --window-button-width: 46px;
+  /* macOS: room for the native traffic lights at the left of the first row (unverified, no Mac) */
+  --traffic-lights-width: 72px;
+  --traffic-lights-inset: 0px;
+
+  --font-body: 16px;
+  --font-label: 14px;
+  --font-meta: 12px;
+  --font-micro: 11px;
+  --font-group: 15px; /* group legends in the config editor */
+  --font-heading: 18px; /* the selected item's heading in the config editor */
+  --font-term: 15px; /* terminal text; read from JS by panes.js */
+  /* glyph buttons (x, +, gear, more, collapse) */
+  --font-icon-sm: 16px;
+  --font-icon: 18px;
+  --font-icon-lg: 20px;
+
+  --bg: #f1f1ef;
+  --panel: #e4e4e1;
+  --fg: #1b1b1d;
+  --muted: #5d5d66;
+  --line: #7d7d87; /* structural rules: panel edges, tab boxes, buttons */
+  --line-soft: #c3c3ca; /* row separators */
+  --accent: #2a5ac8;
+  --working: #2a5ac8;
+  --idle: #7d7d87;
+  --done: #1f6f42;
+  --ok: var(--done);
+  --warn: #8f5600;
+  --bad: #b0301f;
+  --term-bg: #ffffff;
+  --term-fg: #1b1b1d;
+  --on-accent: #fff; /* text on accent, warn and bad fills */
+
+  --shadow-menu: 4px 4px 0 rgba(0, 0, 0, 0.25);
+  --backdrop: rgba(0, 0, 0, 0.58); /* behind modal dialogs */
+
+  --z-raised: 1;
+  --z-overlay: 2;
+  --z-menubar: 10;
+  --z-menu: 20;
+  --z-dialog: 30;
+
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 24px;
+  --target-min: 24px;
+  /* control heights: buttons and tabs, list and menu rows, header rows and touch-sized buttons */
+  --control-sm: 34px;
+  --control-md: 40px;
+  --control-lg: 44px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f0f11;
+    --panel: #19191d;
+    --fg: #e8e8ec;
+    --muted: #9a9aa6;
+    --line: #6a6a78;
+    --line-soft: #2e2e36;
+    --accent: #6c93f0;
+    --working: #6c93f0;
+    --idle: #7a7a88;
+    --done: #4fbf86;
+    --warn: #e0a030;
+    --bad: #ff6b5e;
+    --term-bg: #0a0a0c;
+    --term-fg: #e8e8ec;
+    --on-accent: #0f0f11; /* dark text: white fails on the light dark-theme fills */
+  }
+}

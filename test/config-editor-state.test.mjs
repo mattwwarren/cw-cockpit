@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createEditorState } from "../public/features/config-editor/state.js";
+import { hydrate, removeItem } from "../public/lib/config-doc.js";
+
+const sample = {
+  root: "/tmp/ws",
+  default: "a",
+  launchers: [
+    { id: "a", label: "Alpha", command: ["alpha"] },
+    { id: "b", label: "Beta", command: ["beta"] },
+  ],
+};
+
+/** An editor state with `raw` loaded as an existing, readable file. */
+function loaded(raw = sample, { exists = true, recovery = "" } = {}) {
+  const editor = createEditorState("launchers");
+  editor.load(hydrate(raw, "launchers").doc, { path: "/tmp/config.json", exists, recovery });
+  return editor;
+}
+
+/** What sync.js does when Save is clicked: remember what is sent. */
+const send = (/** @type {ReturnType<typeof loaded>} */ editor) => ({
+  text: editor.text(),
+  doc: structuredClone(editor.s.doc),
+});
+
+test("saving with no edits in flight leaves the editor clean", () => {
+  const editor = loaded();
+  editor.setLabel(/** @type {any} */ (editor.s.doc.items[0]), "Renamed");
+  assert.equal(editor.dirty(), true);
+  const sent = send(editor);
+  editor.markSaved(sent.text, sent.doc);
+  assert.equal(editor.dirty(), false);
+  assert.equal(editor.s.justSaved, true);
+});
+
+test("an edit made while Save is in flight stays unsaved", () => {
+  const editor = loaded();
+  const item = /** @type {any} */ (editor.s.doc.items[0]);
+  editor.setLabel(item, "First");
+  const sent = send(editor);
+  editor.setLabel(item, "Second"); // typed while the request is running
+  editor.markSaved(sent.text, sent.doc);
+  assert.equal(editor.dirty(), true, "the newer text was never written");
+  assert.equal(editor.s.justSaved, false);
+  editor.revert();
+  assert.equal(editor.s.doc.items[0]?.label, "First", "Revert goes back to what was actually saved");
+});
+
+test("a saved item's id stops following its name", () => {
+  const editor = loaded();
+  const item = editor.add();
+  assert.equal(item.idAuto, true);
+  editor.setLabel(item, "Tool");
+  assert.equal(item.id, "tool");
+  const sent = send(editor);
+  editor.markSaved(sent.text, sent.doc);
+  assert.equal(item.idAuto, false);
+  editor.setLabel(item, "Renamed");
+  assert.equal(item.id, "tool");
+});
+
+test("a missing file is a pristine first run; an unreadable one needs its replacement saved", () => {
+  assert.equal(loaded(sample, { exists: false }).dirty(), false);
+  assert.equal(loaded(sample, { recovery: "not JSON" }).dirty(), true);
+});
+
+test("Revert and load start a new epoch so per-item memory can be dropped", () => {
+  const editor = loaded();
+  const first = editor.s.epoch;
+  editor.revert();
+  assert.ok(editor.s.epoch > first);
+});
+
+test("removeItem with an unknown key removes nothing", () => {
+  const { doc } = hydrate(sample, "launchers");
+  assert.equal(removeItem(doc, "item-nope", "launchers"), null);
+  assert.equal(doc.items.length, 2);
+});

@@ -1,0 +1,32 @@
+// The cockpit's one shared mutable state object. Modules read and write `state.x`; there is no
+// module-level `let` shared across modules (module-private state stays private in its own file).
+
+export const LAN_TERMINALS_OFF = "terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)";
+
+export const state = {
+  // A tab holds a layout tree of panes. Leaf = one terminal pane; split = two
+  // children and a draggable divider. Every pane owns its own xterm + WebSocket.
+  //   pane: {key, kind, sid, label, dir, tab, node, el, dot, labelEl, body, host, banner, term, fit, ro, ws, input, mounted, closed}
+  //   node: {type:"leaf", pane, el, parent} | {type:"split", dir:"row"|"col", ratio, a, b, el, parent}
+  panes: new Map(), // key -> pane (every pane that is in a layout, mounted or not)
+  tabList: [], // {el, main, dot, label, view, root, focus}
+  activeTab: null,
+  agents: [],
+  // Restore waits until each source has been ATTEMPTED once (settled), whether or not it
+  // succeeded: otherwise a user without `claude` (/api/agents answers 502) never restores
+  // or saves a layout. The *Ok flags say which sources can be trusted as "session gone".
+  agentsOk: false,
+  agentsSettled: false,
+  terminalsOk: false,
+  terminalsSettled: false,
+  launchersSettled: false,
+  restored: false,
+  restoreSince: null, // when every source first settled (starts the restore grace period)
+  layoutFrozen: false, // see restoreLayout(): saved panes were skipped, never overwrite storage
+  cw: { ready: false, stale: true, clients: [], sources: {} },
+  terminals: [], // cockpit-hosted tmux sessions
+  launchInfo: { root: "", default: null, launchers: [], shellAccess: true, warnings: [] },
+  launchRoot: "workspace",
+  menuPath: null, // tree path whose launcher menu is open (the tree highlights that row)
+  serverFocus: null, // the server pane shown in the Servers drawer
+};

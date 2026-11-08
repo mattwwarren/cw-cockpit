@@ -15,13 +15,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import {
+  CONFIG_SCHEMA,
   defaultConfigText,
   MAX_CONFIG_BYTES,
   readEditorState,
   saveConfigText,
   validateConfigText,
 } from "../config-editor.mjs";
-import { RequestError } from "../launcher.mjs";
+import { CONFIG_KEYS } from "../launcher.mjs";
+import { collectionOf } from "./schema-helpers.mjs";
 
 let tmp;
 let home;
@@ -34,6 +36,13 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const good = (extra = {}) => JSON.stringify({ root: join(home, "workspace"), ...extra });
 const problemsOf = async (text) => (await validateConfigText(text, { home })).problems.join(" | ");
+
+test("launcher editor schema exposes the same config keys the runtime reads", () => {
+  assert.deepEqual(Object.keys(CONFIG_SCHEMA.properties).sort(), [...CONFIG_KEYS.top].sort());
+  const { collection, itemKeys } = collectionOf(CONFIG_SCHEMA, "launchers");
+  assert.deepEqual(itemKeys.sort(), [...CONFIG_KEYS.launcher].sort());
+  assert.equal(collection["x-editor-collection"], true);
+});
 
 test("template: the default config text is valid JSON that validates clean", async () => {
   const text = defaultConfigText();
@@ -290,9 +299,13 @@ test("read: no file gives the template and exists=false; a file gives its text",
   assert.equal(present.path, p);
 });
 
-test("read: a file larger than the editor accepts is a clear 413, not a truncated edit", async () => {
+test("read: a file larger than the editor limit offers defaults without truncating it", async () => {
   const p = path("huge");
   mkdirSync(join(p, ".."), { recursive: true });
   writeFileSync(p, "x".repeat(MAX_CONFIG_BYTES + 1));
-  await assert.rejects(readEditorState(p), (err) => err instanceof RequestError && err.status === 413);
+  const state = await readEditorState(p);
+  assert.equal(state.exists, true);
+  assert.equal(state.tooLarge, true);
+  assert.equal(state.text, defaultConfigText());
+  assert.equal(readFileSync(p, "utf8").length, MAX_CONFIG_BYTES + 1, "the original file is left intact until save");
 });

@@ -1,0 +1,78 @@
+// Shared setup for the config editor e2e files: the launch, the two config files every test starts
+// from, and the locators and waits the tests use. Not a test file itself.
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { until } from "./flows.mjs";
+import { launchCockpit } from "./harness.mjs";
+
+/** @typedef {import("./flows.mjs").Cockpit} Cockpit */
+/** @typedef {string | RegExp} Name */
+
+export const LAUNCHERS = [
+  { id: "sh", label: "Shell", command: ["sh"] },
+  { id: "alt", label: "Alternate", command: ["sh", "-c", "true"] },
+  { id: "login", label: "Login", command: null },
+];
+export const SERVERS = [{ id: "dev", label: "Dev", path: "", command: ["sleep", "1"] }];
+
+/** @type {Cockpit | null} */
+let current = null;
+const cockpit = () => {
+  if (!current) throw new Error("launch() first");
+  return current;
+};
+
+/** Starts the app for one test file. */
+export async function launch() {
+  current = await launchCockpit({ launchers: LAUNCHERS, servers: SERVERS });
+  return current;
+}
+
+/** Before every test: close what a failed test left open, restore the window, rewrite both files. */
+export async function reset() {
+  const c = cockpit();
+  await c.page.evaluate(() => {
+    for (const d of document.querySelectorAll("dialog.ce")) if (d instanceof HTMLDialogElement) d.close();
+  });
+  await c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1280, 800));
+  await until("the window to be wide", async () => (await c.page.evaluate(() => window.innerWidth)) > 900);
+  writeFileSync(configFile("config.json"), JSON.stringify({ root: c.root, default: "sh", launchers: LAUNCHERS }));
+  writeFileSync(configFile("servers.json"), JSON.stringify({ root: c.root, servers: SERVERS }));
+}
+
+export const configFile = (/** @type {string} */ name) => join(dirname(cockpit().root), name);
+const read = (/** @type {string} */ name) => JSON.parse(readFileSync(configFile(name), "utf8"));
+export const saved = () => read("config.json");
+export const savedServers = () => read("servers.json");
+export const savedIds = () => saved().launchers.map((/** @type {{ id: string }} */ l) => l.id);
+
+export const dialog = () => cockpit().page.getByRole("dialog", { name: "Launchers" });
+export const listbox = (/** @type {import("playwright-core").Locator} */ scope) => scope.getByRole("listbox");
+export const option = (/** @type {Name} */ name) => listbox(dialog()).getByRole("option", { name });
+export const field = (/** @type {string} */ label) => dialog().getByLabel(label, { exact: true });
+export const button = (/** @type {string} */ name) => dialog().getByRole("button", { name, exact: true });
+export const names = () => listbox(dialog()).getByRole("option").locator(".ce-item-name").allTextContents();
+export const focusedText = () => cockpit().page.evaluate(() => document.activeElement?.textContent ?? "");
+export const focusedId = () => cockpit().page.evaluate(() => document.activeElement?.id);
+export const textOf = async (/** @type {import("playwright-core").Locator} */ locator) =>
+  (await locator.textContent()) ?? "";
+
+/** Waits until the editor has validated what is on screen, then reports whether Save is enabled. */
+export async function saveEnabled(dlg = dialog(), name = "Save") {
+  await until("validation to settle", () =>
+    dlg.evaluate((d) => {
+      const state = d.querySelector(".ce-status")?.getAttribute("data-validity");
+      return state !== "checking" && state !== "pending";
+    }),
+  );
+  return dlg.getByRole("button", { name, exact: true }).isEnabled();
+}
+
+/** Opens the launcher editor from the gear and waits until it has loaded and validated. */
+export async function openEditor() {
+  await cockpit().page.locator("#treeconfig").click();
+  await dialog().waitFor();
+  await listbox(dialog()).waitFor();
+  await saveEnabled();
+}

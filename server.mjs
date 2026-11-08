@@ -18,10 +18,10 @@ import { readFile, realpath } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import { readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
+import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import {
@@ -33,6 +33,12 @@ import {
   resolveInRoot,
   SESSION_RE,
 } from "./launcher.mjs";
+import {
+  defaultServerConfigText,
+  loadServerConfig,
+  SERVER_CONFIG_SCHEMA,
+  validateServerConfigText,
+} from "./server-config.mjs";
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -60,6 +66,8 @@ const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`, `127.0.0.
 const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
 
 const CONFIG_PATH = process.env.COCKPIT_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "config.json");
+const SERVER_CONFIG_PATH =
+  process.env.COCKPIT_SERVER_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "servers.json");
 const TMUX_SOCKET = process.env.COCKPIT_TMUX_SOCKET ?? "cw-cockpit";
 const IS_LOOPBACK = HOST === "localhost" || HOST === "::1" || HOST.startsWith("127.");
 // A plain-terminal launch is a shell. Over the LAN that is one leaked token
@@ -87,8 +95,6 @@ const JS = "text/javascript; charset=utf-8";
 /** @type {Record<string, [path: string, contentType: string] | undefined>} */
 const STATIC = {
   "/": [appFile("public/index.html"), "text/html; charset=utf-8"],
-  "/app.js": [appFile("public/app.js"), JS],
-  "/config-dialog.js": [appFile("public/config-dialog.js"), JS],
   "/vendor/xterm.js": [vendorFile("@xterm/xterm", "lib/xterm.js"), JS],
   "/vendor/xterm.css": [vendorFile("@xterm/xterm", "css/xterm.css"), "text/css; charset=utf-8"],
   "/vendor/addon-fit.js": [vendorFile("@xterm/addon-fit", "lib/addon-fit.js"), JS],
@@ -101,6 +107,52 @@ function tokenOk(candidate) {
   const a = Buffer.from(candidate);
   const b = Buffer.from(TOKEN);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+const MODULE_ROUTE = /^\/m\/([^/]+)\/(.+)$/;
+const MODULE_TYPES = new Map([
+  [".js", JS],
+  [".css", "text/css; charset=utf-8"],
+]);
+
+/**
+ * Serves `/m/<token>/<path under public/>`: the front-end's ES modules and stylesheets. The token
+ * is in the path, not the query, so a module's relative imports inherit it. Only `.js` and `.css`
+ * that really live inside `public/` are served (realpath-contained, so a symlink cannot escape).
+ * Everything under public/ is readable by anyone holding the token: never put secrets there.
+ * @param {ServerResponse} res
+ * @param {string} token candidate token from the URL
+ * @param {string} rawRel the still-percent-encoded path under public/
+ */
+async function serveModule(res, token, rawRel) {
+  if (!tokenOk(token)) {
+    res.writeHead(403).end("forbidden");
+    return;
+  }
+  const notFound = () => res.writeHead(404).end("not found");
+  let rel;
+  try {
+    rel = decodeURIComponent(rawRel);
+  } catch {
+    return notFound();
+  }
+  const type = MODULE_TYPES.get(extname(rel));
+  if (rel.includes("\0") || !type) return notFound();
+  try {
+    const publicDir = await realpath(appFile("public"));
+    const file = await realpath(join(publicDir, rel));
+    if (!file.startsWith(publicDir + sep)) return notFound();
+    const body = await readFile(file);
+    res.writeHead(200, {
+      "content-type": type,
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    });
+    res.end(body);
+  } catch {
+    notFound();
+  }
 }
 
 // One `claude agents --json` at a time, result shared for 2s: the cockpit
@@ -236,12 +288,59 @@ async function handleLauncherApi(req, res, url) {
     !path.startsWith("/api/launch") &&
     !path.startsWith("/api/tree") &&
     !path.startsWith("/api/terminals") &&
-    !path.startsWith("/api/config")
+    !path.startsWith("/api/config") &&
+    !path.startsWith("/api/servers") &&
+    !path.startsWith("/api/server-config")
   ) {
     return false;
   }
   try {
-    if (path === "/api/launchers") {
+    if (path === "/api/servers") {
+      const cfg = await loadServerConfig(SERVER_CONFIG_PATH);
+      const servers = await Promise.all(
+        cfg.servers.map(async (s) => ({
+          id: s.id,
+          label: s.label,
+          path: s.path,
+          available: await commandAvailable(s.command),
+        })),
+      );
+      sendJson(res, 200, { root: cfg.root, servers, warnings: cfg.warnings, shellAccess: SHELL_ACCESS });
+    } else if (path === "/api/servers/launch") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      const body = await readJson(req);
+      const cfg = await loadServerConfig(SERVER_CONFIG_PATH);
+      const preset = cfg.servers.find((s) => s.id === body.server);
+      if (!preset) throw new RequestError(`unknown server command ${JSON.stringify(body.server)}`);
+      const { abs } = await resolveInRoot(cfg.root, preset.path);
+      if (!(await commandAvailable(preset.command)))
+        throw new RequestError(`${preset.command?.[0]} was not found on PATH`);
+      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher: preset, purpose: "server" }));
+    } else if (path === "/api/server-config" && req.method !== "POST") {
+      requireShellAccess();
+      sendJson(
+        res,
+        200,
+        await readEditorState(SERVER_CONFIG_PATH, {
+          defaultText: defaultServerConfigText(),
+          schema: SERVER_CONFIG_SCHEMA,
+        }),
+      );
+    } else if (path === "/api/server-config/validate") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      sendJson(res, 200, await validateServerConfigText((await readJson(req, CONFIG_BODY_MAX)).text));
+    } else if (path === "/api/server-config") {
+      requireSameOriginJsonPost(req);
+      requireShellAccess();
+      const { saved, validation } = await saveConfigText(
+        SERVER_CONFIG_PATH,
+        (await readJson(req, CONFIG_BODY_MAX)).text,
+        { validate: validateServerConfigText },
+      );
+      sendJson(res, saved ? 200 : 400, { saved, ...validation });
+    } else if (path === "/api/launchers") {
       const cfg = await loadConfig(CONFIG_PATH);
       const launchers = await Promise.all(
         cfg.launchers.map(async (l) => ({
@@ -282,7 +381,7 @@ async function handleLauncherApi(req, res, url) {
     } else if (path === "/api/config" && req.method !== "POST") {
       // The config defines what the launcher runs (and may hold env secrets): same gate as launching.
       requireShellAccess();
-      sendJson(res, 200, await readEditorState(CONFIG_PATH));
+      sendJson(res, 200, await readEditorState(CONFIG_PATH, { schema: CONFIG_SCHEMA }));
     } else if (path === "/api/config/validate") {
       requireSameOriginJsonPost(req);
       requireShellAccess();
@@ -311,6 +410,12 @@ async function handleLauncherApi(req, res, url) {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
+  // Matched on the raw request path: URL parsing would already have collapsed "/../".
+  const moduleMatch = MODULE_ROUTE.exec((req.url ?? "").split(/[?#]/, 1)[0] ?? "");
+  if (moduleMatch && req.method === "GET" && ALLOWED_HOSTS.has(req.headers.host ?? "")) {
+    await serveModule(res, moduleMatch[1] ?? "", moduleMatch[2] ?? "");
+    return;
+  }
   if (!ALLOWED_HOSTS.has(req.headers.host ?? "") || !tokenOk(url.searchParams.get("t"))) {
     res.writeHead(403).end("forbidden");
     return;

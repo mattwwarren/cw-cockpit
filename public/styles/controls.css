@@ -1,0 +1,60 @@
+/* Shared controls: one look and one hover for every glyph button that acts on a row, tab or pane
+   (close, more, split, settings, collapse, new tab, scroll). Components set only size and placement.
+   Add `iconbtn` to such a button; `iconbtn-close` when it closes or detaches something;
+   `iconbtn-boxed` when it stands alone on a bar instead of ending a row. */
+.iconbtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--line-soft);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: var(--font-icon-sm);
+}
+.iconbtn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.iconbtn-close:hover:not(:disabled) {
+  background: var(--warn);
+}
+/* the same button standing alone on a bar (new tab, scroll arrows, server settings): a full box */
+.iconbtn-boxed {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.iconbtn-boxed:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+/* Menus (the launcher menu, the config editor's Add menu): a framed box, every item a boxed target
+   that inverts on hover and keyboard focus. Components set position and the item's inner layout. */
+.menu {
+  background: var(--panel);
+  border: 2px solid var(--line);
+  box-shadow: var(--shadow-menu);
+}
+.menu button {
+  min-height: var(--control-md);
+  text-align: left;
+  background: var(--bg);
+  color: var(--fg);
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+}
+.menu button:last-child {
+  border-bottom: 0;
+}
+.menu button:hover:not(:disabled),
+.menu button:focus-visible {
+  background: var(--fg);
+  color: var(--bg);
+}
+.menu button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}

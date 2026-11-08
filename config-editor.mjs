@@ -11,7 +11,7 @@
 // so the HTTP layer gates it exactly like launching. The file is written 0600.
 
 import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, readFileSync } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -29,9 +29,11 @@ import {
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { errCode, errMessage, isJsonObject } from "./errors.mjs";
-import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig, RequestError } from "./launcher.mjs";
+import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
+/** @type {Record<string, unknown>} */
+export const CONFIG_SCHEMA = JSON.parse(readFileSync(new URL("./config.schema.json", import.meta.url), "utf8"));
 const TOP_LEVEL_KEYS = CONFIG_KEYS.top;
 const LAUNCHER_KEYS = CONFIG_KEYS.launcher;
 
@@ -40,6 +42,7 @@ const LAUNCHER_KEYS = CONFIG_KEYS.launcher;
  * @property {string} root
  * @property {string} default
  * @property {{ id: string, label: string }[]} launchers
+ * @property {{ id: string, label: string }[]} [servers]
  */
 
 /**
@@ -122,17 +125,17 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
 /**
  * What the editor shows: the file as it is, or the default template when there is no file yet.
  * @param {string} path
- * @returns {Promise<{ path: string, exists: boolean, text: string, defaultText: string }>}
+ * @param {{ defaultText?: string, schema?: Record<string, unknown> }} [opts]
+ * @returns {Promise<{ path: string, exists: boolean, text: string, defaultText: string, schema: Record<string, unknown>, tooLarge?: boolean }>}
  */
-export async function readEditorState(path) {
-  const defaultText = defaultConfigText();
+export async function readEditorState(path, { defaultText = defaultConfigText(), schema = CONFIG_SCHEMA } = {}) {
   try {
     if ((await stat(path)).size > MAX_CONFIG_BYTES) {
-      throw new RequestError(`${path} is larger than ${MAX_CONFIG_BYTES} bytes; edit it by hand`, 413);
+      return { path, exists: true, text: defaultText, defaultText, schema, tooLarge: true };
     }
-    return { path, exists: true, text: await readFile(path, "utf8"), defaultText };
+    return { path, exists: true, text: await readFile(path, "utf8"), defaultText, schema };
   } catch (err) {
-    if (errCode(err) === "ENOENT") return { path, exists: false, text: defaultText, defaultText };
+    if (errCode(err) === "ENOENT") return { path, exists: false, text: defaultText, defaultText, schema };
     throw err;
   }
 }
@@ -219,7 +222,7 @@ async function writeTarget(path) {
  * one-time `.orig`), all 0600. Nothing is written when validation fails.
  * @param {string} path
  * @param {unknown} text
- * @param {{ home?: string }} [opts]
+ * @param {{ home?: string, validate?: typeof validateConfigText }} [opts]
  * @returns {Promise<{ saved: boolean, validation: ConfigValidation }>}
  */
 export function saveConfigText(path, text, opts = {}) {
@@ -235,11 +238,11 @@ let saveQueue = Promise.resolve();
 /**
  * @param {string} path
  * @param {unknown} text
- * @param {{ home?: string }} opts
+ * @param {{ home?: string, validate?: typeof validateConfigText }} opts
  * @returns {Promise<{ saved: boolean, validation: ConfigValidation }>}
  */
 async function saveNow(path, text, opts) {
-  const validation = await validateConfigText(text, opts);
+  const validation = await (opts.validate ?? validateConfigText)(text, opts);
   if (!validation.ok || typeof text !== "string") return { saved: false, validation };
 
   const target = await writeTarget(path);

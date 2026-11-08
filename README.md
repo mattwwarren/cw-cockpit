@@ -52,6 +52,24 @@ The phone/LAN server is separate: `COCKPIT_HOST=<lan-ip> node server.mjs`.
 Gotcha: Electron holds `ready` until an ESM entry finishes evaluating, so
 `main.mjs` must not top-level-await `app.whenReady()` (it hangs silently).
 
+### Keyboard shortcuts
+
+Shortcuts work while a terminal has focus: a registered shortcut always wins over
+the terminal, and every other key reaches it. **Help → Keyboard Shortcuts** lists
+all of them and the menus show them beside each action; both are generated from
+the registry in `public/lib/shortcuts.js`, the only place a binding is defined.
+Linux/Windows keys (macOS uses Cmd where noted in the menus; it is unverified):
+- `Ctrl+Tab` / `Ctrl+Shift+Tab` (or `Ctrl+PageDown` / `Ctrl+PageUp`): next / previous tab, in tab-strip order, wrapping
+- `Ctrl+1`…`8`: jump to that tab; `Ctrl+9`: last tab
+- `Ctrl+Shift+T` / `Ctrl+Shift+W`: new tab / close (detach) tab
+- `Ctrl+Q`: quit; `Ctrl+Alt+R`: restart the cockpit (tmux sessions survive both)
+- `Ctrl+=` / `Ctrl+-` / `Ctrl+0`: zoom in / out / reset
+- `Ctrl+Shift+C` / `Ctrl+Shift+V`: copy / paste in the terminal
+
+`Ctrl+C`, `Ctrl+Z`, `Ctrl+R`, `Esc`, `Tab`, arrows and the other terminal keys are never
+bound. Quit, restart, zoom, reload and developer tools are handled in the Electron
+main process, so they work even if the page hangs.
+
 ## Launcher
 
 A collapsible **workspace** sidebar shows the directory tree under `root`
@@ -71,9 +89,24 @@ never locks you out: problems become warnings in the sidebar and defaults apply.
 Launched sessions are real interactive terminals (so Monitor and orchestrators
 work), held by a **private tmux server** (`tmux -L cw-cockpit`, config in
 `tmux.conf`). You never see tmux: no status bar, no prefix key. Sessions survive
-closing the tab, restarting the app or server, and phone disconnects; they show
-in the rail's **terminals** section. `x` there ends (kills) one; closing a tab
-only detaches. Your own tmux server is never touched. Needs `tmux` installed.
+closing the tab, restarting the app or server, and phone disconnects. Open tabs
+and splits are saved in window storage and restored on startup; closing a tab
+only detaches it. Terminal counts beside workspace directories include their
+subdirectories, even when collapsed. Open a directory's **⋯** menu (or
+right-click / long-press) to **Show** an open terminal, **Reattach** a detached
+terminal, or view retained output from an exited command. Server terminals are
+excluded from these counts and menus. The launchers below **Start new session**
+create fresh sessions. Tabs sit in collapsible workspace groups in the tab
+strip. Click a path label to collapse or expand its tabs; long labels are
+shortened, with the full path available on hover and to assistive technology.
+Group disclosure state survives reload. A split tab belongs to its first pane's
+directory; collapsing its group leaves the active terminal on screen. Server terminals
+stay in the separate **Servers** panel. Your own tmux server is never touched.
+Needs `tmux` installed.
+
+Cockpit shows cw queues and attachable Claude background sessions. Claude's
+busy state is labeled **reported busy**: the feed does not verify model progress
+or usage limits. A running terminal process uses a neutral dot.
 
 Security: the browser sends only `{path, launcher}`; the command comes from
 config. `path` is realpath-resolved and must stay inside `root` (no `..`, no
@@ -82,10 +115,38 @@ refused when bound to a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`
 
 ### Editing presets in the app
 
+Server commands have their own configuration, `~/.config/cw-cockpit/servers.json`
+(`COCKPIT_SERVER_CONFIG` overrides the path), and their own **Edit server commands**
+editor in the collapsible **Servers** panel. **Start server** offers only those commands;
+it never falls back to agent launchers or a login shell. The initial list is empty.
+See `servers.example.json` and `server-config.schema.json` for the JSON Schema.
+Each entry has an `id`, an argv `command`, optional `label` and `env`, and an optional
+`path` relative to its own workspace `root`. Paths must exist within that root,
+including after resolving symlinks. Use entries such as:
+
+```json
+{
+  "root": "~/workspace",
+  "servers": [{ "id": "dev", "label": "Development", "path": "my-project", "command": ["pnpm", "dev"] }]
+}
+```
+
+The editor validates while typing and uses the same atomic saves and private backups
+as the launcher editor. Invalid server configuration disables server launching rather
+than substituting defaults. These presets are an organizational boundary: commands
+you explicitly configure can execute arbitrary programs, so configure only server and
+auxiliary commands here. Running server sessions carry a separate purpose marker so
+agent terminals are never restored into the drawer.
+
 The gear in the sidebar header (or "Edit launchers..." at the bottom of the launch menu)
-opens the config as JSON. It validates as you type, and **Save is blocked while anything is
-wrong**, which is stricter than the runtime on purpose: the runtime ignores unknown keys, so a
-typo like `"lauchers"` would otherwise silently drop every preset. Save is atomic and writes
+opens the configuration editor: a list of launchers (or server commands) on the left and a short
+form for the selected one on the right. Add (blank or from a preset), duplicate, remove and reorder
+entries, enter each command argument, choose the default launcher, and edit environment variables
+(under Advanced) without hand-editing JSON; a live "Will run:" line shows the exact command. It
+validates as you make changes (the server's validation, shown next to the field), closing with unsaved changes asks first, and
+**Save is blocked while anything is wrong**, which is stricter than the runtime on purpose: the
+runtime ignores unknown keys, so a typo like `"lauchers"` would otherwise silently drop every
+preset. Save is atomic and writes
 mode 0600 (env values can be sensitive). It keeps `config.json.bak` (the previous version) and
 `config.json.orig` (the first version it ever overwrote, never touched again, so a hand-written
 config survives any number of edits), both 0600. A config that is a symlink (say, into a
@@ -97,8 +158,9 @@ menu picks the change up immediately.
 A `command` is an argv array and is executed directly, never by a shell (tmux would otherwise
 hand a one-element command to `sh`, so those go through `env --`). Arguments that contain a
 NUL, or are exactly `;` or end with `;` (tmux reads that as the end of the command and would
-parse what follows as a tmux command), are rejected, as is a program name containing `=`. "Insert example" adds the two presets people ask for first;
-replace the placeholder values.
+parse what follows as a tmux command), are rejected, as is a program name containing `=`. The
+editor surfaces these validation errors before the config is saved. Starter examples are
+available for Claude worktrees, Claude via Bedrock, and a development server.
 
 Worktrees: Claude has a flag, so `{"id": "claude-worktree", "label": "Claude (worktree)",
 "command": ["claude", "--worktree"]}` is a preset like any other (it needs a git repo; each
@@ -158,12 +220,35 @@ wait, or pin the previous release.
 Actions are pinned to commit SHAs; `uv` and Node are pinned in the workflow
 (`.node-version`).
 
-**Not covered by the gate:** the Electron shell. It needs a display, so it is a
-manual pre-release check: `COCKPIT_SMOKE=1 pnpm desktop` (add
+**End-to-end suite (part of the gate):** `pnpm test:e2e` drives the real Electron
+shell with `playwright-core` on a private Xvfb display with a window manager
+(`icewm`, else `openbox`; it needs both installed and never uses your own display),
+with a temp workspace, temp launcher config, its own tmux server and its own
+Electron storage (`COCKPIT_USER_DATA`), so it cannot touch your sessions, config
+or saved layout. `claude` and `cw` are replaced by failing stubs, so your real
+sessions never appear. It checks boot, the config editor and launching a terminal,
+runs an `axe-core` scan (serious/critical WCAG 2.x A/AA violations fail), and writes
+screenshots to `test-results/` (git-ignored) for review. Violations that already
+existed are recorded in `test/e2e/axe-allowlist.json`, which may only shrink
+(compared with the merge base by `scripts/check-ratchets.mjs`).
+
+Run it alone with `pnpm test:e2e` (after `pnpm install`; the Electron binary comes from
+`node node_modules/electron/install.js`, which the gate runs for you). Each test saves
+screenshots to `test-results/<test-file>/<name>.png`; open the ones a change touched.
+
+**Changing the interface:** read [ARCHITECTURE.md](ARCHITECTURE.md) (module map, where new
+code goes, what each gate protects), [UX-CONVENTIONS.md](UX-CONVENTIONS.md) and
+[DESIGN.md](DESIGN.md), and follow the change loop in
+[.claude/skills/ui-change/SKILL.md](.claude/skills/ui-change/SKILL.md). The gate also enforces a
+400-line file budget, raw design values only in `public/styles/tokens.css`, and the
+`lib <- core <- features <- app` layering.
+
+**Still manual:** anything the suite does not exercise, plus real `claude` / `cw`
+integration and macOS. As a pre-release check, `COCKPIT_SMOKE=1 pnpm desktop` (add
 `COCKPIT_SHOT=/tmp/shot.png` to save a screenshot) must print a `SMOKE` line with
 `rows`, `clients`, `tree` and `cw=[cw: ok ...]`.
 
-The browser script (`public/app.js`) and the tests are only checked in
+The browser modules (`public/app.js`, `public/lib|core|features/`) and the tests are only checked in
 non-strict mode for now; tightening them is tracked in #4.
 
 ## Security

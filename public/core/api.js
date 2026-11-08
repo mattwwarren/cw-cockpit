@@ -1,0 +1,28 @@
+// How the page talks to the server: every request carries the per-run token.
+const token = new URLSearchParams(location.search).get("t") ?? "";
+export const q = `t=${encodeURIComponent(token)}`;
+
+/** GET `path` (which may already carry a query string) and return the parsed body; throws on a non-2xx. */
+export async function getJson(path) {
+  const r = await fetch(`${path}${path.includes("?") ? "&" : "?"}${q}`);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+/** POST a JSON payload and return the parsed body; throws the server's own error message on a non-2xx. */
+export async function postJson(path, payload) {
+  const r = await fetch(`${path}?${q}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const body = await r.json();
+  if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+  return body;
+}
+
+export function ptyUrl(pane) {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const dims = `rows=${pane.term.rows}&cols=${pane.term.cols}`;
+  return `${proto}://${location.host}/pty?kind=${pane.kind}&id=${encodeURIComponent(pane.sid)}&${dims}&${q}`;
+}

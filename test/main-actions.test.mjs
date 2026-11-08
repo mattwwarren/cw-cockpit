@@ -1,0 +1,64 @@
+// main-actions.mjs run(): the page can ask main to run a registry action by id (cockpit:app-action),
+// so only scope:"main" registry ids may do anything. Quit and restart wait for the exit guard.
+
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import { createMainActions } from "../main-actions.mjs";
+
+function setup() {
+  const app = { quit: mock.fn(), relaunch: mock.fn() };
+  const contents = {
+    reload: mock.fn(),
+    getZoomLevel: () => 0,
+    setZoomLevel: mock.fn(),
+    toggleDevTools: mock.fn(),
+  };
+  const win = { destroyed: false, isDestroyed: () => win.destroyed, webContents: contents, close: mock.fn() };
+  /** @type {(() => void)[]} */
+  const held = [];
+  const actions = createMainActions({
+    app: /** @type {never} */ (app),
+    win: /** @type {never} */ (win),
+    dialog: /** @type {never} */ ({}),
+    guarded: (proceed) => void held.push(proceed),
+  });
+  return { actions, app, contents, win, held };
+}
+
+test("a main-scope registry id runs", () => {
+  const { actions, contents } = setup();
+  assert.equal(actions.run("reload"), true);
+  assert.equal(contents.reload.mock.callCount(), 1);
+});
+
+test("an app-scope id, an unknown id, a prototype name or a non-string does nothing", () => {
+  const { actions, app, contents, win } = setup();
+  for (const id of ["new-tab", "copy", "nope", "", "__proto__", "constructor", "toString", "hasOwnProperty"]) {
+    assert.equal(actions.run(id), false, id);
+  }
+  for (const id of [undefined, null, 1, {}, [], ["quit"], { toString: () => "quit" }]) {
+    assert.equal(actions.run(/** @type {never} */ (id)), false);
+  }
+  assert.equal(app.quit.mock.callCount() + contents.reload.mock.callCount() + win.close.mock.callCount(), 0);
+});
+
+test("nothing runs once the window is destroyed", () => {
+  const { actions, win, contents } = setup();
+  win.destroyed = true;
+  assert.equal(actions.run("reload"), false);
+  assert.equal(contents.reload.mock.callCount(), 0);
+});
+
+test("quit and restart wait for the exit guard; restart relaunches only when it lets go", () => {
+  const { actions, app, held } = setup();
+  assert.equal(actions.run("quit"), true);
+  assert.equal(app.quit.mock.callCount(), 0, "held until the page agrees");
+  held.shift()?.();
+  assert.equal(app.quit.mock.callCount(), 1);
+
+  assert.equal(actions.run("restart"), true);
+  assert.equal(app.relaunch.mock.callCount(), 0, "a cancelled restart must not leave a relaunch scheduled");
+  held.shift()?.();
+  assert.equal(app.relaunch.mock.callCount(), 1);
+  assert.equal(app.quit.mock.callCount(), 2);
+});

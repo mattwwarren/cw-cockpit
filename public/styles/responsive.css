@@ -1,0 +1,29 @@
+@media (max-width: 700px), (pointer: coarse) {
+  body {
+    flex-direction: column;
+  }
+  #sidebar {
+    width: 100%;
+    min-width: 0;
+    max-height: 40%;
+    border-right: 0;
+    border-bottom: 2px solid var(--line);
+  }
+  body.tree-collapsed #treeopen {
+    width: 100%;
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 0 12px;
+    min-height: var(--control-md);
+    border-right: 0;
+    border-bottom: 2px solid var(--line);
+  }
+  #treeopen span {
+    writing-mode: horizontal-tb;
+    margin: 0;
+  }
+  #keys {
+    display: flex;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+}

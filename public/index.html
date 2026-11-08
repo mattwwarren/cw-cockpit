@@ -3,231 +3,73 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>cw cockpit</title>
-<link rel="stylesheet" id="xtermcss">
-<style>
-  /* Industrial: square corners, hard 1px rules, every hit target is a visible box. */
-  :root {
-    --bg: #f1f1ef; --panel: #e4e4e1; --fg: #1b1b1d; --muted: #5d5d66;
-    --line: #8d8d97;        /* structural rules: panel edges, tab boxes, buttons */
-    --line-soft: #c3c3ca;   /* row separators */
-    --accent: #2f5fd0; --working: #2f5fd0; --idle: #8d8d97; --done: #2e8b57; --warn: #b86f00; --bad: #c0392b;
-    --term-bg: #ffffff; --term-fg: #1b1b1d;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #0f0f11; --panel: #19191d; --fg: #e8e8ec; --muted: #9a9aa6;
-      --line: #5a5a66; --line-soft: #2e2e36;
-      --accent: #6c93f0; --working: #6c93f0; --idle: #6e6e7a; --done: #4fbf86; --warn: #e0a030; --bad: #ff6b5e;
-      --term-bg: #0a0a0c; --term-fg: #e8e8ec;
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; display: flex; }
-  button { font: inherit; color: inherit; border-radius: 0; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .mono { font-family: ui-monospace, 'DejaVu Sans Mono', monospace; }
-
-  aside { width: 300px; min-width: 220px; background: var(--panel); border-right: 2px solid var(--line);
-          display: flex; flex-direction: column; }
-  aside h1 { font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace; margin: 0; padding: 14px 12px;
-             letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
-             border-bottom: 2px solid var(--line); display: flex; justify-content: space-between; }
-  #err:empty { display: none; }
-  #cwstatus { padding: 6px 12px; font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
-              border-bottom: 1px solid var(--line); }
-  #cwstatus.bad { color: var(--warn); }
-  #err { padding: 8px 12px; color: var(--warn); font-size: 12px; border-bottom: 1px solid var(--line); }
-  #list { overflow: auto; flex: 1; background: var(--bg); }
-
-  .group { padding: 7px 12px; font: 11px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
-           word-break: break-all; background: var(--panel); border-top: 1px solid var(--line);
-           border-bottom: 1px solid var(--line); }
-  .group:first-child { border-top: 0; }
-  .row { display: flex; width: 100%; gap: 10px; align-items: center; text-align: left; min-height: 46px;
-         padding: 6px 12px 6px 9px; background: transparent; cursor: pointer;
-         border: 0; border-left: 4px solid var(--idle); border-bottom: 1px solid var(--line-soft); }
-  .row:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  .row.active { background: color-mix(in srgb, var(--accent) 16%, transparent);
-                box-shadow: inset 0 0 0 2px var(--accent); }
-  .row.locked { cursor: default; }
-  .row.s-working { border-left-color: var(--working); }
-  .row.s-done { border-left-color: var(--done); }
-  .row.s-blocked, .row.s-warn { border-left-color: var(--warn); }
-  .row.s-bad { border-left-color: var(--bad); }
-  .dot { width: 10px; height: 10px; border: 1px solid var(--line); background: var(--idle); flex: none; }
-  .dot.working { background: var(--working); border-color: var(--working); animation: pulse 1.4s ease-in-out infinite; }
-  .dot.done { background: var(--done); border-color: var(--done); }
-  .dot.blocked { background: var(--warn); border-color: var(--warn); }
-  .dot.bad { background: var(--bad); border-color: var(--bad); }
-  @keyframes pulse { 50% { opacity: .35; } }
-  @media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }
-  /* cw client header: a bordered bar with an attention lamp */
-  .client { padding: 8px 12px; background: var(--panel); border-top: 2px solid var(--line);
-            border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
-  .client:first-child { border-top: 0; }
-  .lamp { width: 12px; height: 12px; border: 1px solid var(--line); background: var(--done); flex: none; }
-  .lamp.needs_you { background: var(--warn); border-color: var(--warn); }
-  .lamp.blocked { background: var(--bad); border-color: var(--bad); }
-  .lamp.blocked.laneCap { background: var(--warn); border-color: var(--warn); }
-  .client .cname { flex: 1; min-width: 0; font: 600 12px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace;
-                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .client .count { font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted); }
-  .whyline { padding: 4px 12px 6px 34px; font-size: 11px; color: var(--muted); background: var(--panel);
-             border-bottom: 1px solid var(--line-soft); word-break: break-word; }
-  .section { padding: 6px 12px; font: 600 10px/1 ui-monospace, 'DejaVu Sans Mono', monospace; letter-spacing: .14em;
-             text-transform: uppercase; color: var(--muted); background: var(--bg);
-             border-top: 2px solid var(--line); border-bottom: 1px solid var(--line-soft); }
-  .rowtext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row.locked .name { color: var(--muted); }
-  .hint { font-size: 11px; color: var(--muted); }
-  .tag { font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted); flex: none;
-         border: 1px solid var(--line-soft); padding: 1px 5px; }
-  .tag.bad { color: #fff; background: var(--bad); border-color: var(--bad); }
-  .tag.warn { color: #fff; background: var(--warn); border-color: var(--warn); }
-
-  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  #tabbar { display: flex; align-items: stretch; background: var(--panel); border-bottom: 2px solid var(--line);
-            min-height: 42px; }
-  #tabs { flex: 1; min-width: 0; display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden; padding: 6px 6px 0; gap: 0; }
-  /* + stays pinned at the end of the bar while the tab strip scrolls */
-  #addtab { flex: none; width: 44px; margin: 6px 6px 0 0; align-self: flex-end; min-height: 34px; font-size: 20px;
-            line-height: 1; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-bottom: 0;
-            cursor: pointer; }
-  #addtab:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .tab { display: flex; align-items: center; flex: none; background: var(--bg); color: var(--muted);
-         border: 1px solid var(--line); border-bottom: 0; margin-right: -1px; cursor: pointer; }
-  .tab .tabmain { display: flex; align-items: center; gap: 8px; padding: 0 10px; min-height: 34px;
-                  background: transparent; border: 0; cursor: pointer; }
-  .tab.active { background: var(--term-bg); color: var(--fg); box-shadow: inset 0 3px 0 var(--accent);
-                position: relative; margin-bottom: -2px; padding-bottom: 2px; z-index: 1; }
-  .tab .x { align-self: stretch; min-width: 30px; background: transparent; border: 0;
-            border-left: 1px solid var(--line-soft); color: var(--muted); cursor: pointer; font-size: 16px; }
-  .tab .x:hover { background: var(--warn); color: #fff; }
-  .xterm-viewport { scrollbar-color: var(--line) var(--term-bg); }
-  #panes { flex: 1; position: relative; background: var(--term-bg); }
-  .tabview { position: absolute; inset: 0; padding: 4px; display: none; }
-  .tabview.active { display: flex; }
-  /* split layout: nested flex boxes; the divider is a boxed bar between two children */
-  .split { display: flex; min-width: 0; min-height: 0; }
-  .split.h { flex-direction: row; }
-  .split.v { flex-direction: column; }
-  .split > * { min-width: 0; min-height: 0; }
-  .divider { flex: none; position: relative; background: var(--panel); touch-action: none; user-select: none; }
-  .divider.h { width: 8px; cursor: col-resize; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
-  .divider.v { height: 8px; cursor: row-resize; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .divider::after { content: ""; position: absolute; }
-  .divider.h::after { inset: 0 -7px; }
-  .divider.v::after { inset: -7px 0; }
-  .divider:hover, .divider.drag { background: var(--accent); }
-  .divider:focus-visible { outline-offset: 0; }
-  /* one terminal pane: framed, header bar on top; the focused pane gets the accent frame */
-  .pane { display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--term-bg); }
-  .pane.focused { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-  .phead { flex: none; display: flex; align-items: center; background: var(--panel); border-bottom: 1px solid var(--line);
-           min-height: 30px; padding-left: 8px; gap: 8px; }
-  .pane.focused .phead { border-bottom-color: var(--accent); }
-  .plabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-            font: 600 12px/1 ui-monospace, 'DejaVu Sans Mono', monospace; }
-  .pbtn { flex: none; align-self: stretch; min-width: 32px; min-height: 30px; display: flex; align-items: center;
-          justify-content: center; background: transparent; border: 0; border-left: 1px solid var(--line-soft);
-          color: var(--muted); cursor: pointer; font-size: 16px; }
-  .pbtn:hover { background: var(--accent); color: #fff; }
-  .pbtn.pclose:hover { background: var(--warn); }
-  .pbody { flex: 1; min-height: 0; position: relative; }
-  .phost { position: absolute; inset: 0; padding: 4px; overflow: hidden; }
-  .banner { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: var(--panel);
-            border: 0; border-top: 2px solid var(--line); color: var(--fg); display: none; z-index: 2;
-            width: 100%; text-align: left; cursor: pointer; }
-  .banner.show { display: block; }
-  #empty { margin: 24px; padding: 16px; color: var(--muted); border: 1px dashed var(--line); }
-
-  /* workspace tree sidebar */
-  #tree { width: 250px; min-width: 200px; background: var(--panel); border-right: 2px solid var(--line);
-          display: flex; flex-direction: column; }
-  #tree h1 { font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace; margin: 0; padding: 0 0 0 12px;
-             letter-spacing: .12em; text-transform: uppercase; color: var(--muted); min-height: 44px;
-             border-bottom: 2px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
-  #tree h1 .hbtns { align-self: stretch; display: flex; }
-  #treecollapse, #treeconfig { align-self: stretch; min-width: 44px; background: transparent; border: 0;
-                  border-left: 1px solid var(--line-soft); font-size: 18px; cursor: pointer; }
-  #treecollapse:hover, #treeconfig:hover, #treeopen:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-  #treeopen { display: none; width: 34px; flex: none; background: var(--panel); border: 0;
-              border-right: 2px solid var(--line); cursor: pointer; padding: 10px 0; }
-  #treeopen span { writing-mode: vertical-rl; font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
-                   letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
-  body.tree-collapsed #tree { display: none; }
-  body.tree-collapsed #treeopen { display: flex; flex-direction: column; align-items: center; }
-  #treemsg:empty { display: none; }
-  #treemsg { padding: 6px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); word-break: break-word; }
-  #treemsg.bad { color: var(--bad); }
-  #treelist { overflow: auto; flex: 1; background: var(--bg); }
-  .noderow { display: flex; border-bottom: 1px solid var(--line-soft); }
-  .node { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 34px; text-align: left;
-          background: transparent; border: 0; cursor: pointer; padding-right: 8px; user-select: none; }
-  .node:hover, .noderow.menuopen .node { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  .node .caret { width: 16px; flex: none; text-align: center; color: var(--muted); font-size: 11px; }
-  .node .nname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .node.isroot .nname { font: 600 12px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace; }
-  .more { flex: none; min-width: 36px; background: transparent; border: 0; border-left: 1px solid var(--line-soft);
-          color: var(--muted); cursor: pointer; font-size: 16px; }
-  .more:hover { background: var(--accent); color: #fff; }
-  .nodeerr { padding: 4px 12px; font-size: 11px; color: var(--bad); border-bottom: 1px solid var(--line-soft); }
-  /* context menu: a framed box, every item a boxed target */
-  #menu { position: fixed; z-index: 20; min-width: 190px; max-width: 280px; background: var(--panel);
-          border: 2px solid var(--line); box-shadow: 4px 4px 0 rgba(0,0,0,.25); }
-  #menu[hidden] { display: none; }
-  #menu .menuhead { padding: 7px 10px; font: 11px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
-                    border-bottom: 1px solid var(--line); word-break: break-all; }
-  #menu button { display: flex; width: 100%; justify-content: space-between; gap: 12px; align-items: center;
-                 min-height: 40px; padding: 0 12px; text-align: left; background: var(--bg); border: 0;
-                 border-bottom: 1px solid var(--line-soft); cursor: pointer; }
-  #menu button:last-child { border-bottom: 0; }
-  #menu button.menuedit { border-top: 2px solid var(--line); color: var(--muted); }
-  #menu button:hover:not(:disabled), #menu button:focus-visible { background: var(--accent); color: #fff; }
-  #menu button:disabled { color: var(--muted); cursor: not-allowed; }
-  #menu .hint2 { font-size: 11px; opacity: .8; }
-  #menu .menunote { padding: 10px 12px; font-size: 12px; color: var(--muted); }
-  /* terminal rows in the rail: row + a boxed end button */
-  .rowwrap { display: flex; border-bottom: 1px solid var(--line-soft); }
-  .rowwrap .row { border-bottom: 0; flex: 1; min-width: 0; width: auto; }
-  .endbtn { flex: none; min-width: 38px; background: transparent; border: 0; border-left: 1px solid var(--line-soft);
-            color: var(--muted); cursor: pointer; font-size: 16px; }
-  .endbtn:hover { background: var(--bad); color: #fff; }
-  #keys { display: none; padding: 6px; background: var(--panel); border-top: 2px solid var(--line);
-          overflow-x: auto; }
-  #keys button { flex: none; min-width: 46px; min-height: 42px; padding: 0 10px; margin-right: -1px;
-                 background: var(--bg); border: 1px solid var(--line); }
-  #keys button:active { background: var(--accent); color: #fff; border-color: var(--accent); }
-  @media (max-width: 700px), (pointer: coarse) {
-    body { flex-direction: column; }
-    #tree { width: 100%; min-width: 0; max-height: 40%; border-right: 0; border-bottom: 2px solid var(--line); }
-    body.tree-collapsed #treeopen { width: 100%; flex-direction: row; justify-content: space-between; padding: 0 12px;
-                                    min-height: 40px; border-right: 0; border-bottom: 2px solid var(--line); }
-    #treeopen span { writing-mode: horizontal-tb; margin: 0; }
-    aside { width: 100%; min-width: 0; max-height: 34%; border-right: 0; border-bottom: 2px solid var(--line); }
-    #keys { display: flex; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
-  }
-</style>
+<title>cw cockpit</title><link rel="stylesheet" id="xtermcss">
+<link rel="stylesheet" href="/m/__T__/styles/tokens.css">
+<link rel="stylesheet" href="/m/__T__/styles/base.css">
+<link rel="stylesheet" href="/m/__T__/styles/controls.css">
+<link rel="stylesheet" href="/m/__T__/styles/menubar.css">
+<link rel="stylesheet" href="/m/__T__/styles/sidebar.css">
+<link rel="stylesheet" href="/m/__T__/styles/tabs.css">
+<link rel="stylesheet" href="/m/__T__/styles/panes.css">
+<link rel="stylesheet" href="/m/__T__/styles/servers.css">
+<link rel="stylesheet" href="/m/__T__/styles/tree.css">
+<link rel="stylesheet" href="/m/__T__/styles/menu.css">
+<link rel="stylesheet" href="/m/__T__/styles/config-editor.css">
+<link rel="stylesheet" href="/m/__T__/styles/config-editor-list.css">
+<link rel="stylesheet" href="/m/__T__/styles/config-editor-form.css">
+<link rel="stylesheet" href="/m/__T__/styles/keys.css">
+<link rel="stylesheet" href="/m/__T__/styles/responsive.css">
 </head>
 <body>
+  <nav id="desktopmenubar" aria-label="application menu">
+    <button type="button" data-menu="File" aria-haspopup="menu">File</button>
+    <button type="button" data-menu="Edit" aria-haspopup="menu">Edit</button>
+    <button type="button" data-menu="View" aria-haspopup="menu">View</button>
+    <button type="button" data-menu="Terminal" aria-haspopup="menu">Terminal</button>
+    <button type="button" data-menu="Window" aria-haspopup="menu">Window</button>
+    <button type="button" data-menu="Help" aria-haspopup="menu">Help</button>
+    <div id="windowcontrols">
+      <button type="button" class="winbtn" data-window-action="minimize" aria-label="Minimize" title="Minimize">
+        <svg viewBox="0 0 10 10" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><path d="M1 5.5h8"/></svg>
+      </button>
+      <button type="button" class="winbtn" id="windowmaximize" data-window-action="toggle-maximize" aria-label="Maximize" title="Maximize">
+        <svg class="glyph-maximize" viewBox="0 0 10 10" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7"/></svg>
+        <svg class="glyph-restore" viewBox="0 0 10 10" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><path d="M3.5 3.5v-2h5v5h-2"/><rect x="1.5" y="3.5" width="5" height="5"/></svg>
+      </button>
+      <button type="button" class="winbtn winclose" data-window-action="close" aria-label="Close" title="Close">
+        <svg viewBox="0 0 10 10" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8"/></svg>
+      </button>
+    </div>
+  </nav>
+  <div id="sidebar">
   <nav id="tree" aria-label="workspace">
-    <h1><span>workspace</span><span class="hbtns"><button id="treeconfig" type="button" title="Edit launchers" aria-label="Edit launchers">⚙</button><button id="treecollapse" type="button" title="collapse workspace" aria-label="collapse workspace">‹</button></span></h1>
+    <h1><span>workspace</span><span class="hbtns"><button id="treeconfig" class="iconbtn" type="button" title="Edit launchers" aria-label="Edit launchers">⚙</button><button id="treecollapse" class="iconbtn" type="button" title="collapse workspace" aria-label="collapse workspace">‹</button></span></h1>
     <div id="treemsg"></div>
-    <div id="treelist" role="tree"></div>
+    <ul id="treelist" aria-label="workspace directories"></ul>
   </nav>
   <button id="treeopen" type="button" title="open workspace" aria-label="open workspace"><span>workspace</span> ›</button>
-  <aside>
-    <h1><span>cockpit</span><span id="count" title="active tickets + terminals + other sessions"></span></h1>
+  <details id="cockpit">
+    <summary>Cockpit <span id="count" title="cw tickets and Claude sessions"></span></summary>
+    <p class="cockpit-help">Monitor cw queues and Claude sessions. Select an attachable session to open it. Busy states are reported by Claude; usage limits and model progress are not verified.</p>
     <div id="cwstatus">cw: loading…</div>
     <div id="err"></div>
     <div id="list"></div>
-  </aside>
+  </details>
+  </div>
   <main>
-    <div id="tabbar"><div id="tabs" role="tablist"></div><button id="addtab" type="button" title="New tab: pick a launcher" aria-label="new tab">+</button></div>
+    <div id="tabbar"><button id="tabs-left" class="iconbtn iconbtn-boxed tabscroll" type="button" aria-label="Scroll tabs left" title="Scroll tabs left" hidden>‹</button><div id="tabs"></div><button id="tabs-right" class="iconbtn iconbtn-boxed tabscroll" type="button" aria-label="Scroll tabs right" title="Scroll tabs right" hidden>›</button><button id="addtab" class="iconbtn iconbtn-boxed" type="button" title="New tab: pick a launcher" aria-label="new tab">+</button></div>
     <div id="panes"><div id="empty">Pick a background session to attach.</div></div>
+    <details id="servers">
+      <summary>Servers</summary>
+      <div id="servertools">
+        <select id="servernew" aria-label="Start server" title="Start a configured server"><option value="">Start server…</option></select>
+        <button id="serverconfig" class="iconbtn iconbtn-boxed" type="button" aria-label="Edit server commands" title="Edit server commands">⚙</button>
+      </div>
+      <p id="servermessage" role="status">Loading server commands…</p>
+      <div id="servertabs"></div>
+      <div id="servertablist" class="sr-only" role="tablist" aria-label="Server terminals" hidden></div>
+      <div id="serverviews"></div>
+    </details>
     <div id="keys" role="toolbar" aria-label="terminal keys">
       <button type="button" data-k="esc">Esc</button>
       <button type="button" data-k="ctrl-c">^C</button>
@@ -241,11 +83,10 @@
       <button type="button" data-k="ctrl-z">^Z</button>
     </div>
   </main>
-  <div id="menu" role="menu" hidden></div>
+  <div id="menu" class="menu" role="menu" hidden></div>
   <script src="/vendor/xterm.js?t=__T__"></script>
   <script src="/vendor/addon-fit.js?t=__T__"></script>
   <script src="/vendor/addon-webgl.js?t=__T__"></script>
-  <script src="/config-dialog.js?t=__T__"></script>
-  <script src="/app.js?t=__T__"></script>
+    <script type="module" src="/m/__T__/app.js"></script>
 </body>
 </html>

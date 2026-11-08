@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -140,6 +140,28 @@ test("static modules: a foreign Host header is refused even with the right token
     req.end();
   });
   assert.equal(status, 403);
+});
+
+test("static modules: a traversal to a real .js file outside public/ is refused by the containment check", async () => {
+  // These reach the realpath containment check: the target exists and has a served extension, so
+  // only `startsWith(publicDir + sep)` stands between the request and the file. (The `.mjs` targets
+  // below are 404 by extension alone and prove nothing about containment.)
+  const outside = "node_modules/ws/index.js";
+  assert.ok(existsSync(join(tmp, "app", outside)), "the traversal target exists in the temp app");
+  for (const p of [
+    `/m/${TOKEN}/../${outside}`,
+    `/m/${TOKEN}/%2e%2e/${outside}`,
+    `/m/${TOKEN}/%2E%2E/${outside}`,
+    `/m/${TOKEN}/styles/../../${outside}`,
+    `/m/${TOKEN}/..%2f${outside}`,
+  ]) {
+    assert.equal(await rawStatus(p), 404, p);
+  }
+});
+
+test("static modules: a symlink inside public/ to a .js file outside it is refused", async () => {
+  assert.ok(lstatSync(join(tmp, "app", "public", "escape-link.js")).isSymbolicLink());
+  assert.equal(await rawStatus(`/m/${TOKEN}/escape-link.js`), 404);
 });
 
 test("static modules: traversal, symlink escapes and non-module types are 404", async () => {

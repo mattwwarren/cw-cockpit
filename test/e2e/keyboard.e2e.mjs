@@ -132,6 +132,61 @@ test("tab shortcuts work while a terminal has focus and never reach the terminal
   }
 });
 
+test("Ctrl+Tab walks the strip's display order, including folded groups", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["ws-a", "ws-b", "ws-c"] });
+  try {
+    // Created a1, b1, a2, c1: the strip groups by workspace, so it shows a1 a2 | b1 | c1.
+    // Tag each tab with its creation number so the visit order can be read back.
+    for (const [created, dir] of ["ws-a", "ws-b", "ws-a", "ws-c"].entries()) {
+      await openShell(c, dir);
+      await c.page.evaluate((n) => {
+        const tab = document.querySelector("#tabs .tab.active");
+        if (tab) tab.setAttribute("data-created", String(n));
+      }, created);
+    }
+    const strip = () =>
+      c.page.evaluate(() =>
+        [...document.querySelectorAll("#tabs .tab")].map((t) => Number(t.getAttribute("data-created"))),
+      );
+    const activeCreated = () =>
+      c.page.evaluate(() => Number(document.querySelector("#tabs .tab.active")?.getAttribute("data-created")));
+    assert.deepEqual(await strip(), [0, 2, 1, 3], "strip order differs from creation order");
+
+    // Fold the groups of ws-b and ws-c: their tabs are hidden but still part of the walk.
+    for (const dir of ["ws-b", "ws-c"]) await c.page.locator(`.tabgroup-toggle[title$="/${dir}"]`).click();
+    assert.equal(await c.page.locator("#tabs .tab:visible").count(), 2, "only ws-a's tabs are visible");
+    await c.shot("folded-groups");
+
+    await c.page.locator("#tabs .tab[data-created='0'] .tabmain").click();
+    await expectActive(c, 0, "clicking the first tab");
+    const forward = [];
+    for (let i = 0; i < 4; i++) {
+      await c.page.keyboard.press("Control+Tab");
+      await until(
+        `Ctrl+Tab #${i + 1} to change the tab`,
+        async () => (await activeCreated()) !== (forward.at(-1) ?? 0),
+      );
+      forward.push(await activeCreated());
+    }
+    assert.deepEqual(forward, [2, 1, 3, 0], "Ctrl+Tab visits a2, b1, c1 (folded groups included), then wraps to a1");
+
+    const backward = [];
+    for (let i = 0; i < 4; i++) {
+      await c.page.keyboard.press("Control+Shift+Tab");
+      await until(
+        `Ctrl+Shift+Tab #${i + 1} to change the tab`,
+        async () => (await activeCreated()) !== (backward.at(-1) ?? 0),
+      );
+      backward.push(await activeCreated());
+    }
+    assert.deepEqual(backward, [3, 1, 2, 0], "Ctrl+Shift+Tab walks the same order backwards");
+    await c.page.keyboard.press("Control+3");
+    await until("Ctrl+3 to select the third tab in strip order", async () => (await activeCreated()) === 1);
+  } finally {
+    await c.close();
+  }
+});
+
 test("zoom and paste shortcuts work from the terminal", async () => {
   const c = await launchCockpit({ workspaceDirs: ["alpha"] });
   try {
@@ -147,6 +202,15 @@ test("zoom and paste shortcuts work from the terminal", async () => {
     await until("Ctrl+- to zoom out", async () => ((await zoom()) ?? 0) < 0);
     await pressNativeKey(c.app, "Control+0");
     await until("Ctrl+0 to reset zoom", async () => (await zoom()) === 0);
+    // Alternates: Ctrl++ (Shift+=), the unshifted + key / numpad +, and the numpad - and 0.
+    await pressNativeKey(c.app, "Control+Shift+=");
+    await until("Ctrl+Shift+= to zoom in", async () => ((await zoom()) ?? 0) > 0);
+    await pressNativeKey(c.app, "Control+numsub");
+    await until("Ctrl+NumpadSubtract to zoom out", async () => (await zoom()) === 0);
+    await pressNativeKey(c.app, "Control+numadd");
+    await until("Ctrl+NumpadAdd to zoom in", async () => ((await zoom()) ?? 0) > 0);
+    await pressNativeKey(c.app, "Control+num0");
+    await until("Ctrl+Numpad0 to reset zoom", async () => (await zoom()) === 0);
 
     await c.app.evaluate(({ clipboard }) => clipboard.writeText("pasted-from-clipboard"));
     await pressNativeKey(c.app, "Control+Shift+V");

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   acceleratorLabel,
+  bindingsOf,
   fromElectronInput,
   matchShortcut,
   SHORTCUTS,
@@ -18,6 +19,7 @@ const key = (name, mods = {}) => ({
   ...mods,
 });
 const byId = (id) => SHORTCUTS.find((s) => s.id === id);
+/** @type {("linux" | "mac")[]} */
 const PLATFORMS = ["linux", "mac"];
 
 test("no two shortcuts share an id, and none share keys on the same platform", () => {
@@ -25,10 +27,10 @@ test("no two shortcuts share an id, and none share keys on the same platform", (
   for (const platform of PLATFORMS) {
     const seen = new Map();
     for (const s of SHORTCUTS) {
-      const keys = s.keys[platform];
-      if (!keys) continue;
-      assert.ok(!seen.has(keys), `${platform}: ${s.id} and ${seen.get(keys)} both use ${keys}`);
-      seen.set(keys, s.id);
+      for (const keys of bindingsOf(s, platform)) {
+        assert.ok(!seen.has(keys), `${platform}: ${s.id} and ${seen.get(keys)} both use ${keys}`);
+        seen.set(keys, s.id);
+      }
     }
   }
 });
@@ -72,6 +74,41 @@ test("violatesProtectedKeys flags exactly the protected terminal keys", () => {
     "F11",
   ])
     assert.equal(violatesProtectedKeys(bind(ok)), false, `${ok} should be allowed`);
+});
+
+test("violatesProtectedKeys also checks alternates", () => {
+  assert.equal(
+    violatesProtectedKeys({ keys: { linux: "Control+Q", mac: "" }, alternates: { linux: ["Alt+B"] } }),
+    true,
+  );
+  assert.equal(violatesProtectedKeys({ keys: { linux: "Control+Q", mac: "" }, alternates: { mac: ["F5"] } }), true);
+  assert.equal(
+    violatesProtectedKeys({ keys: { linux: "Control+=", mac: "" }, alternates: { linux: ["Control+Plus"] } }),
+    false,
+  );
+});
+
+test("zoom: Ctrl+=, Ctrl++ (shifted = and plain +), Ctrl+NumpadAdd all zoom in", () => {
+  const ctrl = { ctrlKey: true };
+  assert.equal(matchShortcut(key("=", ctrl), "linux")?.id, "zoom-in");
+  assert.equal(matchShortcut({ ...key("+", { ...ctrl, shiftKey: true }), code: "Equal" }, "linux")?.id, "zoom-in");
+  assert.equal(matchShortcut({ ...key("=", { ...ctrl, shiftKey: true }), code: "Equal" }, "linux")?.id, "zoom-in");
+  assert.equal(matchShortcut({ ...key("+", ctrl), code: "BracketRight" }, "linux")?.id, "zoom-in"); // layouts with an unshifted +
+  assert.equal(matchShortcut({ ...key("+", ctrl), code: "NumpadAdd" }, "linux")?.id, "zoom-in");
+  assert.equal(matchShortcut({ ...key("+", { metaKey: true, shiftKey: true }), code: "Equal" }, "mac")?.id, "zoom-in");
+});
+
+test("zoom: Ctrl+- and Ctrl+NumpadSubtract zoom out, Ctrl+0 and Ctrl+Numpad0 reset", () => {
+  const ctrl = { ctrlKey: true };
+  assert.equal(matchShortcut({ ...key("-", ctrl), code: "Minus" }, "linux")?.id, "zoom-out");
+  assert.equal(matchShortcut({ ...key("-", ctrl), code: "NumpadSubtract" }, "linux")?.id, "zoom-out");
+  assert.equal(matchShortcut({ ...key("0", ctrl), code: "Digit0" }, "linux")?.id, "zoom-reset");
+  assert.equal(matchShortcut({ ...key("0", ctrl), code: "Numpad0" }, "linux")?.id, "zoom-reset");
+});
+
+test("Help and the menu show only the primary zoom binding", () => {
+  assert.match(shortcutHelpText("linux"), /Zoom In — Ctrl\+=\n/);
+  assert.equal(acceleratorLabel(/** @type {*} */ (byId("zoom-in")), "linux"), "Ctrl+=");
 });
 
 test("violatesProtectedKeys also checks the macOS binding", () => {

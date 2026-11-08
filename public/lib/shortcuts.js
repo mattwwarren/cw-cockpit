@@ -1,6 +1,6 @@
 // The one shortcut registry. The Electron menu, the main-process key handler, the in-page
 // dispatcher, the terminal key pass-through and the Help text are all generated from SHORTCUTS, so
-// they cannot drift. Pure data and helpers: no DOM, imports nothing (the Electron main process
+// they cannot drift. Pure data and helpers: no DOM, imports only ./shortcut-keys.js (the Electron main process
 // imports this file too, under tsc --strict).
 //
 // Rule: a registered shortcut always beats the terminal; anything not registered always reaches it.
@@ -13,15 +13,27 @@
  *   id: string,
  *   label: string,                // menu label; "&" marks the mnemonic letter
  *   menu: MenuName | null,        // the menu it appears in, null = shortcut only
- *   keys: Keys,
+ *   keys: Keys,                   // the primary binding: shown in the menu and in Help
+ *   alternates?: {linux?: string[], mac?: string[]},  // extra bindings for the same action; never shown
  *   scope: "app" | "main",        // "main" = handled in the Electron main process (works even if the page is wedged)
  *   repeat?: boolean,             // key auto-repeat re-runs it (tab cycling, zoom)
  *   alias?: string,               // id of the shortcut whose Help line this one joins
  *   separatorBefore?: boolean,    // menu separator above this item
  * }} Shortcut
- * @typedef {{key: string, code?: string, ctrlKey: boolean, shiftKey: boolean, altKey: boolean, metaKey: boolean}} KeyInput
- * @typedef {"linux" | "mac"} Platform
+ * @typedef {import("./shortcut-keys.js").KeyInput} KeyInput
+ * @typedef {import("./shortcut-keys.js").Platform} Platform
+ * @typedef {import("./shortcut-keys.js").Parsed} Parsed
  */
+
+import { bindingsOf, eventKey, parseAccelerator, platformKeys } from "./shortcut-keys.js";
+
+export {
+  bindingsOf,
+  PROTECTED_TERMINAL_KEYS,
+  parseAccelerator,
+  platformKeys,
+  violatesProtectedKeys,
+} from "./shortcut-keys.js";
 
 /** @type {(linux: string, mac?: string) => Keys} */
 const keys = (linux, mac = linux.replace("Control", "Command")) => ({ linux, mac });
@@ -76,7 +88,17 @@ export const SHORTCUTS = [
     separatorBefore: true,
   },
   { id: "zoom-reset", label: "Actual &Size", menu: "View", keys: keys("Control+0"), scope: "main" },
-  { id: "zoom-in", label: "Zoom &In", menu: "View", keys: keys("Control+="), scope: "main", repeat: true },
+  {
+    id: "zoom-in",
+    label: "Zoom &In",
+    menu: "View",
+    keys: keys("Control+="),
+    // Ctrl++ is Shift+= on a US layout; "Plus" is the unshifted + key (other layouts) and the numpad's.
+    alternates: { linux: ["Control+Shift+=", "Control+Plus"], mac: ["Command+Shift+=", "Command+Plus"] },
+    scope: "main",
+    repeat: true,
+  },
+  // The numpad's - and 0 report the same key as the main row's, so Ctrl+- and Ctrl+0 cover both.
   { id: "zoom-out", label: "Zoom &Out", menu: "View", keys: keys("Control+-"), scope: "main", repeat: true },
   {
     id: "fullscreen",
@@ -164,69 +186,15 @@ export const SHORTCUTS = [
   { id: "show-shortcuts", label: "Keyboard &Shortcuts", menu: "Help", keys: unbound, scope: "main" },
 ];
 
-/**
- * Maps a platform name from either side (process.platform, navigator.platform) to a registry column.
- * @param {string} platform
- * @returns {Platform}
- */
-export function platformKeys(platform) {
-  return /mac|darwin/i.test(platform) ? "mac" : "linux";
-}
-
-/**
- * @typedef {{ctrl: boolean, shift: boolean, alt: boolean, meta: boolean, key: string}} Parsed
- * @param {string} accelerator
- * @returns {Parsed | null}  null for an unbound ("") accelerator
- */
-export function parseAccelerator(accelerator) {
-  if (!accelerator) return null;
-  const parts = accelerator.split("+");
-  const raw = /** @type {string} */ (parts.pop());
-  /** @type {Parsed} */
-  const parsed = { ctrl: false, shift: false, alt: false, meta: false, key: normalizeKey(raw) };
-  for (const part of parts) {
-    const mod = part.toLowerCase();
-    if (mod === "control" || mod === "ctrl") parsed.ctrl = true;
-    else if (mod === "shift") parsed.shift = true;
-    else if (mod === "alt" || mod === "option") parsed.alt = true;
-    else if (mod === "command" || mod === "cmd" || mod === "meta" || mod === "super") parsed.meta = true;
-    else throw new Error(`unknown modifier ${JSON.stringify(part)} in ${accelerator}`);
-  }
-  return parsed;
-}
-
-/** @type {Record<string, string>} */
-const KEY_ALIASES = { esc: "escape", pgup: "pageup", pgdn: "pagedown", return: "enter", left: "arrowleft" };
-for (const dir of ["up", "down", "right"]) KEY_ALIASES[dir] = `arrow${dir}`;
-
-/** @param {string} key */
-function normalizeKey(key) {
-  const lower = key.toLowerCase();
-  return KEY_ALIASES[lower] ?? lower;
-}
-
-// Shifted punctuation reports a different `key` ("<" for Shift+,), so read the physical key.
-/** @type {Record<string, string>} */
-const SHIFTED_PUNCTUATION = { Comma: ",", Period: ".", Equal: "=", Minus: "-", Slash: "/", Semicolon: ";" };
-
-/**
- * The accelerator-style key name of a keyboard event.
- * @param {KeyInput} event
- */
-function eventKey(event) {
-  const { key, code = "" } = event;
-  if (Array.from(key).length !== 1) return normalizeKey(key);
-  if (/^[a-z0-9]$/i.test(key)) return key.toLowerCase();
-  // A non-Latin layout (Ctrl+Q reports "й"): the physical letter key still names the shortcut.
-  const letter = /^Key([A-Z])$/.exec(code);
-  if (letter && key.charCodeAt(0) > 126) return /** @type {string} */ (letter[1]).toLowerCase();
-  if (event.shiftKey && SHIFTED_PUNCTUATION[code]) return SHIFTED_PUNCTUATION[code];
-  return key;
-}
-
-/** @type {Map<Shortcut, Record<Platform, Parsed | null>>} */
+/** @type {Map<Shortcut, Record<Platform, Parsed[]>>} */
 const PARSED = new Map(
-  SHORTCUTS.map((s) => [s, { linux: parseAccelerator(s.keys.linux), mac: parseAccelerator(s.keys.mac) }]),
+  SHORTCUTS.map((s) => [
+    s,
+    {
+      linux: bindingsOf(s, "linux").map((a) => /** @type {Parsed} */ (parseAccelerator(a))),
+      mac: bindingsOf(s, "mac").map((a) => /** @type {Parsed} */ (parseAccelerator(a))),
+    },
+  ]),
 );
 
 /**
@@ -239,16 +207,15 @@ export function matchShortcut(event, platform) {
   const column = platformKeys(platform);
   const key = eventKey(event);
   for (const [shortcut, byPlatform] of PARSED) {
-    const p = byPlatform[column];
-    if (
-      p &&
-      p.key === key &&
-      p.ctrl === event.ctrlKey &&
-      p.shift === event.shiftKey &&
-      p.alt === event.altKey &&
-      p.meta === event.metaKey
-    )
-      return shortcut;
+    const hit = byPlatform[column].some(
+      (p) =>
+        p.key === key &&
+        p.ctrl === event.ctrlKey &&
+        p.shift === event.shiftKey &&
+        p.alt === event.altKey &&
+        p.meta === event.metaKey,
+    );
+    if (hit) return shortcut;
   }
   return null;
 }
@@ -290,55 +257,10 @@ export function acceleratorLabel(shortcut, platform) {
 }
 
 /**
- * Keys that terminals and readline use, so the app never binds them. Each rule describes one
- * protected family and tests a parsed accelerator.
- * @type {{rule: string, matches: (p: Parsed) => boolean}[]}
+ * The Help text: one "Label — keys" line per bound shortcut, by menu. Shows each shortcut's
+ * primary binding only; `alias` entries join their base shortcut's line, long runs abbreviate.
+ * @param {string} platform
  */
-export const PROTECTED_TERMINAL_KEYS = [
-  {
-    rule: "Ctrl+letter without Shift/Alt/Meta (Ctrl+Q is the one exception)",
-    matches: (p) => p.ctrl && !p.shift && !p.alt && !p.meta && /^[a-z]$/.test(p.key) && p.key !== "q",
-  },
-  {
-    rule: "Ctrl+[ Ctrl+] Ctrl+\\",
-    matches: (p) => p.ctrl && !p.shift && !p.alt && !p.meta && "[]\\".includes(p.key),
-  },
-  { rule: "Alt+key without Ctrl/Meta (readline Meta bindings)", matches: (p) => p.alt && !p.ctrl && !p.meta },
-  {
-    rule: "bare Esc, Tab, arrows, Home, End, PgUp, PgDn",
-    matches: (p) =>
-      !p.ctrl &&
-      !p.alt &&
-      !p.meta &&
-      [
-        "escape",
-        "tab",
-        "arrowup",
-        "arrowdown",
-        "arrowleft",
-        "arrowright",
-        "home",
-        "end",
-        "pageup",
-        "pagedown",
-      ].includes(p.key),
-  },
-  { rule: "F-keys except F11", matches: (p) => /^f([1-9]|1\d|2[0-4])$/.test(p.key) && p.key !== "f11" },
-];
-
-/**
- * True when any of the shortcut's bindings shadows a protected terminal key.
- * @param {Pick<Shortcut, "keys">} shortcut
- */
-export function violatesProtectedKeys(shortcut) {
-  return [shortcut.keys.linux, shortcut.keys.mac].some((accelerator) => {
-    const parsed = parseAccelerator(accelerator);
-    return parsed !== null && PROTECTED_TERMINAL_KEYS.some((protectedKey) => protectedKey.matches(parsed));
-  });
-}
-
-/** Help line text: "Label\tKeys". Aliases join their base shortcut's keys; long runs abbreviate. */
-/** @param {string} platform */
 export function shortcutHelpText(platform) {
   /** @type {string[]} */
   const sections = [];

@@ -35,7 +35,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
 - `public/lib/` pure logic. No DOM, no `state`, importable from node.
   - `layout.js`: layout-tree shape, serialize and clean saved specs, pane keys.
   - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
-  - `shortcuts.js`: the shortcut registry (below). Imports nothing, so Electron can too.
+  - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
+    event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
   - `tab-order.js`: wrapping next/previous index and Ctrl+1..9 "go to tab" maths.
 - `public/core/` shared plumbing. May touch the DOM and `state`; knows no feature.
   - `state.js`: the one shared mutable state object (no cross-module `let`).
@@ -71,7 +72,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   `app.js`; its styles in `public/styles/<name>.css` linked from `index.html`; at least
   one e2e flow in `test/e2e/<name>.e2e.mjs`.
 - **A key binding**: `public/lib/shortcuts.js` only: add one `SHORTCUTS` entry
-  (`id`, `label`, `menu`, `keys: {linux, mac}`, `scope`). The menu, both dispatch
+  (`id`, `label`, `menu`, `keys: {linux, mac}`, `scope`; optional `alternates` are extra
+  bindings for the same action, never shown, e.g. Ctrl++ and the numpad for zoom). The menu, both dispatch
   paths, the terminal pass-through and the Help text are generated from it, and its
   unit test rejects duplicates and shadowed terminal keys (`violatesProtectedKeys`).
   There are **two dispatch paths, one registry** (D-14): `scope:"main"` entries (quit,
@@ -122,7 +124,10 @@ names the step. What each step protects:
 
 ### The e2e harness
 
-`test/e2e/harness.mjs`: `launchCockpit({ workspaceDirs, launchers, servers })` starts a
+`test/e2e/harness.mjs` (launch and cleanup; it re-exports the terminal helpers, and keeps
+to the 400-line budget by delegating: `display.mjs` is Xvfb, the window manager and process
+helpers, `temp-home.mjs` the temp workspace, configs and stubs, `terminal-keys.mjs` the
+keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers })` starts a
 private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
 launcher and server configs, its own tmux socket, a temp Electron storage dir
 (`COCKPIT_USER_DATA`) and port 0. It returns `{ app, page, root, tmuxSocket, tmux(args), shot(name), waitForTerminal(re), close() }`.

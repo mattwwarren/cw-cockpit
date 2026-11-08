@@ -72,9 +72,13 @@ Launched sessions are real interactive terminals (so Monitor and orchestrators
 work), held by a **private tmux server** (`tmux -L cw-cockpit`, config in
 `tmux.conf`). You never see tmux: no status bar, no prefix key. Sessions survive
 closing the tab, restarting the app or server, and phone disconnects. Open tabs
-and splits are saved in window storage; closing a tab only detaches it. Use
-**Reopen…** beside the tabs to recover a detached terminal, grouped by
-its workspace directory. Tabs sit in collapsible workspace groups in the tab
+and splits are saved in window storage and restored on startup; closing a tab
+only detaches it. Terminal counts beside workspace directories include their
+subdirectories, even when collapsed. Open a directory's **⋯** menu (or
+right-click / long-press) to **Show** an open terminal, **Reattach** a detached
+terminal, or view retained output from an exited command. Server terminals are
+excluded from these counts and menus. The launchers below **Start new session**
+create fresh sessions. Tabs sit in collapsible workspace groups in the tab
 strip. Click a path label to collapse or expand its tabs; long labels are
 shortened, with the full path available on hover and to assistive technology.
 Group disclosure state survives reload. A split tab belongs to its first pane's

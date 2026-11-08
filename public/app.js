@@ -287,7 +287,7 @@
       }
     }
     for (const t of tabList) refreshTab(t);
-    refreshTabTools();
+    refreshTabGroups();
   }
 
   async function pollAgents() {
@@ -697,7 +697,7 @@
       t.view.classList.toggle("active", on);
     }
     emptyEl.style.display = tabList.length ? "none" : "";
-    refreshTabTools();
+    refreshTabGroups();
     if (tab) {
       (tab.el.hidden ? tabGroups.get(workspaceOf(tab))?.button : tab.el)?.scrollIntoView({
         block: "nearest",
@@ -755,7 +755,7 @@
     tabList.splice(i, 1);
     if (activeTab === tab) activateTab(tabList[Math.min(i, tabList.length - 1)] ?? null);
     else saveLayout();
-    refreshTabTools();
+    refreshTabGroups();
   }
 
   // Detach one pane: close its socket, dispose its terminal, let the sibling
@@ -992,7 +992,7 @@
       restoreLayout(saved);
     } finally {
       restored = true;
-      refreshTabTools();
+      refreshTabGroups();
     }
   }
 
@@ -1027,6 +1027,7 @@
       terminals = (await r.json()).terminals ?? [];
       terminalsOk = true;
       terminalsSettled = true;
+      updateTreeTerminalCounts();
       restoreServers();
       renderList();
       updateTabs();
@@ -1035,7 +1036,8 @@
       // next poll; but the first attempt settling (even failed) lets restore proceed
       terminalsOk = false;
       terminalsSettled = true;
-      refreshTabTools();
+      updateTreeTerminalCounts();
+      refreshTabGroups();
       tryRestore();
     }
   }
@@ -1297,6 +1299,34 @@
     else renderTree();
   }
 
+  // Use the complete terminal feed: descendants need not have been loaded in the tree.
+  function directoryTerminals(path) {
+    return terminals.filter((term) => {
+      if (term.purpose === "server") return false;
+      const relative = relDir(term.dir);
+      return relative !== null && (!path || relative === path || relative.startsWith(`${path}/`));
+    });
+  }
+
+  function updateTreeTerminalCounts() {
+    for (const row of treeList.querySelectorAll(".noderow")) {
+      const path = row.getAttribute("data-path");
+      const sessions = directoryTerminals(path);
+      const count = row.querySelector(".terminal-count");
+      if (!(count instanceof HTMLElement)) continue;
+      const exited = sessions.filter((t) => t.exited).length;
+      const description = `${sessions.length} ${sessions.length === 1 ? "terminal" : "terminals"} in this directory and subdirectories${exited ? `, ${exited} exited with retained output` : ""}`;
+      count.hidden = !sessions.length && path !== "";
+      count.textContent = terminalsOk ? String(sessions.length) : terminalsSettled ? "?" : "…";
+      count.title = terminalsOk
+        ? description
+        : `Terminal counts ${terminalsSettled ? "unavailable" : "loading"}${sessions.length ? `; last known: ${description}` : ""}`;
+      row
+        .querySelector(".node")
+        ?.setAttribute("aria-label", `${row.querySelector(".nname")?.textContent}, ${count.title}`);
+    }
+  }
+
   function nodeRow({ name, path, depth, git, children }, isRoot = false) {
     const n = nodes.get(path);
     const wrap = el("div", `noderow${menuPath === path && !menuEl.hidden ? " menuopen" : ""}`);
@@ -1306,13 +1336,18 @@
     main.type = "button";
     main.style.paddingLeft = `${8 + depth * 14}px`;
     main.setAttribute("role", "treeitem");
+    main.setAttribute("aria-level", String(depth + 1));
+    if (children) main.setAttribute("aria-expanded", String(!!n?.open));
     main.title = "click to expand, double-click to launch the default, ⋯ for more";
     main.append(el("span", "caret", children ? (n?.open ? "▾" : "▸") : "·"), el("span", "nname", name));
     if (git) main.append(el("span", "tag", "git"));
+    const count = el("span", "tag terminal-count");
+    count.setAttribute("aria-hidden", "true");
+    main.append(count);
     const more = el("button", "more", "⋯");
     more.type = "button";
-    more.setAttribute("aria-label", `launch in ${name}`);
-    more.title = "launch…";
+    more.setAttribute("aria-label", `Sessions and launchers in ${name}`);
+    more.title = "Sessions and launchers…";
     wrap.append(main, more);
     return wrap;
   }
@@ -1332,17 +1367,24 @@
       }
     };
     walk("", 1);
+    updateTreeTerminalCounts();
     treeList.scrollTop = scroll;
   }
 
   // -- launcher menu: one box shared by the tree, the split buttons and the + button --
   let menuCtx = null; // {title, onPick, treePath}
-  function closeMenu() {
+  function closeMenu(restoreFocus = false) {
     if (menuEl.hidden) return;
+    const previousPath = menuPath;
     menuEl.hidden = true;
     menuPath = null;
     menuCtx = null;
     renderTree();
+    if (restoreFocus === true && previousPath !== null) {
+      const row = [...treeList.querySelectorAll(".noderow")].find((r) => r.getAttribute("data-path") === previousPath);
+      const button = row?.querySelector(".more");
+      if (button instanceof HTMLElement) button.focus();
+    }
   }
 
   // Config editor lives in public/config-dialog.js; a no-op until it has loaded.
@@ -1361,6 +1403,47 @@
     const draw = () => {
       menuEl.replaceChildren();
       menuEl.append(el("div", "menuhead", title));
+      if (treePath !== null && launchInfo.shellAccess) {
+        menuEl.append(el("div", "section", "Existing terminals"));
+        if (!terminalsOk) {
+          menuEl.append(
+            el("div", "menunote", terminalsSettled ? "Terminal list unavailable. Retrying…" : "Loading terminals…"),
+          );
+        } else {
+          const sessions = directoryTerminals(treePath);
+          if (!sessions.length)
+            menuEl.append(el("div", "menunote", "No terminals in this directory or its subdirectories."));
+          for (const term of sessions) {
+            const button = el("button", "session-action");
+            button.type = "button";
+            button.setAttribute("role", "menuitem");
+            button.dataset.session = term.name;
+            button.title = `${term.label} · ${term.dir}`;
+            const shown = panes.has(paneKey("tmux", term.name));
+            const text = el("span", "rowtext");
+            text.append(el("span", "", `${term.exited ? "View output:" : shown ? "Show" : "Reattach"} ${term.label}`));
+            text.append(el("span", "hint", relDir(term.dir) || launchRoot));
+            button.append(text, el("span", "hint2", term.exited ? "exited" : shown ? "open" : "detached"));
+            button.addEventListener("click", () => {
+              const live = terminals.find((t) => t.name === term.name && t.purpose !== "server");
+              closeMenu();
+              if (!terminalsOk || !live)
+                return reportError(
+                  "Terminal is no longer available. Open the directory menu again after the next refresh.",
+                );
+              openSession({
+                kind: "tmux",
+                id: live.name,
+                label: live.label,
+                dir: live.dir,
+                dot: live.exited ? "done" : "",
+              });
+            });
+            menuEl.append(button);
+          }
+        }
+        menuEl.append(el("div", "section", "Start new session"));
+      }
       if (!launchInfo.shellAccess) {
         menuEl.append(el("div", "menunote", "Terminals are disabled while the server is bound to a LAN address."));
       } else {
@@ -1401,7 +1484,16 @@
     const firstItem = menuEl.querySelector("button:not(:disabled)");
     if (firstItem instanceof HTMLElement) firstItem.focus();
     // pick up config edits made since the page loaded
-    refreshLaunchers().then(() => menuCtx === ctx && !menuEl.hidden && draw());
+    const previousLaunchers = JSON.stringify(launchInfo);
+    refreshLaunchers().then(() => {
+      if (menuCtx !== ctx || menuEl.hidden || JSON.stringify(launchInfo) === previousLaunchers) return;
+      const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.session : null;
+      draw();
+      const target = focused
+        ? [...menuEl.querySelectorAll("button")].find((b) => b.dataset.session === focused)
+        : menuEl.querySelector("button:not(:disabled)");
+      if (target instanceof HTMLElement) target.focus();
+    });
   }
 
   function showMenu(path, x, y) {
@@ -1426,10 +1518,27 @@
     true,
   );
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeMenu();
+    if (!menuEl.hidden && menuEl.contains(document.activeElement)) {
+      const items = [...menuEl.querySelectorAll("button:not(:disabled)")];
+      const index = items.indexOf(document.activeElement);
+      let next = index;
+      if (e.key === "ArrowDown") next = (index + 1) % items.length;
+      else if (e.key === "ArrowUp") next = (index - 1 + items.length) % items.length;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = items.length - 1;
+      const target = items[next];
+      if (next !== index && target instanceof HTMLElement) {
+        e.preventDefault();
+        target.focus();
+      }
+    }
+    if (e.key === "Escape" && !menuEl.hidden) {
+      e.preventDefault();
+      closeMenu(true);
+    }
   });
-  addEventListener("blur", closeMenu);
-  addEventListener("resize", closeMenu);
+  addEventListener("blur", () => closeMenu());
+  addEventListener("resize", () => closeMenu());
 
   // -- launching --
   // Launch errors go where the tree reports them; if the tree is collapsed the
@@ -1539,7 +1648,6 @@
       btn.addEventListener(ev, () => clearTimeout(pressTimer));
   }
 
-  const terminalSelect = /** @type {HTMLSelectElement} */ (document.getElementById("terminalresume"));
   const tabGroups = new Map();
   let collapsedGroups = new Set();
   try {
@@ -1548,7 +1656,6 @@
   } catch {
     // Invalid saved disclosure state leaves groups expanded.
   }
-  let tabToolsSignature = "";
   let nextGroupId = 0;
   const workspaceOf = (tab) => leavesOf(tab.root)[0]?.dir || "Unknown location";
   const visibleTabs = () =>
@@ -1627,33 +1734,6 @@
       }
     }
   }
-
-  function refreshTabTools() {
-    refreshTabGroups();
-    const detached = terminals.filter((t) => t.purpose !== "server" && !panes.has(paneKey("tmux", t.name)));
-    const signature = JSON.stringify([detached, terminalsOk]);
-    if (signature !== tabToolsSignature) {
-      tabToolsSignature = signature;
-      terminalSelect.replaceChildren(new Option(terminalsOk ? "Reopen…" : "Unavailable", ""));
-      const groups = new Map();
-      for (const t of detached) {
-        const dir = shortCwd(t.dir);
-        if (!groups.has(dir)) {
-          const group = document.createElement("optgroup");
-          group.label = dir;
-          groups.set(dir, group);
-          terminalSelect.append(group);
-        }
-        groups.get(dir).append(new Option(`${t.label}${t.exited ? " · exited" : ""}`, t.name));
-      }
-      terminalSelect.disabled = !terminalsOk || !detached.length;
-    }
-  }
-  terminalSelect.addEventListener("change", () => {
-    const term = terminals.find((t) => t.name === terminalSelect.value && t.purpose !== "server");
-    terminalSelect.value = "";
-    if (term) openSession({ kind: "tmux", id: term.name, label: term.label, dir: term.dir, dot: "" });
-  });
 
   // -- + button: pick a launcher for the focused pane's directory, open in a new tab --
   const addTabBtn = document.getElementById("addtab");

@@ -93,8 +93,6 @@
   .tag.warn { color: #fff; background: var(--warn); border-color: var(--warn); }
 
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  #terminalresume { flex: none; width: 108px; min-height: 34px; align-self: flex-end;
-    margin: 6px 4px 0 0; background: var(--bg); color: var(--fg); border: 1px solid var(--line); font: inherit; }
   .tab[hidden], .group-current[hidden] { display: none; }
   .tabgroup { display: flex; align-items: stretch; flex: none; gap: 4px; padding: 0 6px 0 0;
     margin-right: 6px; border-bottom: 2px solid var(--line); }
@@ -207,6 +205,7 @@
           background: transparent; border: 0; cursor: pointer; padding-right: 8px; user-select: none; }
   .node:hover, .noderow.menuopen .node { background: color-mix(in srgb, var(--accent) 10%, transparent); }
   .node .caret { width: 16px; flex: none; text-align: center; color: var(--muted); font-size: 11px; }
+  .terminal-count[hidden] { display: none; }
   .node .nname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .node.isroot .nname { font: 600 12px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace; }
   .more { flex: none; min-width: 36px; background: transparent; border: 0; border-left: 1px solid var(--line-soft);
@@ -214,7 +213,7 @@
   .more:hover { background: var(--accent); color: #fff; }
   .nodeerr { padding: 4px 12px; font-size: 11px; color: var(--bad); border-bottom: 1px solid var(--line-soft); }
   /* context menu: a framed box, every item a boxed target */
-  #menu { position: fixed; z-index: 20; min-width: 190px; max-width: 280px; background: var(--panel);
+  #menu { position: fixed; z-index: 20; width: 320px; max-width: calc(100vw - 8px); max-height: calc(100dvh - 8px); overflow-y: auto; background: var(--panel);
           border: 2px solid var(--line); box-shadow: 4px 4px 0 rgba(0,0,0,.25); }
   #menu[hidden] { display: none; }
   #menu .menuhead { padding: 7px 10px; font: 11px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
@@ -224,8 +223,10 @@
                  border-bottom: 1px solid var(--line-soft); cursor: pointer; }
   #menu button:last-child { border-bottom: 0; }
   #menu button.menuedit { border-top: 2px solid var(--line); color: var(--muted); }
-  #menu button:hover:not(:disabled), #menu button:focus-visible { background: var(--accent); color: #fff; }
+  #menu button:hover:not(:disabled), #menu button:focus-visible { background: var(--fg); color: var(--bg); }
   #menu button:disabled { color: var(--muted); cursor: not-allowed; }
+  #menu button:focus-visible .hint, #menu button:hover:not(:disabled) .hint { color: inherit; }
+  #menu .session-action .rowtext { overflow-wrap: anywhere; }
   #menu .hint2 { font-size: 11px; opacity: .8; }
   #menu .menunote { padding: 10px 12px; font-size: 12px; color: var(--muted); }
   /* terminal rows in the rail: row + a boxed end button */
@@ -266,7 +267,7 @@
   </details>
   </div>
   <main>
-    <div id="tabbar"><div id="tabs"></div><select id="terminalresume" aria-label="Reopen detached terminal" title="Reopen detached terminal" disabled><option value="">↶</option></select><button id="addtab" type="button" title="New tab: pick a launcher" aria-label="new tab">+</button></div>
+    <div id="tabbar"><div id="tabs"></div><button id="addtab" type="button" title="New tab: pick a launcher" aria-label="new tab">+</button></div>
     <div id="panes"><div id="empty">Pick a background session to attach.</div></div>
     <details id="servers">
       <summary>Servers</summary>

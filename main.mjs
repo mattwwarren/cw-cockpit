@@ -11,6 +11,7 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { desktopMenu } from "./desktop-menu.mjs";
+import { isOwnOrigin, isWebUrl, onFromPage } from "./ipc.mjs";
 import { createMainActions } from "./main-actions.mjs";
 import { parsePreferredPort, pickPort } from "./ports.mjs";
 import { registerWindowControls } from "./window-controls.mjs";
@@ -52,7 +53,7 @@ async function main() {
       preload: fileURLToPath(new URL("./desktop-preload.cjs", import.meta.url)),
     },
   });
-  registerWindowControls({ ipcMain, win });
+  registerWindowControls({ ipcMain, win, origin });
   app.setName("cw cockpit");
   const mainActions = createMainActions({ app, win, dialog });
   // Keys: main-scope shortcuts are consumed here, before the page (or a terminal) sees them.
@@ -70,11 +71,12 @@ async function main() {
     },
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
-  ipcMain.on("cockpit:app-action", (event, id) => {
-    if (event.sender === win.webContents && typeof id === "string") mainActions.run(id);
+  const fromPage = { ipcMain, win, origin };
+  onFromPage(fromPage, "cockpit:app-action", (id) => {
+    if (typeof id === "string") mainActions.run(id); // run() refuses anything but a main-scope registry id
   });
-  ipcMain.on("cockpit:menu-popup", (event, name, x, y) => {
-    if (event.sender !== win.webContents || typeof name !== "string") return;
+  onFromPage(fromPage, "cockpit:menu-popup", (name, x, y) => {
+    if (typeof name !== "string") return;
     const template =
       name === "all" ? menuTemplate : menuTemplate.find((item) => item.label?.replaceAll("&", "") === name)?.submenu;
     if (!Array.isArray(template)) return;
@@ -89,13 +91,13 @@ async function main() {
   // The window may only ever show our own origin; anything else opens in the
   // system browser (never inside a window that can reach the PTY socket).
   win.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(origin)) {
+    if (!isOwnOrigin(url, origin)) {
       event.preventDefault();
-      shell.openExternal(url);
+      if (isWebUrl(url)) shell.openExternal(url);
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (isWebUrl(url)) shell.openExternal(url);
     return { action: "deny" };
   });
 

@@ -62,6 +62,13 @@ test("package: the PTY bridge, tmux config, UI and launcher entry point are ship
     "pty_bridge.py",
     "tmux.conf",
     "bin/cw-cockpit.mjs",
+    // The desktop shell: main.mjs imports these, and the preload is loaded by path (so the import
+    // follower above cannot see it).
+    "desktop-preload.cjs",
+    "window-controls.mjs",
+    "main-actions.mjs",
+    "desktop-menu.mjs",
+    "ipc.mjs",
     "public/index.html",
     "public/app.js",
     "public/lib/layout.js",

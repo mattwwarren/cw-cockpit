@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerWindowControls } from "../window-controls.mjs";
 
+const ORIGIN = "http://127.0.0.1:4321";
+
 /** @param {Record<string, (() => void)[]>} listeners @param {string} event @param {() => void} fn */
 function listen(listeners, event, fn) {
   listeners[event] = [...(listeners[event] ?? []), fn];
@@ -47,20 +49,26 @@ function fakeWindow() {
 /** Registers the controls against a fake ipcMain; returns what the page could call. */
 function setup() {
   const fake = fakeWindow();
-  /** @type {((event: {sender: unknown}, action: unknown) => void)[]} */
+  /** @type {((event: {sender: unknown, senderFrame?: {url: string}}, action: unknown) => void)[]} */
   const handlers = [];
   /** @type {string[]} */
   const channels = [];
   const ipcMain = {
-    on(/** @type {string} */ channel, /** @type {(event: {sender: unknown}, action: unknown) => void} */ fn) {
+    on(
+      /** @type {string} */ channel,
+      /** @type {(event: {sender: unknown, senderFrame?: {url: string}}, action: unknown) => void} */ fn,
+    ) {
       channels.push(channel);
       handlers.push(fn);
     },
   };
-  registerWindowControls(/** @type {never} */ ({ ipcMain, win: fake.win }));
+  registerWindowControls(/** @type {never} */ ({ ipcMain, win: fake.win, origin: ORIGIN }));
   assert.equal(handlers.length, 1);
-  const ask = (/** @type {unknown} */ action, /** @type {unknown} */ sender = fake.win.webContents) =>
-    handlers[0]?.({ sender }, action);
+  const ask = (
+    /** @type {unknown} */ action,
+    /** @type {unknown} */ sender = fake.win.webContents,
+    /** @type {string} */ frameUrl = `${ORIGIN}/?t=token`,
+  ) => handlers[0]?.({ sender, senderFrame: { url: frameUrl } }, action);
   return { ...fake, ask, channels };
 }
 
@@ -85,6 +93,14 @@ test("a message from any other sender is ignored", () => {
   const { ask, calls } = setup();
   ask("close", { not: "our window" });
   ask("minimize", null);
+  assert.deepEqual(calls, []);
+});
+
+test("a message from a frame on another origin is ignored, even in our own window", () => {
+  const { ask, calls } = setup();
+  ask("close", undefined, "http://127.0.0.1:43210/"); // same host, port that merely starts with ours
+  ask("close", undefined, "https://example.com/");
+  ask("close", undefined, "not a url");
   assert.deepEqual(calls, []);
 });
 

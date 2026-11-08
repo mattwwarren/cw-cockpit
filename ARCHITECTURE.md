@@ -16,11 +16,19 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
     `ports.mjs` picks the desktop window's stable port; `preflight.mjs` checks tmux,
     python3 and claude before the window opens.
-  - Electron: `main.mjs` (window, IPC, wiring), `main-actions.mjs` (the table of
+  - Electron: `main.mjs` (window, wiring), `main-actions.mjs` (the table of
     `scope:"main"` shortcut actions: quit, restart, zoom, paste...), `desktop-menu.mjs`
-    (the native menu) and `desktop-preload.cjs` (the `window.CockpitDesktop` bridge).
+    (the native menu), `window-controls.mjs` (the app-drawn minimize / maximize / close
+    buttons' IPC and the window-state push), `ipc.mjs` (the page -> main door) and
+    `desktop-preload.cjs` (the `window.CockpitDesktop` bridge).
     `main-actions.mjs` and `desktop-menu.mjs` import `public/lib/shortcuts.js`, so
     that file is `tsc --strict` too.
+    **Every page -> main channel goes through `onFromPage` in `ipc.mjs`**: it accepts a
+    message only from our own window's webContents AND from a frame whose parsed origin
+    is the cockpit's own (never a string prefix), then the handler validates its
+    arguments. Register nothing else on `ipcMain`; a new channel is one `onFromPage` call
+    plus a unit test of its rejection paths. The same file decides which URLs may leave
+    the window (`isWebUrl`: http and https only).
 - `public/`: the front end. Native ES modules, no bundler, no framework. The server
   serves it at `/m/<token>/<path>` (`.js` and `.css` only, realpath-contained in
   `public/`), so relative imports inherit the per-run token. `public/index.html` is

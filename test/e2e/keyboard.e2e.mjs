@@ -200,8 +200,19 @@ test("Ctrl+Tab walks the strip's display order, including folded groups", async 
       c.page.evaluate(() => Number(document.querySelector("#tabs .tab.active")?.getAttribute("data-created")));
     assert.deepEqual(await strip(), [0, 2, 1, 3], "strip order differs from creation order");
 
-    // Fold the groups of ws-b and ws-c: their tabs are hidden but still part of the walk.
-    for (const dir of ["ws-b", "ws-c"]) await c.page.locator(`.tabgroup-toggle[title$="/${dir}"]`).click();
+    // Focus mode settles in ws-c 400 ms after the last tab opened and folds the other groups: wait for
+    // that, then set the layout by hand (ws-a open; ws-b and ws-c folded: their tabs are hidden but
+    // still part of the walk). Doing it any earlier races the settle, which would fold ws-a again.
+    const unfolded = () =>
+      c.page.evaluate(() =>
+        [...document.querySelectorAll("#tabs .tabgroup:not(.collapsed) .tabgroup-toggle")]
+          .map((b) => b.getAttribute("title")?.split("/").pop() ?? "")
+          .sort()
+          .join(),
+      );
+    await until("focus mode to settle in ws-c", async () => (await unfolded()) === "ws-c");
+    for (const dir of ["ws-a", "ws-c"]) await c.page.locator(`.tabgroup-toggle[title$="/${dir}"]`).click();
+    await until("ws-a to be the only open group", async () => (await unfolded()) === "ws-a");
     assert.equal(await c.page.locator("#tabs .tab:visible").count(), 2, "only ws-a's tabs are visible");
     await c.shot("folded-groups");
 

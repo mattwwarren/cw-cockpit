@@ -22,7 +22,7 @@ let nextGroupId = 0;
 const saveCollapsedGroups = () => store.set(KEYS.tabGroupsCollapsed, JSON.stringify([...collapsedGroups]));
 
 /** @param {string} path  a workspace directory */
-export const isGroupCollapsed = (path) => collapsedGroups.has(path);
+const isGroupCollapsed = (path) => collapsedGroups.has(path);
 /** Workspaces that have a tab and whose group is unfolded (a group not drawn yet counts as unfolded). */
 export const openGroups = () =>
   [...new Set(state.tabList.map(workspaceOf))].filter((path) => !collapsedGroups.has(path));

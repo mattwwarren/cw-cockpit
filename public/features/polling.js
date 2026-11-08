@@ -9,7 +9,7 @@ import { refreshTabGroups } from "./tab-groups.js";
 import { updateTabs } from "./tabs.js";
 import { updateTreeTerminalCounts } from "./tree.js";
 
-export async function pollAgents() {
+async function pollAgents() {
   try {
     state.agents = await getJson("/api/agents");
     state.agentsOk = true;

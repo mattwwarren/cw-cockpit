@@ -11,11 +11,11 @@ import { GENERAL } from "./state.js";
 const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /**
- * @param {ReturnType<typeof import("./state.js").createStore>} store
+ * @param {ReturnType<typeof import("./state.js").createEditorState>} editor
  * @param {{ onBack: () => void }} hooks
  */
-export function createDetail(store, { onBack }) {
-  const { mode } = store.s;
+export function createDetail(editor, { onBack }) {
+  const { mode } = editor.s;
   const root = el("section", "ce-detail");
   /** The command an item had before it was switched to a login shell, so switching back restores it. */
   const remembered = new Map();
@@ -43,14 +43,14 @@ export function createDetail(store, { onBack }) {
   }
 
   function renderGeneral() {
-    const { doc } = store.s;
+    const { doc } = editor.s;
     const { row } = head("General");
     const body = el("div", "ce-detail-body");
     blockErrors = errorBlock();
     const rootField = field({
       label: "Workspace root",
-      hint: store.s.hints.root,
-      control: (id) => textInput({ id, value: doc.root, mono: true, onInput: (v) => store.setField(doc, "root", v) }),
+      hint: editor.s.hints.root,
+      control: (id) => textInput({ id, value: doc.root, mono: true, onInput: (v) => editor.setField(doc, "root", v) }),
     });
     fields = { root: rootField };
     body.append(blockErrors.root, rootField.root);
@@ -60,8 +60,8 @@ export function createDetail(store, { onBack }) {
         options.unshift({ value: doc.default, label: "Choose a launcher…" });
       const defaultField = field({
         label: "Default launcher",
-        hint: store.s.hints.default,
-        control: (id) => selectInput({ id, value: doc.default, options, onChange: (v) => store.setDefault(v) }),
+        hint: editor.s.hints.default,
+        control: (id) => selectInput({ id, value: doc.default, options, onChange: (v) => editor.setDefault(v) }),
       });
       fields.default = defaultField;
       body.append(defaultField.root);
@@ -92,11 +92,11 @@ export function createDetail(store, { onBack }) {
       const sync = () => {
         item.command = [programInput.value, ...args.map((a) => a.value)];
         paint();
-        store.edited();
+        editor.edited();
       };
       const programField = field({
         label: "Program",
-        hint: store.s.hints.program,
+        hint: editor.s.hints.program,
         control: (id) => textInput({ id, value: item.command?.[0] ?? "", mono: true, onInput: sync }),
       });
       const programInput = /** @type {HTMLInputElement} */ (programField.control);
@@ -146,7 +146,7 @@ export function createDetail(store, { onBack }) {
             program.hidden = false;
           }
           paint();
-          store.edited();
+          editor.edited();
         });
         label.append(input, el("span", "", text));
         choice.append(label);
@@ -164,8 +164,8 @@ export function createDetail(store, { onBack }) {
   function advancedSection(item) {
     const idField = field({
       label: "ID",
-      hint: store.s.hints.id,
-      control: (id) => textInput({ id, value: item.id, mono: true, onInput: (v) => store.setId(item, v) }),
+      hint: editor.s.hints.id,
+      control: (id) => textInput({ id, value: item.id, mono: true, onInput: (v) => editor.setId(item, v) }),
     });
     const group = el("div", "ce-field");
     const labelId = uid("ce-env");
@@ -184,7 +184,7 @@ export function createDetail(store, { onBack }) {
       addLabel: "Add variable",
       onChange() {
         meta.textContent = metaText();
-        store.edited();
+        editor.edited();
       },
     });
     rows.root.setAttribute("role", "group");
@@ -205,9 +205,9 @@ export function createDetail(store, { onBack }) {
     const section = advanced({
       summary: "Advanced",
       meta: metaText(),
-      open: store.s.advancedOpen,
+      open: editor.s.advancedOpen,
       onToggle: (open) => {
-        store.s.advancedOpen = open;
+        editor.s.advancedOpen = open;
       },
       children: [idField.root, group],
     });
@@ -222,12 +222,12 @@ export function createDetail(store, { onBack }) {
     const slot = el("div", "ce-default-slot");
     const paintDefault = () => {
       if (!mode.hasDefault) return;
-      if (store.s.doc.default === item.id) slot.replaceChildren(el("span", "ce-default", "★ Default"));
+      if (editor.s.doc.default === item.id) slot.replaceChildren(el("span", "ce-default", "★ Default"));
       else {
         slot.replaceChildren(
           button("Make default", {
             onClick() {
-              store.setDefault(item.id);
+              editor.setDefault(item.id);
               paintDefault();
               heading.focus();
             },
@@ -242,13 +242,13 @@ export function createDetail(store, { onBack }) {
     const body = el("div", "ce-detail-body");
     const nameField = field({
       label: "Name",
-      hint: store.s.hints.label,
+      hint: editor.s.hints.label,
       control: (id) =>
         textInput({
           id,
           value: item.label,
           onInput(v) {
-            store.setLabel(item, v);
+            editor.setLabel(item, v);
             heading.textContent = displayName(item);
             repaintItem();
             paintDefault();
@@ -260,9 +260,9 @@ export function createDetail(store, { onBack }) {
     if (mode.itemKeys.includes("path")) {
       const pathField = field({
         label: "Project directory",
-        hint: store.s.hints.path,
+        hint: editor.s.hints.path,
         control: (id) =>
-          textInput({ id, value: item.path, mono: true, onInput: (v) => store.setField(item, "path", v) }),
+          textInput({ id, value: item.path, mono: true, onInput: (v) => editor.setField(item, "path", v) }),
       });
       fields.path = pathField;
       body.append(pathField.root);
@@ -274,8 +274,8 @@ export function createDetail(store, { onBack }) {
 
   /** Paints the validation messages for what is showing, without rebuilding anything. */
   function paintProblems() {
-    const { problems, selected } = store.s;
-    const item = store.selectedItem();
+    const { problems, selected } = editor.s;
+    const item = editor.selectedItem();
     const mine = selected === GENERAL ? problems.general : (problems.items[selected] ?? {});
     for (const [name, f] of Object.entries(fields)) f.setErrors(mine[name] ?? []);
     const block = selected === GENERAL ? (mine.other ?? []) : (mine.item ?? []);
@@ -287,13 +287,13 @@ export function createDetail(store, { onBack }) {
 
   function render() {
     // A wholesale replacement of the document (load, Revert) forgets what an item used to run.
-    if (epoch !== store.s.epoch) {
-      epoch = store.s.epoch;
+    if (epoch !== editor.s.epoch) {
+      epoch = editor.s.epoch;
       remembered.clear();
     }
     advancedEl = null;
     repaintItem = () => {};
-    const item = store.selectedItem();
+    const item = editor.selectedItem();
     if (item) renderItem(item);
     else renderGeneral();
     paintProblems();

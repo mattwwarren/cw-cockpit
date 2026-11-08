@@ -15,9 +15,9 @@ const messageOf = (error) => (error instanceof Error ? error.message : String(er
 /** @param {unknown} value */
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
-/** @param {ReturnType<typeof import("./state.js").createStore>} store */
-export function createSync(store) {
-  const { mode, modeName } = store.s;
+/** @param {ReturnType<typeof import("./state.js").createEditorState>} editor */
+export function createSync(editor) {
+  const { mode, modeName } = editor.s;
   let timer = 0;
   let round = 0; // bumped by every edit and by close: answers from older rounds are ignored
   let closed = false;
@@ -55,7 +55,7 @@ export function createSync(store) {
       const shaped = notes.length
         ? `Some values did not have the expected shape and were replaced by defaults: ${notes.slice(0, 5).join(", ")}${notes.length > 5 ? ", and more" : ""}. Review them before saving.`
         : "";
-      store.load(doc, {
+      editor.load(doc, {
         path: state.path ?? "",
         exists: !!state.exists,
         recovery: unreadable || shaped,
@@ -63,25 +63,25 @@ export function createSync(store) {
       });
       schedule(true); // validate what was just read without the editing pause
     } catch (error) {
-      if (!closed) store.block(`Could not load the configuration: ${messageOf(error)}`);
+      if (!closed) editor.block(`Could not load the configuration: ${messageOf(error)}`);
     }
   }
 
   async function validateNow() {
     const mine = ++round;
-    const { doc } = store.s;
+    const { doc } = editor.s;
     if (doc.items.some((item) => envProblems(item.env).length > 0)) {
-      store.setLocalVerdict();
+      editor.setLocalVerdict();
       return;
     }
-    store.setValidity("checking");
+    editor.setValidity("checking");
     try {
-      const result = await postJson(`${mode.endpoint}/validate`, { text: store.text() });
+      const result = await postJson(`${mode.endpoint}/validate`, { text: editor.text() });
       if (closed || mine !== round) return;
-      store.setVerdict(Array.isArray(result.problems) ? result.problems : [], !!result.ok);
+      editor.setVerdict(Array.isArray(result.problems) ? result.problems : [], !!result.ok);
     } catch (error) {
       if (closed || mine !== round) return;
-      store.setValidity("offline", `Could not check the configuration: ${messageOf(error)}`);
+      editor.setValidity("offline", `Could not check the configuration: ${messageOf(error)}`);
     }
   }
 
@@ -93,21 +93,21 @@ export function createSync(store) {
   }
 
   async function save() {
-    if (!store.canSave()) return false;
+    if (!editor.canSave()) return false;
     clearTimeout(timer);
     round++;
-    store.setSaving(true);
+    editor.setSaving(true);
     // What is sent is what gets marked saved; the operator may keep typing while the request runs.
-    const sentText = store.text();
-    const sentDoc = structuredClone(store.s.doc);
+    const sentText = editor.text();
+    const sentDoc = structuredClone(editor.s.doc);
     try {
       await postJson(mode.endpoint, { text: sentText });
-      if (!closed) store.markSaved(sentText, sentDoc);
+      if (!closed) editor.markSaved(sentText, sentDoc);
       window.dispatchEvent(new CustomEvent(mode.savedEvent));
       return true;
     } catch (error) {
       if (closed) return false;
-      store.setSaving(false, `Not saved: ${messageOf(error)}`);
+      editor.setSaving(false, `Not saved: ${messageOf(error)}`);
       schedule(true); // the server's own list of problems says what to fix
       return false;
     }

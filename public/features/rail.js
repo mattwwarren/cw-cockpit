@@ -18,7 +18,7 @@ import { openSession } from "./tabs.js";
 let lastSignature = "";
 
 // The rail highlights the session whose pane has focus in the visible tab.
-export function activeKey() {
+function activeKey() {
   return state.activeTab?.focus?.key ?? null;
 }
 

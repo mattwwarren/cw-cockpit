@@ -43,7 +43,7 @@ const KEY_ALIASES = { esc: "escape", pgup: "pageup", pgdn: "pagedown", return: "
 for (const dir of ["up", "down", "right"]) KEY_ALIASES[dir] = `arrow${dir}`;
 
 /** @param {string} key */
-export function normalizeKey(key) {
+function normalizeKey(key) {
   const lower = key.toLowerCase();
   return KEY_ALIASES[lower] ?? lower;
 }

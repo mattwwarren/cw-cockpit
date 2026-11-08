@@ -7,13 +7,13 @@ import { button, uid } from "./fields.js";
 import { GENERAL } from "./state.js";
 
 /**
- * @param {ReturnType<typeof import("./state.js").createStore>} store
+ * @param {ReturnType<typeof import("./state.js").createEditorState>} editor
  * @param {{ onOpenForm: (how: "click" | "key") => void, onAdded: () => void }} hooks
  *   onOpenForm: the operator picked an item to work on (stacked layouts switch to its form);
  *   onAdded: a new item was created and selected (focus its name)
  */
-export function createList(store, { onOpenForm, onAdded }) {
-  const { mode } = store.s;
+export function createList(editor, { onOpenForm, onAdded }) {
+  const { mode } = editor.s;
   const root = el("aside", "ce-list");
 
   const add = button("Add", { className: "ce-add-btn", onClick: () => toggleMenu() });
@@ -25,10 +25,10 @@ export function createList(store, { onOpenForm, onAdded }) {
   menu.hidden = true;
   const addWrap = el("div", "ce-add-wrap");
   addWrap.append(add, menu);
-  const duplicate = button("Duplicate", { onClick: () => store.duplicate() && onAdded() });
+  const duplicate = button("Duplicate", { onClick: () => editor.duplicate() && onAdded() });
   const remove = button("Remove", {
     onClick() {
-      store.requestRemove();
+      editor.requestRemove();
       focusIn(".ce-cancel");
     },
   });
@@ -66,7 +66,7 @@ export function createList(store, { onOpenForm, onAdded }) {
 
   /** Reorders; when the button just used reaches the end of the list it gives way to the other one. @param {number} delta */
   function moveSelected(delta) {
-    if (!store.move(delta)) return;
+    if (!editor.move(delta)) return;
     const used = delta < 0 ? moveUp : moveDown;
     if (used.disabled) (delta < 0 ? moveDown : moveUp).focus();
   }
@@ -94,7 +94,7 @@ export function createList(store, { onOpenForm, onAdded }) {
           className: "ce-menuitem",
           onClick() {
             closeMenu(false);
-            store.add(preset);
+            editor.add(preset);
             onAdded();
           },
         });
@@ -124,7 +124,7 @@ export function createList(store, { onOpenForm, onAdded }) {
   // ---- the entries ----
   /** @param {{ key: string, name: string, sub: string, isDefault: boolean, flagged: boolean }} entry */
   function option({ key, name, sub, isDefault, flagged }) {
-    const selected = store.s.selected === key;
+    const selected = editor.s.selected === key;
     const node = el("div", `ce-item${key === GENERAL ? " ce-item-general" : ""}`);
     node.setAttribute("role", "option");
     node.setAttribute("aria-selected", String(selected));
@@ -146,7 +146,7 @@ export function createList(store, { onOpenForm, onAdded }) {
   }
 
   function renderEntries() {
-    const { doc, problems } = store.s;
+    const { doc, problems } = editor.s;
     const hadFocus = listbox.contains(document.activeElement);
     const flagged = (/** @type {string} */ key) =>
       Object.keys(key === GENERAL ? problems.general : (problems.items[key] ?? {})).length > 0;
@@ -166,8 +166,8 @@ export function createList(store, { onOpenForm, onAdded }) {
   }
 
   function renderTools() {
-    const { doc, selected, removing } = store.s;
-    const item = store.selectedItem();
+    const { doc, selected, removing } = editor.s;
+    const item = editor.selectedItem();
     const index = item ? doc.items.indexOf(item) : -1;
     toolbar.hidden = removing;
     confirm.hidden = !removing;
@@ -179,14 +179,14 @@ export function createList(store, { onOpenForm, onAdded }) {
           className: "ce-danger",
           label: `Remove ${name}`,
           onClick() {
-            store.confirmRemove();
+            editor.confirmRemove();
             focusSelected();
           },
         }),
         button("Cancel", {
           className: "ce-cancel",
           onClick() {
-            store.cancelRemove();
+            editor.cancelRemove();
             remove.focus();
           },
         }),
@@ -200,8 +200,8 @@ export function createList(store, { onOpenForm, onAdded }) {
     moveDown.disabled = none || index >= doc.items.length - 1;
     note.hidden = !(last && mode.minItems > 0);
     note.textContent = last ? `At least one ${mode.noun} is required, so the last one cannot be removed.` : "";
-    notice.textContent = store.s.notice;
-    notice.hidden = !store.s.notice;
+    notice.textContent = editor.s.notice;
+    notice.hidden = !editor.s.notice;
     if (!doc.items.length) {
       note.hidden = false;
       note.textContent = `No ${mode.plural} yet. Use Add to create one.`;
@@ -215,11 +215,11 @@ export function createList(store, { onOpenForm, onAdded }) {
 
   // ---- keyboard and pointer on the entries ----
   listbox.addEventListener("keydown", (event) => {
-    const keys = [GENERAL, ...store.s.doc.items.map((i) => i.key)];
-    const at = keys.indexOf(store.s.selected);
+    const keys = [GENERAL, ...editor.s.doc.items.map((i) => i.key)];
+    const at = keys.indexOf(editor.s.selected);
     if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
-      store.move(event.key === "ArrowUp" ? -1 : 1);
+      editor.move(event.key === "ArrowUp" ? -1 : 1);
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -235,12 +235,12 @@ export function createList(store, { onOpenForm, onAdded }) {
     } else return;
     event.preventDefault();
     const key = keys[target];
-    if (key !== undefined) store.select(key);
+    if (key !== undefined) editor.select(key);
   });
   listbox.addEventListener("click", (event) => {
     const node = event.target instanceof Element ? event.target.closest(".ce-item") : null;
     if (!(node instanceof HTMLElement) || !node.dataset.key) return;
-    store.select(node.dataset.key);
+    editor.select(node.dataset.key);
     onOpenForm("click");
   });
 
@@ -251,8 +251,8 @@ export function createList(store, { onOpenForm, onAdded }) {
     /** Esc closes an open menu or the removal question first. @returns {boolean} whether it closed one */
     dismiss() {
       if (closeMenu()) return true;
-      if (!store.s.removing) return false;
-      store.cancelRemove();
+      if (!editor.s.removing) return false;
+      editor.cancelRemove();
       remove.focus();
       return true;
     },

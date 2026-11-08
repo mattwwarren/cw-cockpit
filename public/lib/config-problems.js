@@ -6,9 +6,6 @@
 import { MODES } from "./config-doc.js";
 import { ENV_NAME_RE } from "./identifiers.js";
 
-/** The fields a problem can attach to. "item" is anything about the item as a whole. */
-export const ITEM_FIELDS = ["id", "label", "command", "path", "env", "item"];
-
 /**
  * @typedef {Record<string, string[]>} FieldProblems  field name to messages
  * @typedef {{ general: FieldProblems, items: Record<string, FieldProblems>, count: number }} Problems
@@ -80,7 +77,7 @@ export function placeProblems(problems, doc, modeName) {
 }
 
 /** @param {Problems} problems */
-export function countOf(problems) {
+function countOf(problems) {
   const lists = [problems.general, ...Object.values(problems.items)];
   return lists.reduce((sum, group) => sum + Object.values(group).reduce((n, list) => n + list.length, 0), 0);
 }

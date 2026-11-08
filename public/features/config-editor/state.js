@@ -27,7 +27,7 @@ export const GENERAL = "general";
  */
 
 /** @param {import("../../lib/config-doc.js").ModeName} modeName */
-export function createStore(modeName) {
+export function createEditorState(modeName) {
   const mode = MODES[modeName];
   /** @type {Set<(topic: Topic) => void>} */
   const listeners = new Set();

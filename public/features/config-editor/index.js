@@ -5,7 +5,7 @@ import { el } from "../../core/dom.js";
 import { createDetail } from "./detail.js";
 import { button, uid } from "./fields.js";
 import { createList } from "./list.js";
-import { createStore } from "./state.js";
+import { createEditorState } from "./state.js";
 import { createSync } from "./sync.js";
 
 /** @type {HTMLDialogElement | null} */
@@ -34,9 +34,9 @@ const problemsText = (n) => `${n} problem${n === 1 ? "" : "s"}`;
  */
 export function openConfigEditor({ mode: modeName, returnFocus = document.activeElement }) {
   if (openDialog?.isConnected) return;
-  const store = createStore(modeName);
-  const sync = createSync(store);
-  const { mode } = store.s;
+  const editor = createEditorState(modeName);
+  const sync = createSync(editor);
+  const { mode } = editor.s;
 
   // ---- parts ----
   const titleId = uid("ce-title");
@@ -60,16 +60,16 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   const blocked = el("p", "ce-blocked");
   blocked.hidden = true;
 
-  const detail = createDetail(store, {
+  const detail = createDetail(editor, {
     onBack() {
-      store.showView("list");
+      editor.showView("list");
       list.focusSelected();
     },
   });
-  const list = createList(store, {
+  const list = createList(editor, {
     onOpenForm(how) {
       if (how === "key" || !matchMedia(WIDE).matches) {
-        store.showView("detail");
+        editor.showView("detail");
         detail.focusFirst();
       }
     },
@@ -96,10 +96,10 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   };
   const revert = button("Revert", {
     onClick() {
-      store.revert();
+      editor.revert();
       // The button disables itself, so focus moves on. Stacked, the list is hidden while a form
       // shows: the form's heading is the visible anchor then.
-      if (store.s.view === "detail" && !matchMedia(WIDE).matches) detail.focusHeading();
+      if (editor.s.view === "detail" && !matchMedia(WIDE).matches) detail.focusHeading();
       else list.focusSelected();
     },
   });
@@ -149,8 +149,8 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
 
   // ---- painting ----
   function paintBanner() {
-    const { recovery } = store.s;
-    const unsupported = store.unsupported();
+    const { recovery } = editor.s;
+    const unsupported = editor.unsupported();
     const parts = [];
     if (recovery) parts.push(el("p", "ce-banner-text", recovery));
     if (unsupported.length) {
@@ -160,7 +160,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
         "ce-banner-text",
         `This file has ${unsupported.length} setting${unsupported.length === 1 ? "" : "s"} the editor has no field for (${shown}). They are kept, but the file cannot be saved until they are removed.`,
       );
-      parts.push(text, button("Remove unsupported settings", { onClick: () => store.dropUnsupported() }));
+      parts.push(text, button("Remove unsupported settings", { onClick: () => editor.dropUnsupported() }));
     }
     banner.replaceChildren(...parts);
     banner.hidden = parts.length === 0;
@@ -168,7 +168,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
 
   /** The footer's result line. Transient states ("Checking…") are shown but never announced. */
   function paintStatus() {
-    const { validity, problems, saving, saveError, offline, justSaved } = store.s;
+    const { validity, problems, saving, saveError, offline, justSaved } = editor.s;
     status.dataset.validity = saving ? "saving" : validity;
     /** @type {string | HTMLElement} */
     let shown = "";
@@ -183,7 +183,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
       jump.title = "Go to the first problem";
       shown = jump;
     } else {
-      say = store.dirty() ? "Ready to save" : justSaved ? "Saved" : "";
+      say = editor.dirty() ? "Ready to save" : justSaved ? "Saved" : "";
       shown = say || "No changes";
     }
     status.replaceChildren(shown);
@@ -192,9 +192,9 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   }
 
   function paintMeta() {
-    const { status: phase, message, path, exists } = store.s;
+    const { status: phase, message, path, exists } = editor.s;
     const ready = phase === "ready";
-    dirtyMark.hidden = !(ready && store.dirty());
+    dirtyMark.hidden = !(ready && editor.dirty());
     pathLine.replaceChildren(path || (phase === "loading" ? "Loading…" : ""));
     if (ready && !exists) pathLine.append(el("span", "ce-newfile", "Will be created when you save"));
     body.hidden = !ready;
@@ -202,29 +202,29 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     blocked.hidden = phase !== "blocked";
     blocked.textContent = message;
     revert.hidden = save.hidden = phase === "blocked";
-    revert.disabled = !(ready && store.dirty());
-    save.disabled = !store.canSave();
+    revert.disabled = !(ready && editor.dirty());
+    save.disabled = !editor.canSave();
     if (ready) paintStatus();
     else status.replaceChildren(phase === "loading" ? "Loading…" : "");
     paintBanner();
   }
 
   function showFirstProblem() {
-    const target = store.firstProblem();
+    const target = editor.firstProblem();
     if (!target) return;
-    store.select(target, { showForm: true });
+    editor.select(target, { showForm: true });
     const bad = detail.root.querySelector('[aria-invalid="true"]');
     if (bad instanceof HTMLElement) bad.focus();
     else detail.focusFirst();
   }
 
-  store.subscribe((topic) => {
+  editor.subscribe((topic) => {
     if (topic === "list") list.render();
     else if (topic === "detail") detail.render();
     else if (topic === "meta") {
       paintMeta();
       detail.paintProblems();
-    } else if (topic === "view") body.dataset.view = store.s.view;
+    } else if (topic === "view") body.dataset.view = editor.s.view;
     else sync.schedule();
   });
 
@@ -241,14 +241,14 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   }
 
   function closeOrAsk() {
-    if (store.s.saving) return;
-    if (store.s.status !== "ready" || !store.dirty()) dialog.close();
+    if (editor.s.saving) return;
+    if (editor.s.status !== "ready" || !editor.dirty()) dialog.close();
     else showAsk();
   }
 
   exitGuard = {
     askToDiscard() {
-      if (store.s.status !== "ready" || !store.dirty()) return null;
+      if (editor.s.status !== "ready" || !editor.dirty()) return null;
       return new Promise((resolve) => {
         exitWaiters.push(resolve);
         showAsk();
@@ -262,7 +262,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   dialog.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "s") return;
     event.preventDefault();
-    if (!ask.open && store.canSave()) void doSave();
+    if (!ask.open && editor.canSave()) void doSave();
   });
 
   dialog.addEventListener("keydown", (event) => {
@@ -289,7 +289,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   paintMeta();
   dialog.showModal();
   void sync.load().then(() => {
-    if (store.s.status === "ready") list.focusSelected();
+    if (editor.s.status === "ready") list.focusSelected();
     else close.focus();
   });
 }

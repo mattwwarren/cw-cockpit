@@ -82,7 +82,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
 - `public/features/config-editor/`: the launcher and server-command editor (a list plus a form for
   the selected item), opened with `openConfigEditor({ mode: "launchers" | "servers", returnFocus })`
   from the gear, the launch menu, the Servers panel and the `edit-launchers` / `edit-servers`
-  actions. `index.js` builds the dialog and owns closing; `state.js` is the store (document,
+  actions. `index.js` builds the dialog and owns closing; `state.js` is the editor state, `createEditorState` (document,
   selection, validation verdict; no DOM or network); `sync.js` talks to `/api/config` and
   `/api/server-config`; `list.js` and `detail.js` draw the two sides; `fields.js` holds the shared
   form pieces (buttons, labelled fields with errors, the Advanced disclosure, editable rows). The

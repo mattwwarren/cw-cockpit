@@ -20,7 +20,13 @@ import { launchCockpit, pressNativeKey } from "./harness.mjs";
 const LAUNCHERS = [{ id: "sh", label: "Shell", command: ["sh"] }];
 const WEDGED_QUIT_BUDGET_MS = 6000; // the 1.5 s reply timeout plus slack for a busy renderer to be torn down
 
+const EXIT_BUDGET_MS = 10_000; // a regression must fail the test, not hang the suite
 const exited = (/** @type {Cockpit} */ c) => new Promise((resolve) => c.app.process().once("exit", resolve));
+const within = (/** @type {Promise<unknown>} */ promise, /** @type {string} */ what) =>
+  Promise.race([
+    promise,
+    sleep(EXIT_BUDGET_MS).then(() => Promise.reject(new Error(`${what} did not happen within ${EXIT_BUDGET_MS} ms`))),
+  ]);
 const stillRunning = (/** @type {Cockpit} */ c) => c.app.process().exitCode === null;
 const askDialog = (/** @type {Cockpit} */ c) => c.page.getByRole("dialog", { name: "Discard changes?" });
 
@@ -85,7 +91,7 @@ test("quit, restart and the Close button ask before throwing away unsaved change
     const gone = exited(c);
     await pressNativeKey(c.app, "Control+Alt+R");
     await answer(c, "Discard");
-    await gone;
+    await within(gone, "the app exiting");
   } finally {
     await c.close();
   }
@@ -98,7 +104,7 @@ test("Ctrl+Q with nothing unsaved quits without a question", async () => {
     await c.page.getByRole("dialog", { name: "Launchers" }).getByRole("listbox").waitFor();
     const gone = exited(c);
     await pressNativeKey(c.app, "Control+Q");
-    await gone;
+    await within(gone, "the app exiting");
   } finally {
     await c.close();
   }

@@ -52,21 +52,26 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `kinds.js`: pane kinds (`tmux`, `claude`), session purposes and `isServerTerminal`, shared with
     `launcher.mjs`. `events.js`: page event names. `identifiers.js`: the id and environment-name
     rules, shared with `launcher.mjs` (a test pins them to both JSON schemas). `config-hints.js`:
-    editor field hints read from the schema descriptions the server sends.
+    editor field hints read from the schema descriptions the server sends. `list-keys.js`
+    (`navigateKey`: where an arrow, Home or End leads in a menu, tablist or listbox; wrap or clamp is an
+    option) and `values.js` (`isObject`, `plural`) are the small shared helpers: use them instead of
+    writing the same few lines again.
   - `tab-order.js`: wrapping next/previous index, Ctrl+1..9 "go to tab" maths, and the focus-mode
     settle state machine (`createFocusMode`, no timers).
 - `public/core/` shared plumbing. May touch the DOM and `state`; imports no feature module.
   - `state.js`: the one shared mutable state object (no cross-module `let`).
   - `dom.js`: the registry of the page's fixed elements by id (including ones that belong to one
     feature, such as the tree list and the Servers drawer: they are `index.html` ids, looked up once
-    here, not feature logic), the tree-collapsed body class, `el()`, `icon()`, `ownTabs()` (attach tab
+    here, not feature logic), the tree-collapsed body class, `el()`, `icon()`, `tabBox()` (one tab: dot, label and close button), `ownTabs()` (attach tab
     buttons to a tablist with aria-owns), `reportError()`. Feature-specific lookups of elements a
     feature creates itself stay in that feature.
+  - `long-press.js`: `onLongPress(target, handler)`, the touch stand-in for right-click, with one
+    delay (`LONG_PRESS_MS`) for the tree and the split buttons.
   - `api.js`: token-carrying `getJson` / `postJson` / `ptyUrl`. `store.js`: safe `localStorage` and
     `KEYS`, every storage key the page uses.
   - `workspace.js`: session to workspace-directory mapping.
 - `public/features/` one concern per file. May import lib, core and other features.
-  - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus),
+  - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
     functions), `tab-focus.js` (focus mode: owns the settle timer, applies the plan),

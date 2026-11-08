@@ -114,12 +114,24 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   ask.setAttribute("aria-labelledby", askTitleId);
   const askTitle = el("h3", "ce-ask-title", "Discard changes?");
   askTitle.id = askTitleId;
-  const keep = button("Keep editing", { onClick: () => ask.close() });
-  let discarded = false;
+  // Who is waiting on the question because the app is leaving (askToDiscardForExit). They are answered
+  // at the click, not from the dialog's "close" event: that event is a queued task and can arrive after
+  // the next question was already put (a stale close would answer the new one "keep").
+  /** @type {((discarded: boolean) => void)[]} */
+  const exitWaiters = [];
+  const answerExit = (/** @type {boolean} */ discarded) => {
+    for (const answer of exitWaiters.splice(0)) answer(discarded);
+  };
+  const keep = button("Keep editing", {
+    onClick() {
+      answerExit(false);
+      ask.close();
+    },
+  });
   const discard = button("Discard", {
     className: "ce-danger",
     onClick() {
-      discarded = true;
+      answerExit(true);
       ask.close();
       dialog.close();
     },
@@ -131,15 +143,15 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
+    answerExit(false);
     ask.close();
   });
   /** @type {Element | null} */
   let askedFrom = null;
-  /** @type {((discarded: boolean) => void)[]} */
-  const exitWaiters = [];
   ask.addEventListener("close", () => {
-    for (const answer of exitWaiters.splice(0)) answer(discarded);
-    discarded = false;
+    // Closed some other way (the native Esc cancel): keep editing. A stale event for an earlier close can
+    // arrive after the question was put again (the dialog is open once more): it answers nothing.
+    if (!ask.open) answerExit(false);
     if (askedFrom instanceof HTMLElement && askedFrom.isConnected && dialog.open) askedFrom.focus();
   });
 

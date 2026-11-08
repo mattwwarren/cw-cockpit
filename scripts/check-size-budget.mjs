@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cannotRun, readJsonAtMergeBase, readTree } from "./lib/git-files.mjs";
 import { ratchetRegressions } from "./lib/ratchet.mjs";
+import { runGate } from "./lib/run-gate.mjs";
 import { sizeViolations } from "./lib/size-budget.mjs";
 
 const RATCHET = "scripts/size-budget.json";
@@ -25,9 +26,4 @@ try {
 }
 
 const problems = [...ratchetRegressions(readJsonAtMergeBase(RATCHET), head), ...sizeViolations(files, head)];
-if (problems.length > 0) {
-  console.error("Size budget violations:");
-  for (const p of problems) console.error(`  ${p}`);
-  process.exit(1);
-}
-console.log(`size budget: ${files.length} files OK`);
+runGate({ heading: "Size budget violations", problems, ok: `size budget: ${files.length} files OK` });

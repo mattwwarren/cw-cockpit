@@ -4,6 +4,7 @@
 //
 // This file only wires the feature modules together. Layering: lib/ <- core/ <- features/ <- app.js.
 import { q } from "./core/api.js";
+import { xtermCssLink } from "./core/dom.js";
 import { initDesktopActions } from "./features/desktop-actions.js";
 import { initDesktopChrome } from "./features/desktop-chrome.js";
 import { initExitRequest } from "./features/exit-request.js";
@@ -19,8 +20,7 @@ import { initTree } from "./features/tree.js";
 initDesktopChrome();
 
 // xterm stylesheet is token-gated like everything else, so link it with the token.
-const xtermCss = document.getElementById("xtermcss");
-if (xtermCss instanceof HTMLLinkElement) xtermCss.href = `/vendor/xterm.css?${q}`;
+if (xtermCssLink instanceof HTMLLinkElement) xtermCssLink.href = `/vendor/xterm.css?${q}`;
 
 initRail();
 initKeybar();

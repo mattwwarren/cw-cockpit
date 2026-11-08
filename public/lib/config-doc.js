@@ -4,6 +4,7 @@
 
 import { CONFIG_SAVED_EVENT, SERVER_CONFIG_SAVED_EVENT } from "./events.js";
 import { ID_MAX_LENGTH } from "./identifiers.js";
+import { isObject } from "./values.js";
 
 const DEFAULT_ROOT = "~/workspace";
 
@@ -72,7 +73,6 @@ export const MODES = {
 };
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
 let keyCounter = 0;
 const newKey = () => `item-${++keyCounter}`;

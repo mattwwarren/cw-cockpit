@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { allowRatchet } from "./lib/axe-allowlist.mjs";
 import { cannotRun, readJsonAtMergeBase } from "./lib/git-files.mjs";
 import { ratchetRegressions } from "./lib/ratchet.mjs";
+import { runGate } from "./lib/run-gate.mjs";
 
 const ALLOWLIST = "test/e2e/axe-allowlist.json";
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), ".."));
@@ -22,9 +23,4 @@ if (!Array.isArray(head)) cannotRun(`${ALLOWLIST} must be a JSON array`);
 const base = readJsonAtMergeBase(ALLOWLIST);
 if (base !== null && !Array.isArray(base)) cannotRun(`${ALLOWLIST} at the merge base must be a JSON array`);
 const problems = ratchetRegressions(base === null ? null : allowRatchet(base), allowRatchet(head));
-if (problems.length > 0) {
-  console.error("Ratchet violations:");
-  for (const p of problems) console.error(`  ${p}`);
-  process.exit(1);
-}
-console.log(`ratchets: ${ALLOWLIST} OK (${head.length} recorded)`);
+runGate({ heading: "Ratchet violations", problems, ok: `ratchets: ${ALLOWLIST} OK (${head.length} recorded)` });

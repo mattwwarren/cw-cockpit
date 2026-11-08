@@ -5,15 +5,13 @@ import { getJson, postJson } from "../../core/api.js";
 import { hydrate } from "../../lib/config-doc.js";
 import { hintsFrom } from "../../lib/config-hints.js";
 import { envProblems } from "../../lib/config-problems.js";
+import { isObject } from "../../lib/values.js";
 
 const VALIDATE_DELAY_MS = 400;
 const MAX_BYTES_NOTE = "This file is larger than the editor can read, so it starts from the defaults.";
 
 /** @param {unknown} error */
 const messageOf = (error) => (error instanceof Error ? error.message : String(error));
-
-/** @param {unknown} value */
-const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
 /** @param {ReturnType<typeof import("./state.js").createEditorState>} editor */
 export function createSync(editor) {

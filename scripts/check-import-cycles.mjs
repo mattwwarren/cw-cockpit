@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { cannotRun, readJsonAtMergeBase, readTree } from "./lib/git-files.mjs";
 import { cycleProblems, cycleRatchet, cycles, featureGraph } from "./lib/import-cycles.mjs";
 import { ratchetRegressions } from "./lib/ratchet.mjs";
+import { runGate } from "./lib/run-gate.mjs";
 
 const RATCHET = "scripts/import-cycles.json";
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), ".."));
@@ -33,9 +34,8 @@ const problems = [
   ...ratchetRegressions(readJsonAtMergeBase(RATCHET), recorded),
   ...cycleProblems(cycleRatchet(found), recorded),
 ];
-if (problems.length > 0) {
-  console.error("Import cycle violations (public/features):");
-  for (const p of problems) console.error(`  ${p}`);
-  process.exit(1);
-}
-console.log(`import cycles: ${found.length} recorded (${found.map((c) => c.length).join(", ") || "none"} modules) OK`);
+runGate({
+  heading: "Import cycle violations (public/features)",
+  problems,
+  ok: `import cycles: ${found.length} recorded (${found.map((c) => c.length).join(", ") || "none"} modules) OK`,
+});

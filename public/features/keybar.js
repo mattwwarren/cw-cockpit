@@ -1,6 +1,7 @@
 // Phone key bar: touch keyboards have no Esc / Ctrl / arrows / Shift+Tab.
 import { closestFrom, keysEl, serverDrawer } from "../core/dom.js";
 import { state } from "../core/state.js";
+import { sendInput } from "./panes.js";
 
 const KEYS = {
   esc: "\x1b",
@@ -24,8 +25,6 @@ export function initKeybar() {
       serverDrawer.open && state.serverFocus?.el.contains(document.activeElement)
         ? state.serverFocus
         : state.activeTab?.focus;
-    if (p?.ws?.readyState === WebSocket.OPEN) {
-      p.ws.send(JSON.stringify({ type: "input", data: KEYS[btn.dataset.k] }));
-    }
+    if (p) sendInput(p, KEYS[btn.dataset.k]);
   });
 }

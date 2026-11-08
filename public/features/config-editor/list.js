@@ -1,8 +1,9 @@
 // The config editor's left-hand side: the General item and one entry per launcher (or server
 // command), with Add, Duplicate, Remove and Move up / down. The entries are a single-select
 // listbox with a roving tabindex; selection follows focus.
-import { el } from "../../core/dom.js";
+import { closestFrom, el } from "../../core/dom.js";
 import { displayName } from "../../lib/config-doc.js";
+import { navigateKey } from "../../lib/list-keys.js";
 import { button, uid } from "./fields.js";
 import { GENERAL } from "./state.js";
 
@@ -109,11 +110,9 @@ export function createList(editor, { onOpenForm, onAdded }) {
   menu.addEventListener("keydown", (event) => {
     const items = [...menu.querySelectorAll("button")];
     const at = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (step) items[(at + step + items.length) % items.length]?.focus();
-    else if (event.key === "Home") items[0]?.focus();
-    else if (event.key === "End") items.at(-1)?.focus();
-    else return;
+    const next = navigateKey(items.length, at, event.key, { wrap: true });
+    if (next === null) return;
+    items[next]?.focus();
     event.preventDefault();
   });
   menu.addEventListener("focusout", (event) => {
@@ -223,23 +222,20 @@ export function createList(editor, { onOpenForm, onAdded }) {
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    let target = -1;
-    if (event.key === "ArrowDown") target = Math.min(at + 1, keys.length - 1);
-    else if (event.key === "ArrowUp") target = Math.max(at - 1, 0);
-    else if (event.key === "Home") target = 0;
-    else if (event.key === "End") target = keys.length - 1;
-    else if (event.key === "Enter" || event.key === " ") {
+    const target = navigateKey(keys.length, at, event.key, { wrap: false });
+    if (target === null) {
+      if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
       onOpenForm("key");
       return;
-    } else return;
+    }
     event.preventDefault();
     const key = keys[target];
     if (key !== undefined) editor.select(key);
   });
   listbox.addEventListener("click", (event) => {
-    const node = event.target instanceof Element ? event.target.closest(".ce-item") : null;
-    if (!(node instanceof HTMLElement) || !node.dataset.key) return;
+    const node = closestFrom(event, ".ce-item");
+    if (!node?.dataset.key) return;
     editor.select(node.dataset.key);
     onOpenForm("click");
   });

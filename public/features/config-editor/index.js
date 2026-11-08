@@ -1,7 +1,8 @@
 // The config editor: a dialog with a list of launchers (or server commands) on the left and the
 // form for the selected one on the right. This file builds the dialog, wires the list, the form and
 // the server together, and owns closing (with a guard for unsaved changes) and focus return.
-import { el } from "../../core/dom.js";
+import { closestFrom, el } from "../../core/dom.js";
+import { plural } from "../../lib/values.js";
 import { createDetail } from "./detail.js";
 import { button, uid } from "./fields.js";
 import { createList } from "./list.js";
@@ -24,9 +25,6 @@ export function askToDiscardForExit() {
 }
 
 const WIDE = "(min-width: 720px)";
-
-/** @param {number} n */
-const problemsText = (n) => `${n} problem${n === 1 ? "" : "s"}`;
 
 /**
  * Opens the editor. Focus goes back to `returnFocus` when it closes.
@@ -158,7 +156,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
       const text = el(
         "p",
         "ce-banner-text",
-        `This file has ${unsupported.length} setting${unsupported.length === 1 ? "" : "s"} the editor has no field for (${shown}). They are kept, but the file cannot be saved until they are removed.`,
+        `This file has ${plural(unsupported.length, "setting")} the editor has no field for (${shown}). They are kept, but the file cannot be saved until they are removed.`,
       );
       parts.push(text, button("Remove unsupported settings", { onClick: () => editor.dropUnsupported() }));
     }
@@ -178,7 +176,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     else if (validity === "checking" || validity === "pending") shown = "Checking…";
     else if (validity === "offline") shown = say = offline;
     else if (validity === "invalid") {
-      say = problems.count > 0 ? problemsText(problems.count) : "Not valid";
+      say = problems.count > 0 ? plural(problems.count, "problem") : "Not valid";
       const jump = button(say, { className: "ce-problems", onClick: showFirstProblem });
       jump.title = "Go to the first problem";
       shown = jump;
@@ -266,7 +264,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   });
 
   dialog.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || (event.target instanceof Element && event.target.closest(".ce-ask"))) return;
+    if (event.key !== "Escape" || closestFrom(event, ".ce-ask")) return;
     event.preventDefault();
     event.stopPropagation();
     if (!list.dismiss()) closeOrAsk();

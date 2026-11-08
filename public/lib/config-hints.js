@@ -3,6 +3,8 @@
 // the one source of its hint, so the editor and the server's own documentation cannot drift. The
 // text below is used only where the schema has no description for a field (or none was sent).
 
+import { isObject } from "./values.js";
+
 /** @typedef {"root" | "default" | "id" | "label" | "program" | "path"} HintName */
 
 /** @type {Record<HintName, string>} */
@@ -14,9 +16,6 @@ export const FALLBACK_HINTS = {
   program: "Run directly, not through a shell.",
   path: "Relative to the workspace root. Leave blank to use the root itself.",
 };
-
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
 /**
  * @param {unknown} schema  the schema the server sent (any shape; nothing is assumed)

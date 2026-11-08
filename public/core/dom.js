@@ -23,12 +23,42 @@ export const serverTabList = byId("servertablist");
 export const serverViews = byId("serverviews");
 export const serverMessage = byId("servermessage");
 export const serverStart = /** @type {HTMLSelectElement} */ (byId("servernew"));
+export const serverConfigBtn = /** @type {HTMLButtonElement} */ (byId("serverconfig"));
+export const treeCollapseBtn = /** @type {HTMLButtonElement} */ (byId("treecollapse"));
+export const treeOpenBtn = /** @type {HTMLButtonElement} */ (byId("treeopen"));
+export const treeConfigBtn = /** @type {HTMLButtonElement} */ (byId("treeconfig"));
+// The desktop window's app-drawn title row (features/desktop-chrome.js).
+export const desktopMenuBar = byId("desktopmenubar");
+export const windowControls = byId("windowcontrols");
+export const windowMaximizeBtn = /** @type {HTMLButtonElement} */ (byId("windowmaximize"));
+export const xtermCssLink = byId("xtermcss");
 
 export function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+/**
+ * One tab: a box holding the tab button (status dot and label) with its close button beside it
+ * (a tablist may contain only tabs, so the close button is a sibling, see ownTabs). Used by the work
+ * tabs and the Servers drawer's tabs; the caller wires clicks and adds the box to its strip.
+ * @param {{ id: string, dotClass?: string, label?: string }} opts  `id` is what ownTabs lists
+ */
+export function tabBox({ id, dotClass = "dot", label }) {
+  const box = el("div", "tab");
+  const main = el("button", "tabmain");
+  main.type = "button";
+  main.id = id;
+  main.setAttribute("role", "tab");
+  const dot = el("span", dotClass);
+  const labelEl = el("span", "", label);
+  main.append(dot, labelEl);
+  const close = el("button", "iconbtn iconbtn-close x", "×");
+  close.type = "button";
+  box.append(main, close);
+  return { box, main, dot, label: labelEl, close };
 }
 
 /**

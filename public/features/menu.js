@@ -5,6 +5,7 @@ import { state } from "../core/state.js";
 import { relDir } from "../core/workspace.js";
 import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
+import { navigateKey } from "../lib/list-keys.js";
 import { openConfigEditor } from "./config-editor/index.js";
 import { launch, refreshLaunchers } from "./launch.js";
 import { openSession } from "./tabs.js";
@@ -171,12 +172,8 @@ export function initMenu() {
     if (!menuEl.hidden && menuEl.contains(document.activeElement)) {
       const items = [...menuEl.querySelectorAll("button:not(:disabled)")];
       const index = items.indexOf(document.activeElement);
-      let next = index;
-      if (e.key === "ArrowDown") next = (index + 1) % items.length;
-      else if (e.key === "ArrowUp") next = (index - 1 + items.length) % items.length;
-      else if (e.key === "Home") next = 0;
-      else if (e.key === "End") next = items.length - 1;
-      const target = items[next];
+      const next = navigateKey(items.length, index, e.key, { wrap: true });
+      const target = next === null ? undefined : items[next];
       if (next !== index && target instanceof HTMLElement) {
         e.preventDefault();
         target.focus();

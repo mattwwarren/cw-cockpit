@@ -4,11 +4,9 @@
 import { el } from "../../core/dom.js";
 import { formatCommand } from "../../lib/command-line.js";
 import { displayName } from "../../lib/config-doc.js";
+import { plural } from "../../lib/values.js";
 import { advanced, button, errorBlock, field, rowEditor, selectInput, textInput, uid } from "./fields.js";
 import { GENERAL } from "./state.js";
-
-/** @param {number} n @param {string} noun */
-const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /**
  * @param {ReturnType<typeof import("./state.js").createEditorState>} editor
@@ -201,7 +199,7 @@ export function createDetail(editor, { onBack }) {
       const input = idField.control;
       if (input instanceof HTMLInputElement && input.value !== item.id) input.value = item.id;
     };
-    const metaText = () => (item.env.length ? count(item.env.length, "variable") : "");
+    const metaText = () => (item.env.length ? plural(item.env.length, "variable") : "");
     const section = advanced({
       summary: "Advanced",
       meta: metaText(),

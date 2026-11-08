@@ -5,6 +5,7 @@ import { KEYS, store } from "../core/store.js";
 import { relDir } from "../core/workspace.js";
 import { leavesOf } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
+import { pluralNoun } from "../lib/values.js";
 
 // Group state is private to this module; everything else goes through the functions below.
 const tabGroups = new Map();
@@ -57,10 +58,11 @@ export function scrollTabIntoView(tab) {
 export const workspaceOf = (tab) => leavesOf(tab.root)[0]?.dir || "Unknown location";
 // Every tab in the order the strip shows them (group by group), including tabs in folded groups:
 // this is the order Ctrl+Tab and Ctrl+1..9 walk.
-export const displayOrderTabs = () =>
-  [...tabGroups.values()].flatMap((group) =>
-    [...group.members.children].map((node) => state.tabList.find((t) => t.el === node)).filter((t) => t !== undefined),
-  );
+export const displayOrderTabs = () => [...tabGroups.values()].flatMap(tabsOf);
+
+/** The tabs a group holds, in the order the strip shows them. @param {{ members: Element }} group */
+const tabsOf = (group) =>
+  [...group.members.children].map((node) => state.tabList.find((t) => t.el === node)).filter((t) => t !== undefined);
 
 function workspaceLabel(path) {
   const relative = relDir(path);
@@ -129,7 +131,7 @@ export function refreshTabGroups() {
     group.button.title = path;
     group.label.textContent = workspaceLabel(path);
     group.count.textContent = String(tabs.length);
-    group.countUnit.textContent = tabs.length === 1 ? " tab" : " tabs";
+    group.countUnit.textContent = ` ${pluralNoun(tabs.length, "tab")}`;
     group.currentNote.textContent = active && !collapsed ? "has the active terminal" : "";
     group.caret.textContent = collapsed ? "▸" : "▾";
     group.current.hidden = !collapsed || !active;
@@ -144,12 +146,9 @@ export function refreshTabGroups() {
   // old group's DOM until the loop above reaches its new one, so owning inside that loop could give
   // one tab to two tablists. Each group owns the tabs it holds, in the order the strip shows them.
   for (const group of tabGroups.values()) {
-    const owned = [...group.members.children]
-      .map((node) => state.tabList.find((tab) => tab.el === node))
-      .filter((tab) => tab !== undefined);
     ownTabs(
       group.list,
-      owned.map((tab) => tab.main),
+      tabsOf(group).map((tab) => tab.main),
       !group.el.classList.contains("collapsed"),
     );
   }

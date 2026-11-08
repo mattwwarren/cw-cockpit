@@ -1,19 +1,29 @@
 // The workspace tree: browse directories, see terminals per directory, launch from a row.
 
 import { q } from "../core/api.js";
-import { closestFrom, el, menuEl, TREE_COLLAPSED_CLASS, treeList } from "../core/dom.js";
+import {
+  closestFrom,
+  el,
+  menuEl,
+  TREE_COLLAPSED_CLASS,
+  treeCollapseBtn,
+  treeConfigBtn,
+  treeList,
+  treeOpenBtn,
+} from "../core/dom.js";
+import { onLongPress } from "../core/long-press.js";
 import { state } from "../core/state.js";
 import { KEYS, store } from "../core/store.js";
 import { relDir } from "../core/workspace.js";
 import { MODES } from "../lib/config-doc.js";
 import { isServerTerminal } from "../lib/kinds.js";
+import { plural } from "../lib/values.js";
 import { openConfigEditor } from "./config-editor/index.js";
 import { launchDefault, refreshLaunchers } from "./launch.js";
 import { closeMenu, showMenu } from "./menu.js";
 
 const nodes = new Map(); // path -> { open, entries, loaded, loading, error }
 let clickTimer = null;
-let pressTimer = null;
 
 export function applyCollapsed(collapsed) {
   document.body.classList.toggle(TREE_COLLAPSED_CLASS, collapsed);
@@ -64,7 +74,7 @@ export function updateTreeTerminalCounts() {
     const count = row.querySelector(".terminal-count");
     if (!(count instanceof HTMLElement)) continue;
     const exited = sessions.filter((t) => t.exited).length;
-    const description = `${sessions.length} ${sessions.length === 1 ? "terminal" : "terminals"} in this directory and subdirectories${exited ? `, ${exited} exited with retained output` : ""}`;
+    const description = `${plural(sessions.length, "terminal")} in this directory and subdirectories${exited ? `, ${exited} exited with retained output` : ""}`;
     count.hidden = !sessions.length && path !== "";
     count.textContent = state.terminalsOk ? String(sessions.length) : state.terminalsSettled ? "?" : "…";
     count.title = state.terminalsOk
@@ -125,11 +135,12 @@ export function renderTree() {
 
 // -- tree gestures: click = browse, double-click = default launcher,
 //    right-click / long-press / ⋯ = choose a launcher --
-const pathOf = (target) => target.closest(".noderow")?.dataset.path;
+/** The workspace path of the row an event happened in; undefined outside any row. @param {Event} e */
+const pathOf = (e) => closestFrom(e, ".noderow")?.dataset.path;
 
 function wireTreeGestures() {
   treeList.addEventListener("click", (e) => {
-    const path = pathOf(e.target);
+    const path = pathOf(e);
     if (path === undefined) return;
     const more = closestFrom(e, ".more");
     if (more) {
@@ -145,30 +156,24 @@ function wireTreeGestures() {
     clickTimer = setTimeout(() => toggleNode(path), 220);
   });
   treeList.addEventListener("dblclick", (e) => {
-    const path = pathOf(e.target);
+    const path = pathOf(e);
     if (path === undefined || !closestFrom(e, ".node")) return;
     clearTimeout(clickTimer);
     launchDefault(path);
   });
   treeList.addEventListener("contextmenu", (e) => {
-    const path = pathOf(e.target);
+    const path = pathOf(e);
     if (path === undefined) return;
     e.preventDefault();
     clearTimeout(clickTimer);
     showMenu(path, e.clientX, e.clientY);
   });
-  treeList.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "touch") return;
-    const path = pathOf(e.target);
+  onLongPress(treeList, (e) => {
+    const path = pathOf(e);
     if (path === undefined) return;
-    const { clientX: x, clientY: y } = e;
-    pressTimer = setTimeout(() => {
-      clearTimeout(clickTimer);
-      showMenu(path, x, y);
-    }, 500);
+    clearTimeout(clickTimer);
+    showMenu(path, e.clientX, e.clientY);
   });
-  for (const ev of ["pointerup", "pointercancel", "pointermove"])
-    treeList.addEventListener(ev, () => clearTimeout(pressTimer));
 }
 
 export function initTree() {
@@ -177,13 +182,9 @@ export function initTree() {
     TREE_COLLAPSED_CLASS,
     stored === null ? matchMedia("(max-width: 700px)").matches : stored === "1",
   );
-  document.getElementById("treecollapse").addEventListener("click", () => applyCollapsed(true));
-  document.getElementById("treeopen").addEventListener("click", () => applyCollapsed(false));
-  document
-    .getElementById("treeconfig")
-    .addEventListener("click", () =>
-      openConfigEditor({ mode: "launchers", returnFocus: document.getElementById("treeconfig") }),
-    );
+  treeCollapseBtn.addEventListener("click", () => applyCollapsed(true));
+  treeOpenBtn.addEventListener("click", () => applyCollapsed(false));
+  treeConfigBtn.addEventListener("click", () => openConfigEditor({ mode: "launchers", returnFocus: treeConfigBtn }));
   // A saved config may have changed `root`: the cached tree, the root row's name and any open
   // launcher menu all describe the old root. refreshLaunchers() recomputes launchRoot.
   addEventListener(MODES.launchers.savedEvent, async () => {

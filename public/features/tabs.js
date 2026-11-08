@@ -1,11 +1,11 @@
 // Tabs: one bordered box per layout tree, and every way of opening a session into one.
-import { el, emptyEl, panesEl, serverDrawer, tabsEl } from "../core/dom.js";
+import { el, emptyEl, panesEl, serverDrawer, tabBox, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { isServerTerminal, KIND_CLAUDE, KIND_TMUX } from "../lib/kinds.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { dotClass } from "../lib/sessions.js";
 import { gotoIndex, nextIndex } from "../lib/tab-order.js";
-import { createPane, disposePane, focusPane, markFocus } from "./panes.js";
+import { createPane, disposePane, focusPane, markFocus, showBanner } from "./panes.js";
 import { saveLayout } from "./persistence.js";
 import { invalidateRail } from "./rail.js";
 import { addServer, renderServers, saveServers } from "./servers.js";
@@ -31,8 +31,7 @@ export function updateTabs() {
       p.missing = !live;
       p.banner.disabled = !live;
       if (!live) {
-        p.banner.textContent = "Session ended and is no longer available. Start a new server to run the command again.";
-        p.banner.classList.add("show");
+        showBanner(p, "Session ended and is no longer available. Start a new server to run the command again.");
       }
       const status = !live
         ? "Session ended"
@@ -109,17 +108,8 @@ let tabSerial = 0;
 
 // Tab = one bordered box holding two real buttons: select and close.
 export function createTab(root, focus) {
-  const box = el("div", "tab");
-  const main = el("button", "tabmain");
-  main.type = "button";
-  main.id = `tab-${++tabSerial}`; // the group's tablist owns it by id (ownTabs)
-  main.setAttribute("role", "tab");
-  const dot = el("span", "dot");
-  const label = el("span");
-  main.append(dot, label);
-  const x = el("button", "iconbtn iconbtn-close x", "×");
-  x.type = "button";
-  box.append(main, x);
+  // The id is what the group's tablist owns (ownTabs).
+  const { box, main, dot, label, close: x } = tabBox({ id: `tab-${++tabSerial}` });
   const view = el("div", "tabview");
   root.el.style.flex = "1 1 0px";
   view.append(root.el);

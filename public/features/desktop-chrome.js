@@ -4,13 +4,13 @@
 // operating system's. All of it exists only in the desktop window; the browser and phone UI never
 // get the "desktop-menus" class. macOS keeps its native traffic lights and only needs room for them.
 
+import { closestFrom, desktopMenuBar, windowControls, windowMaximizeBtn } from "../core/dom.js";
+
 /** @param {NonNullable<Window["CockpitDesktop"]>} desktop */
 function wireWindowControls(desktop) {
-  const controls = /** @type {HTMLElement} */ (document.getElementById("windowcontrols"));
-  const maximize = /** @type {HTMLButtonElement} */ (document.getElementById("windowmaximize"));
-  controls.addEventListener("click", (event) => {
-    const button = event.target instanceof Element ? event.target.closest("button[data-window-action]") : null;
-    const action = button?.getAttribute("data-window-action");
+  const maximize = windowMaximizeBtn;
+  windowControls.addEventListener("click", (event) => {
+    const action = closestFrom(event, "button[data-window-action]")?.getAttribute("data-window-action");
     if (action === "minimize" || action === "toggle-maximize" || action === "close") desktop.windowAction(action);
   });
   // The window, not the click, decides the state: a double-click on the drag region or the window
@@ -29,10 +29,8 @@ export function initDesktopChrome() {
   if (new URLSearchParams(location.search).get("desktopMenus") !== "1" || typeof desktop?.popupMenu !== "function")
     return;
   document.body.classList.add("desktop-menus");
-  const menuBar = /** @type {HTMLElement} */ (document.getElementById("desktopmenubar"));
-  menuBar.addEventListener("click", (event) => {
-    if (!(event.target instanceof Element)) return;
-    const button = event.target.closest("button[data-menu]");
+  desktopMenuBar.addEventListener("click", (event) => {
+    const button = closestFrom(event, "button[data-menu]");
     if (!(button instanceof HTMLButtonElement) || !button.dataset.menu) return;
     const rect = button.getBoundingClientRect();
     desktop.popupMenu(button.dataset.menu, Math.round(rect.left), Math.round(rect.bottom));

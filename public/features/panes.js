@@ -1,6 +1,6 @@
 // One terminal pane: its DOM, its xterm, its WebSocket, and how it is focused and removed.
 import { ptyUrl } from "../core/api.js";
-import { el, icon, serverDrawer } from "../core/dom.js";
+import { el, icon, serverDrawer, serverStart } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
 import { createInputBuffer } from "../lib/input-buffer.js";
@@ -13,6 +13,20 @@ import { invalidateRail } from "./rail.js";
 import { renderServers, saveServers, serverPanes } from "./servers.js";
 import { applyRatio } from "./splits.js";
 import { closeTab, refreshTab } from "./tabs.js";
+
+/** Shows `text` on the pane's banner (a button: tap to reattach). */
+export function showBanner(pane, text) {
+  pane.banner.textContent = text;
+  pane.banner.classList.add("show");
+}
+
+/** Sends keystrokes to the pane's session. @returns {boolean} whether its socket was open to take them */
+export function sendInput(pane, data) {
+  const socket = pane.ws;
+  if (socket?.readyState !== WebSocket.OPEN) return false;
+  socket.send(JSON.stringify({ type: "input", data }));
+  return true;
+}
 
 function connect(pane) {
   const ws = new WebSocket(ptyUrl(pane));
@@ -31,15 +45,14 @@ function connect(pane) {
     if (pane.closed || pane.ws !== ws) return;
     // A gapped stream is dropped whole; the banner already told the operator input was lost.
     if (pane.input.overflowed) return pane.input.clear();
-    for (const data of pane.input.drain()) ws.send(JSON.stringify({ type: "input", data }));
+    for (const data of pane.input.drain()) sendInput(pane, data);
   });
   ws.addEventListener("message", (ev) => {
     if (pane.closed || pane.ws !== ws) return;
     if (typeof ev.data === "string") {
       const msg = JSON.parse(ev.data);
       if (msg.type === "exit") {
-        pane.banner.textContent = `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? ` ${msg.stderr}` : ""}`;
-        pane.banner.classList.add("show");
+        showBanner(pane, `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? ` ${msg.stderr}` : ""}`);
       }
       return;
     }
@@ -49,8 +62,7 @@ function connect(pane) {
     if (pane.ws !== ws) return;
     pane.input.clear(); // a session that never opened does not get replayed input; the banner says so
     if (!pane.closed && !pane.banner.classList.contains("show")) {
-      pane.banner.textContent = "connection closed. Tap here to reattach.";
-      pane.banner.classList.add("show");
+      showBanner(pane, "connection closed. Tap here to reattach.");
     }
   });
 }
@@ -168,12 +180,9 @@ export function createPane({ kind, id, label, dot, dir }) {
   labelEl.title = pane.dir ? shortCwd(pane.dir) : labelText;
 
   term.onData((data) => {
-    const socket = pane.ws;
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "input", data }));
-    else if (socket?.readyState === WebSocket.CONNECTING && !pane.input.push(data)) {
-      pane.banner.textContent = "Still connecting: some input was not sent. Tap here to reattach.";
-      pane.banner.classList.add("show");
-    }
+    if (sendInput(pane, data)) return;
+    if (pane.ws?.readyState === WebSocket.CONNECTING && !pane.input.push(data))
+      showBanner(pane, "Still connecting: some input was not sent. Tap here to reattach.");
   });
   term.onResize(
     ({ rows, cols }) =>
@@ -243,7 +252,7 @@ export function removePane(pane) {
     state.serverFocus = next ?? null;
     saveServers();
     renderServers();
-    (next?.serverTab.main ?? document.getElementById("servernew")).focus();
+    (next?.serverTab.main ?? serverStart).focus();
     return;
   }
   const tab = pane.tab;

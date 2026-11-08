@@ -2,20 +2,22 @@
 
 import { getJson, postJson } from "../core/api.js";
 import {
-  el,
   ownTabs,
+  serverConfigBtn,
   serverDrawer,
   serverMessage,
   serverStart,
   serverTabList,
   serverTabs,
   serverViews,
+  tabBox,
 } from "../core/dom.js";
 import { LAN_TERMINALS_OFF, state } from "../core/state.js";
 import { KEYS, store } from "../core/store.js";
 import { MODES } from "../lib/config-doc.js";
 import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
+import { navigateKey } from "../lib/list-keys.js";
 import { openConfigEditor } from "./config-editor/index.js";
 import { createPane, focusPane, removePane } from "./panes.js";
 import { pollTerminals } from "./polling.js";
@@ -65,35 +67,27 @@ export function addServer(id, label) {
   if (existing) return existing;
   const pane = createPane({ kind: KIND_TMUX, id, label, dot: "" });
   pane.server = true;
-  const box = el("div", "tab");
-  const main = el("button", "tabmain");
-  main.type = "button";
-  main.setAttribute("role", "tab");
-  main.id = `server-tab-${id}`;
+  const {
+    box,
+    main,
+    dot,
+    label: tabLabel,
+    close,
+  } = tabBox({ id: `server-tab-${id}`, dotClass: pane.dot.className, label });
   pane.el.id = `server-view-${id}`;
   main.setAttribute("aria-controls", pane.el.id);
   main.title = label;
-  const dot = el("span", pane.dot.className);
-  const tabLabel = el("span", "", label);
-  main.append(dot, tabLabel);
-  const close = el("button", "iconbtn iconbtn-close x", "×");
-  close.type = "button";
   close.setAttribute("aria-label", `Close server view ${label}`);
   close.title = "Detach view; command keeps running";
   close.addEventListener("click", () => removePane(pane));
   main.addEventListener("click", () => selectServer(pane));
   main.addEventListener("keydown", (e) => {
     const items = serverPanes();
-    let index = items.indexOf(pane);
-    if (e.key === "ArrowRight") index = (index + 1) % items.length;
-    else if (e.key === "ArrowLeft") index = (index + items.length - 1) % items.length;
-    else if (e.key === "Home") index = 0;
-    else if (e.key === "End") index = items.length - 1;
-    else return;
+    const index = navigateKey(items.length, items.indexOf(pane), e.key, { wrap: true, horizontal: true });
+    if (index === null) return;
     e.preventDefault();
     selectServer(items[index], true);
   });
-  box.append(main, close);
   pane.serverTab = { el: box, main, dot, label: tabLabel };
   pane.el.setAttribute("role", "tabpanel");
   pane.el.setAttribute("aria-labelledby", main.id);
@@ -178,7 +172,7 @@ export function initServers() {
     if (id === "__retry") void refreshServerCommands();
     else if (id) void startServer(id);
   });
-  document.getElementById("serverconfig").addEventListener("click", () => openConfigEditor({ mode: "servers" }));
+  serverConfigBtn.addEventListener("click", () => openConfigEditor({ mode: "servers" }));
   window.addEventListener(MODES.servers.savedEvent, () => void refreshServerCommands());
   renderServers();
   refreshServerCommands();

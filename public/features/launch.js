@@ -1,6 +1,7 @@
 // Launching: start a session in a workspace directory, or split a pane with a new one.
 import { getJson, postJson } from "../core/api.js";
 import { reportError, setTreeMsg } from "../core/dom.js";
+import { onLongPress } from "../core/long-press.js";
 import { LAN_TERMINALS_OFF, state } from "../core/state.js";
 import { relDir } from "../core/workspace.js";
 import { KIND_TMUX } from "../lib/kinds.js";
@@ -95,7 +96,6 @@ function chooseLauncherFor(pane, direction, anchor) {
 
 // click = quick split; shift-click / right-click / touch long-press = pick a launcher.
 export function wireSplitButton(btn, pane, direction) {
-  let pressTimer = null;
   let longPressed = false;
   btn.addEventListener("click", (e) => {
     if (longPressed) {
@@ -109,14 +109,11 @@ export function wireSplitButton(btn, pane, direction) {
     e.preventDefault();
     chooseLauncherFor(pane, direction, btn);
   });
-  btn.addEventListener("pointerdown", (e) => {
+  btn.addEventListener("pointerdown", () => {
     longPressed = false;
-    if (e.pointerType !== "touch") return;
-    pressTimer = setTimeout(() => {
-      longPressed = true;
-      chooseLauncherFor(pane, direction, btn);
-    }, 500);
   });
-  for (const ev of ["pointerup", "pointercancel", "pointermove"])
-    btn.addEventListener(ev, () => clearTimeout(pressTimer));
+  onLongPress(btn, () => {
+    longPressed = true;
+    chooseLauncherFor(pane, direction, btn);
+  });
 }

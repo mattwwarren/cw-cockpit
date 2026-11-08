@@ -1,0 +1,135 @@
+// Leaving the app with unsaved config-editor changes (UX-CONVENTIONS.md "Config editor").
+//
+// Acceptance criteria:
+//  - Quit (Ctrl+Q), Restart (Ctrl+Alt+R) and the window's Close button, with a config editor holding
+//    unsaved changes, show the editor's "Discard changes?" question instead of leaving.
+//  - Keep editing leaves the app running with the edit intact (and a cancelled restart does not
+//    schedule a relaunch).
+//  - Discard leaves the app.
+//  - With nothing unsaved, Ctrl+Q still quits at once.
+//  - A page that does not answer at all (wedged renderer) is left behind after about a second and
+//    a half: Ctrl+Q always quits.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { sleep, until } from "./flows.mjs";
+import { launchCockpit, pressNativeKey } from "./harness.mjs";
+
+/** @typedef {import("./flows.mjs").Cockpit} Cockpit */
+
+const LAUNCHERS = [{ id: "sh", label: "Shell", command: ["sh"] }];
+const WEDGED_QUIT_BUDGET_MS = 6000; // the 1.5 s reply timeout plus slack for a busy renderer to be torn down
+
+const exited = (/** @type {Cockpit} */ c) => new Promise((resolve) => c.app.process().once("exit", resolve));
+const stillRunning = (/** @type {Cockpit} */ c) => c.app.process().exitCode === null;
+const askDialog = (/** @type {Cockpit} */ c) => c.page.getByRole("dialog", { name: "Discard changes?" });
+
+/** Opens the launcher editor and makes an unsaved change. */
+async function editSomething(/** @type {Cockpit} */ c) {
+  await c.page.locator("#treeconfig").click();
+  const editor = c.page.getByRole("dialog", { name: "Launchers" });
+  await editor.getByRole("listbox").waitFor();
+  await editor.getByRole("option", { name: /Shell/ }).click();
+  await editor.getByLabel("Name", { exact: true }).fill("Edited, not saved");
+  await editor.locator(".ce-dirty").waitFor();
+  return editor;
+}
+
+/** Waits for the question, then answers it by clicking the named button. */
+async function answer(/** @type {Cockpit} */ c, /** @type {string} */ name) {
+  const ask = askDialog(c);
+  await ask.waitFor();
+  await ask.getByRole("button", { name, exact: true }).click();
+}
+
+test("quit, restart and the Close button ask before throwing away unsaved changes", async () => {
+  const c = await launchCockpit({ launchers: LAUNCHERS });
+  try {
+    // Restart would spawn a new app: replace relaunch with a counter the test can read.
+    await c.app.evaluate(({ app }) => {
+      /** @type {any} */ (globalThis).__relaunches = 0;
+      app.relaunch = () => void (/** @type {any} */ (globalThis).__relaunches++);
+    });
+    const relaunches = () => c.app.evaluate(() => /** @type {any} */ (globalThis).__relaunches);
+    const editor = await editSomething(c);
+
+    await pressNativeKey(c.app, "Control+Q");
+    await askDialog(c).waitFor();
+    await c.shot("quit-asks");
+    assert.ok(stillRunning(c), "the app waits for the answer");
+    await answer(c, "Keep editing");
+    await askDialog(c).waitFor({ state: "hidden" });
+    assert.ok(stillRunning(c));
+    assert.equal(await editor.getByLabel("Name", { exact: true }).inputValue(), "Edited, not saved");
+
+    await pressNativeKey(c.app, "Control+Alt+R");
+    await answer(c, "Keep editing");
+    await askDialog(c).waitFor({ state: "hidden" });
+    assert.equal(await relaunches(), 0, "a cancelled restart does not schedule a relaunch");
+    assert.ok(stillRunning(c));
+
+    // The question is reused when asked again while it is on screen.
+    await pressNativeKey(c.app, "Control+Q");
+    await askDialog(c).waitFor();
+    await pressNativeKey(c.app, "Control+Q");
+    assert.equal(await c.page.getByRole("dialog", { name: "Discard changes?" }).count(), 1);
+    await answer(c, "Keep editing");
+    await askDialog(c).waitFor({ state: "hidden" });
+
+    await c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+    await answer(c, "Keep editing");
+    await askDialog(c).waitFor({ state: "hidden" });
+    assert.ok(stillRunning(c), "closing the window asks too");
+
+    // Restart then Discard: relaunch is scheduled and the app leaves.
+    const gone = exited(c);
+    await pressNativeKey(c.app, "Control+Alt+R");
+    await answer(c, "Discard");
+    await gone;
+  } finally {
+    await c.close();
+  }
+});
+
+test("Ctrl+Q with nothing unsaved quits without a question", async () => {
+  const c = await launchCockpit({ launchers: LAUNCHERS });
+  try {
+    await c.page.locator("#treeconfig").click();
+    await c.page.getByRole("dialog", { name: "Launchers" }).getByRole("listbox").waitFor();
+    const gone = exited(c);
+    await pressNativeKey(c.app, "Control+Q");
+    await gone;
+  } finally {
+    await c.close();
+  }
+});
+
+test("a page that never answers does not stop Ctrl+Q", async () => {
+  const c = await launchCockpit({ launchers: LAUNCHERS });
+  try {
+    await editSomething(c); // even with unsaved changes: a wedged page cannot be asked
+    const gone = exited(c);
+    // Wedge the renderer: its main thread is busy for far longer than the guard waits.
+    c.page
+      .evaluate(() => {
+        const end = Date.now() + 60_000;
+        while (Date.now() < end);
+      })
+      .catch(() => undefined); // the page goes away when the app quits
+    // A probe that stays unanswered proves the busy loop has started (the page answers nothing).
+    await until("the renderer to be wedged", () =>
+      Promise.race([c.page.evaluate(() => false), sleep(300).then(() => true)]),
+    );
+    const started = Date.now();
+    await pressNativeKey(c.app, "Control+Q");
+    await Promise.race([
+      gone,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("Ctrl+Q did not quit a wedged page")), WEDGED_QUIT_BUDGET_MS),
+      ),
+    ]);
+    assert.ok(Date.now() - started >= 1000, "the guard gave the page its chance to answer first");
+  } finally {
+    await c.close().catch(() => undefined);
+  }
+});

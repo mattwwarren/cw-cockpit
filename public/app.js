@@ -6,6 +6,7 @@
 import { q } from "./core/api.js";
 import { initDesktopActions } from "./features/desktop-actions.js";
 import { initDesktopChrome } from "./features/desktop-chrome.js";
+import { initExitRequest } from "./features/exit-request.js";
 import { initKeybar } from "./features/keybar.js";
 import { initKeyboard } from "./features/keyboard.js";
 import { initMenu } from "./features/menu.js";
@@ -26,6 +27,7 @@ initKeybar();
 initMenu();
 initServers();
 initDesktopActions();
+initExitRequest();
 initKeyboard();
 initTabOverflow();
 initTree();

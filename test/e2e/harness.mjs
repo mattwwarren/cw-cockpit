@@ -149,6 +149,14 @@ export async function launchCockpit(opts = {}) {
     const appProcess = app.process();
     const appTail = tailOf(appProcess);
     cleanup.add("electron", async () => {
+      // A test may leave a config editor with unsaved changes open; quitting would then wait for an
+      // operator's answer (exit-guard.mjs). Close editors first so teardown never waits on a question.
+      await app
+        .windows()[0]
+        ?.evaluate(() => {
+          for (const d of document.querySelectorAll("dialog.ce")) if (d instanceof HTMLDialogElement) d.close();
+        })
+        .catch(() => undefined);
       await Promise.race([app.close().catch(() => undefined), sleep(5000)]);
       await killProcess(appProcess);
     });

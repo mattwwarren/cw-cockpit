@@ -52,6 +52,12 @@ Tabs:
   menu click), so they settle after 400 ms. The restored active tab's workspace
   counts as already settled at startup: the saved fold state stands.
 
+Servers drawer:
+- Ctrl+Tab / Ctrl+Shift+Tab (and Ctrl+PageDown / Ctrl+PageUp) cycle the drawer's server tabs, wrapping,
+  while keyboard focus is inside the drawer (a server's terminal or its tabs); the work tabs do not move.
+  Anywhere else the same keys cycle the work tabs. The Help text says so
+  (`test/e2e/servers-keys.e2e.mjs`).
+
 Window chrome:
 - One app-drawn top row: menu buttons, drag region, and app-drawn minimize /
   maximize-restore / close buttons using the app's tokens and focus styles
@@ -96,6 +102,15 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
 - Save keeps the editor open (focus moves to Close) and the rest of the app reloads its config.
   Esc or Close with unsaved changes asks "Discard changes?" (Keep editing has focus; Esc keeps
   editing). Focus returns to whatever opened the editor.
+- Ctrl+S (Cmd+S on macOS) saves while the editor is open, exactly like the Save button (nothing happens
+  when Save is disabled). It is a key internal to the modal dialog (the ARIA dialog carve-out), not a
+  registered app shortcut: no terminal can hold focus behind a modal, and Ctrl+S must keep reaching
+  terminals everywhere else (`test/e2e/config-editor-actions.e2e.mjs`).
+- Quit (Ctrl+Q), Restart (Ctrl+Alt+R) and closing the window (the Close button, the window manager)
+  with unsaved editor changes show the same "Discard changes?" question instead of leaving; Keep editing
+  stays (a cancelled restart schedules no relaunch), Discard leaves. A page that does not answer within
+  1.5 s (wedged renderer) is left behind: Ctrl+Q always quits
+  (`exit-guard.mjs`, `test/e2e/config-editor-exit.e2e.mjs`).
 - Revert in the stacked (narrow) layout moves focus to the form's heading, because the list is hidden
   there; wide, to the selected list item. The screen-reader status says a result again when it comes
   back after "Checking…" (`test/e2e/config-editor-focus.e2e.mjs`).

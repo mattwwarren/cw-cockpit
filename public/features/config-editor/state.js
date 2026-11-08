@@ -14,6 +14,7 @@ import {
   toText,
   unsupportedPaths,
 } from "../../lib/config-doc.js";
+import { FALLBACK_HINTS } from "../../lib/config-hints.js";
 import { firstProblemTarget, noProblems, placeProblems, withLocalProblems } from "../../lib/config-problems.js";
 
 export const GENERAL = "general";
@@ -64,6 +65,7 @@ export function createStore(modeName) {
     saving: false,
     saveError: "",
     offline: "", // why validation could not run
+    hints: FALLBACK_HINTS, // field hint text; replaced by the server's schema descriptions on load
     justSaved: false,
   };
 
@@ -111,8 +113,9 @@ export function createStore(modeName) {
     emit,
 
     /** Starts editing a loaded document. @param {import("../../lib/config-doc.js").Doc} doc */
-    load(doc, { path, exists, recovery }) {
+    load(doc, { path, exists, recovery, hints = FALLBACK_HINTS }) {
       s.doc = doc;
+      s.hints = hints;
       s.baselineDoc = structuredClone(doc);
       s.baselineText = text();
       s.path = path;

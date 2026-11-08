@@ -3,7 +3,7 @@
 // stacked layout and server commands. Same fixtures and reset as the first file (config-editor-kit.mjs).
 
 import assert from "node:assert/strict";
-import { unlinkSync } from "node:fs";
+import { readFileSync, unlinkSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
 import {
@@ -202,4 +202,44 @@ test("server commands use the same editor with a project directory and no login 
   await serverButton("Close").click();
   await servers.waitFor({ state: "hidden" });
   assert.equal(await focusedId(), "serverconfig");
+});
+
+test("field hints are the schema's descriptions (one source with the server)", async () => {
+  const schema = JSON.parse(readFileSync(new URL("../../config.schema.json", import.meta.url), "utf8"));
+  const itemProps = schema.properties.launchers.items.properties;
+  const hintOf = async (/** @type {string} */ label) => {
+    const describedBy = await field(label).getAttribute("aria-describedby");
+    return textOf(dialog().locator(`[id="${describedBy?.split(" ")[0]}"]`));
+  };
+  await openEditor();
+  await option(/General/).click();
+  assert.equal(await hintOf("Workspace root"), schema.properties.root.description);
+  assert.equal(await hintOf("Default launcher"), schema.properties.default.description);
+  await option(/Alternate/).click();
+  assert.equal(await hintOf("Name"), itemProps.label.description);
+  assert.equal(await hintOf("Program"), itemProps.command.description);
+  await dialog().locator("summary", { hasText: "Advanced" }).click();
+  assert.equal(await hintOf("ID"), itemProps.id.description);
+});
+
+test("Ctrl+S saves while the editor is open; it does nothing when there is nothing valid to save", async () => {
+  await openEditor();
+  await option(/Alternate/).click();
+  await field("Name").focus();
+  await c.page.keyboard.press("Control+s");
+  assert.equal(saved().launchers[1].label, "Alternate", "nothing to save: Ctrl+S does nothing");
+  await field("Name").fill("Saved by key");
+  await until("Save to enable", saveEnabled);
+  await c.page.keyboard.press("Control+s");
+  await until("config.json to change", () => saved().launchers[1].label === "Saved by key");
+  assert.equal(await dialog().isVisible(), true, "saving keeps the editor open");
+  // Invalid content cannot be saved by the key either.
+  await field("Name").fill("Invalid now");
+  await field("Program").fill("");
+  await dialog().locator(".ce-problems").waitFor();
+  await c.page.keyboard.press("Control+s");
+  assert.equal(saved().launchers[1].label, "Saved by key");
+  await button("Revert").click();
+  await button("Close").click();
+  await dialog().waitFor({ state: "hidden" });
 });

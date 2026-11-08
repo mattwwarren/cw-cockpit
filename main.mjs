@@ -11,6 +11,7 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { desktopMenu } from "./desktop-menu.mjs";
+import { createExitGuard } from "./exit-guard.mjs";
 import { isOwnOrigin, isWebUrl, onFromPage } from "./ipc.mjs";
 import { createMainActions } from "./main-actions.mjs";
 import { parsePreferredPort, pickPort } from "./ports.mjs";
@@ -55,7 +56,10 @@ async function main() {
   });
   registerWindowControls({ ipcMain, win, origin });
   app.setName("cw cockpit");
-  const mainActions = createMainActions({ app, win, dialog });
+  // Quit, restart and every way of closing the window wait for the page to agree (unsaved editor changes).
+  const exitGuard = createExitGuard({ ipcMain, win, origin, forceExit: () => app.exit(0) });
+  win.on("close", exitGuard.onWindowClose);
+  const mainActions = createMainActions({ app, win, dialog, guarded: exitGuard.guarded });
   // Keys: main-scope shortcuts are consumed here, before the page (or a terminal) sees them.
   win.webContents.on("before-input-event", mainActions.handleInput);
   // Clicks: main-scope ids run here; app-scope ids go to the page's dispatcher.

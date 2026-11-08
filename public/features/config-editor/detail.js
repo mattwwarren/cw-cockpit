@@ -49,7 +49,7 @@ export function createDetail(store, { onBack }) {
     blockErrors = errorBlock();
     const rootField = field({
       label: "Workspace root",
-      hint: "The folder shown in the workspace sidebar. “~/” means your home folder.",
+      hint: store.s.hints.root,
       control: (id) => textInput({ id, value: doc.root, mono: true, onInput: (v) => store.setField(doc, "root", v) }),
     });
     fields = { root: rootField };
@@ -60,7 +60,7 @@ export function createDetail(store, { onBack }) {
         options.unshift({ value: doc.default, label: "Choose a launcher…" });
       const defaultField = field({
         label: "Default launcher",
-        hint: "Used when you open a directory directly.",
+        hint: store.s.hints.default,
         control: (id) => selectInput({ id, value: doc.default, options, onChange: (v) => store.setDefault(v) }),
       });
       fields.default = defaultField;
@@ -96,7 +96,7 @@ export function createDetail(store, { onBack }) {
       };
       const programField = field({
         label: "Program",
-        hint: "Run directly, not through a shell.",
+        hint: store.s.hints.program,
         control: (id) => textInput({ id, value: item.command?.[0] ?? "", mono: true, onInput: sync }),
       });
       const programInput = /** @type {HTMLInputElement} */ (programField.control);
@@ -164,7 +164,7 @@ export function createDetail(store, { onBack }) {
   function advancedSection(item) {
     const idField = field({
       label: "ID",
-      hint: "The short name used in the config file and for the default launcher. Lowercase letters, digits, “-” and “_”.",
+      hint: store.s.hints.id,
       control: (id) => textInput({ id, value: item.id, mono: true, onInput: (v) => store.setId(item, v) }),
     });
     const group = el("div", "ce-field");
@@ -242,7 +242,7 @@ export function createDetail(store, { onBack }) {
     const body = el("div", "ce-detail-body");
     const nameField = field({
       label: "Name",
-      hint: "Shown in menus. Leave blank to use the ID.",
+      hint: store.s.hints.label,
       control: (id) =>
         textInput({
           id,
@@ -260,7 +260,7 @@ export function createDetail(store, { onBack }) {
     if (mode.itemKeys.includes("path")) {
       const pathField = field({
         label: "Project directory",
-        hint: "Relative to the workspace root. Leave blank to use the root itself.",
+        hint: store.s.hints.path,
         control: (id) =>
           textInput({ id, value: item.path, mono: true, onInput: (v) => store.setField(item, "path", v) }),
       });

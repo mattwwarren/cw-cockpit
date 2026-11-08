@@ -276,6 +276,7 @@ export function shortcutHelpText(platform) {
     sections.push([menu, ...lines, ...(menu === "Window" ? hidden : [])].join("\n"));
   }
   sections.push(
+    "Next/Previous Tab cycle the Servers drawer's tabs while focus is inside the drawer. In the launcher and server editor, Ctrl+S saves.",
     "Other terminal keys (Ctrl+C interrupt, Ctrl+Z suspend, Ctrl+R history search, Esc, Tab, arrows) always go to the terminal. Closing views or quitting does not stop tmux sessions.",
   );
   return sections.join("\n\n");

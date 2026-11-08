@@ -9,6 +9,8 @@ interface CockpitDesktopBridge {
   popupMenu(menu: string, x: number, y: number): void;
   appAction(id: string): void;
   windowAction(action: "minimize" | "toggle-maximize" | "close"): void;
+  onCloseRequest(cb: (id: number) => void): void;
+  closeReply(id: number, state: "clear" | "asking" | "discard" | "keep"): void;
   onWindowState(cb: (state: { maximized: boolean }) => void): void;
 }
 

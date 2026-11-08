@@ -245,4 +245,6 @@ test("help text lists every bound shortcut once, from the registry", () => {
   assert.match(text, /Restart Cockpit\W+Ctrl\+Alt\+R/);
   assert.ok(!text.includes("&"), "mnemonic markers must not leak into help text");
   assert.match(text, /Ctrl\+C/); // the protected-keys note
+  assert.match(text, /Servers drawer's tabs/, "Ctrl+Tab inside the Servers drawer cycles server tabs");
+  assert.match(text, /editor, Ctrl\+S saves/);
 });

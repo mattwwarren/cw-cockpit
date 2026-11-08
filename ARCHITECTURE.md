@@ -19,7 +19,9 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   - Electron: `main.mjs` (window, wiring), `main-actions.mjs` (the table of
     `scope:"main"` shortcut actions: quit, restart, zoom, paste...), `desktop-menu.mjs`
     (the native menu), `window-controls.mjs` (the app-drawn minimize / maximize / close
-    buttons' IPC and the window-state push), `ipc.mjs` (the page -> main door) and
+    buttons' IPC and the window-state push), `ipc.mjs` (the page -> main door),
+    `exit-guard.mjs` (quit, restart and every window close first ask the page about unsaved
+    config-editor changes, with a timeout so a wedged page cannot stop Ctrl+Q) and
     `desktop-preload.cjs` (the `window.CockpitDesktop` bridge).
     `main-actions.mjs` and `desktop-menu.mjs` import `public/lib/shortcuts.js`, so
     that file is `tsc --strict` too.
@@ -62,7 +64,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - Sources and panels: `polling.js` (the three polls), `rail.js` (cw and Claude list),
     `tree.js` (workspace tree), `servers.js` (Servers drawer), `keybar.js` (phone key bar).
   - Launching: `launch.js` (start sessions, split with a new one), `menu.js` (the launcher menu).
-  - Desktop: `desktop-chrome.js` (the app-drawn title row: menu buttons and window buttons), `desktop-actions.js`
+  - Desktop: `exit-request.js` (answers main's "anything unsaved?" question before the app leaves),
+    `desktop-chrome.js` (the app-drawn title row: menu buttons and window buttons), `desktop-actions.js`
     (app-scope shortcut actions; the native menu's actions enter here), `keyboard.js`
     (the one capture-phase key dispatcher).
 - `public/app.js`: wiring only. Imports each feature's `init*` and calls it. No logic.
@@ -105,7 +108,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   shortcut through. Keys internal to a focused widget under a standard ARIA pattern
   (arrows in a tablist, a divider or a list; Esc and Enter on the focused control) are
   not app shortcuts and stay with that widget, as `splits.js`, `servers.js` and
-  `menu.js` do today; they must never intercept a protected terminal key (see
+  `menu.js` do today (and Ctrl+S inside the modal config editor dialog); they must never intercept a protected terminal key (see
   UX-CONVENTIONS.md).
 - **A raw value** (colour, `font-size` px, `z-index`, shadow): `public/styles/tokens.css`
   only, then reference it with `var(--name)`. If no token fits the role, add one there

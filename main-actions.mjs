@@ -9,10 +9,15 @@ const ZOOM_STEP = 0.5;
 const ZOOM_LIMIT = 5;
 
 /**
- * @param {{app: import("electron").App, win: import("electron").BrowserWindow, dialog: import("electron").Dialog}} deps
+ * @param {{
+ *   app: import("electron").App,
+ *   win: import("electron").BrowserWindow,
+ *   dialog: import("electron").Dialog,
+ *   guarded?: (proceed: () => void) => void,
+ * }} deps `guarded` runs leaving the app (exit-guard.mjs: unsaved editor changes are asked about first)
  * @returns {{run: (id: string) => boolean, handleInput: (event: import("electron").Event, input: import("electron").Input) => void}}
  */
-export function createMainActions({ app, win, dialog }) {
+export function createMainActions({ app, win, dialog, guarded = (proceed) => proceed() }) {
   const contents = win.webContents;
   /** @param {number} delta */
   const zoomBy = (delta) =>
@@ -20,11 +25,12 @@ export function createMainActions({ app, win, dialog }) {
 
   /** @type {Record<string, () => void>} */
   const actions = {
-    quit: () => app.quit(),
-    restart: () => {
-      app.relaunch();
-      app.quit();
-    },
+    quit: () => guarded(() => app.quit()),
+    restart: () =>
+      guarded(() => {
+        app.relaunch();
+        app.quit();
+      }),
     reload: () => contents.reload(),
     devtools: () => contents.toggleDevTools(),
     fullscreen: () => win.setFullScreen(!win.isFullScreen()),

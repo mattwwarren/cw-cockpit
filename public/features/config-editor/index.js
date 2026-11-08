@@ -10,6 +10,18 @@ import { createSync } from "./sync.js";
 
 /** @type {HTMLDialogElement | null} */
 let openDialog = null;
+/** @type {{ askToDiscard: () => Promise<boolean> | null } | null} */
+let exitGuard = null;
+
+/**
+ * The app is about to quit, restart or close its window. Null when no editor holds unsaved changes;
+ * otherwise shows the editor's "Discard changes?" question (or reuses the one already on screen) and
+ * resolves to whether the operator chose Discard.
+ * @returns {Promise<boolean> | null}
+ */
+export function askToDiscardForExit() {
+  return exitGuard?.askToDiscard() ?? null;
+}
 
 const WIDE = "(min-width: 720px)";
 
@@ -105,9 +117,11 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   const askTitle = el("h3", "ce-ask-title", "Discard changes?");
   askTitle.id = askTitleId;
   const keep = button("Keep editing", { onClick: () => ask.close() });
+  let discarded = false;
   const discard = button("Discard", {
     className: "ce-danger",
     onClick() {
+      discarded = true;
       ask.close();
       dialog.close();
     },
@@ -123,7 +137,11 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   });
   /** @type {Element | null} */
   let askedFrom = null;
+  /** @type {((discarded: boolean) => void)[]} */
+  const exitWaiters = [];
   ask.addEventListener("close", () => {
+    for (const answer of exitWaiters.splice(0)) answer(discarded);
+    discarded = false;
     if (askedFrom instanceof HTMLElement && askedFrom.isConnected && dialog.open) askedFrom.focus();
   });
 
@@ -215,15 +233,37 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     if (await sync.save()) close.focus();
   }
 
+  function showAsk() {
+    if (ask.open) return;
+    askedFrom = document.activeElement;
+    ask.showModal();
+    keep.focus();
+  }
+
   function closeOrAsk() {
     if (store.s.saving) return;
     if (store.s.status !== "ready" || !store.dirty()) dialog.close();
-    else {
-      askedFrom = document.activeElement;
-      ask.showModal();
-      keep.focus();
-    }
+    else showAsk();
   }
+
+  exitGuard = {
+    askToDiscard() {
+      if (store.s.status !== "ready" || !store.dirty()) return null;
+      return new Promise((resolve) => {
+        exitWaiters.push(resolve);
+        showAsk();
+      });
+    },
+  };
+
+  // Ctrl/Cmd+S saves. A key internal to this modal dialog (the ARIA dialog carve-out in
+  // UX-CONVENTIONS.md), not an app shortcut: no terminal can be focused behind a modal, and
+  // Ctrl+S must keep reaching terminals everywhere else.
+  dialog.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "s") return;
+    event.preventDefault();
+    if (!ask.open && store.canSave()) void doSave();
+  });
 
   dialog.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || (event.target instanceof Element && event.target.closest(".ce-ask"))) return;
@@ -239,6 +279,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     sync.dispose();
     dialog.remove();
     openDialog = null;
+    exitGuard = null;
     if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus();
   });
 

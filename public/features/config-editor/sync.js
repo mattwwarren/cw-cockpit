@@ -3,6 +3,7 @@
 // validator; a stale answer, one for text that has since changed, is dropped.
 import { getJson, postJson } from "../../core/api.js";
 import { hydrate } from "../../lib/config-doc.js";
+import { hintsFrom } from "../../lib/config-hints.js";
 import { envProblems } from "../../lib/config-problems.js";
 
 const VALIDATE_DELAY_MS = 400;
@@ -54,7 +55,12 @@ export function createSync(store) {
       const shaped = notes.length
         ? `Some values did not have the expected shape and were replaced by defaults: ${notes.slice(0, 5).join(", ")}${notes.length > 5 ? ", and more" : ""}. Review them before saving.`
         : "";
-      store.load(doc, { path: state.path ?? "", exists: !!state.exists, recovery: unreadable || shaped });
+      store.load(doc, {
+        path: state.path ?? "",
+        exists: !!state.exists,
+        recovery: unreadable || shaped,
+        hints: hintsFrom(state.schema, mode.collection),
+      });
       schedule(true); // validate what was just read without the editing pause
     } catch (error) {
       if (!closed) store.block(`Could not load the configuration: ${messageOf(error)}`);

@@ -3,9 +3,11 @@
 
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-/** Writes the temp workspace, launcher config, server config and Electron storage dir. */
+/** Writes the temp workspace, launcher config, server config and Electron storage dir.
+ * Options: workspaceDirs, launchers, servers, cwFixtures. */
 export function makeTempHome(/** @type {Record<string, any>} */ opts) {
   const dir = mkdtempSync(join(tmpdir(), "cockpit-e2e-"));
   const workspace = join(dir, "workspace");
@@ -39,6 +41,23 @@ export function makeTempHome(/** @type {Record<string, any>} */ opts) {
       {
         mode: 0o755,
       },
+    );
+  }
+  // `cwFixtures: true` makes the cw stub answer the four read commands with the captured fixtures in
+  // test/fixtures (real cw output, redacted), so the rail shows real-shaped queue states.
+  if (opts.cwFixtures) {
+    const fixtures = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures");
+    const answers = {
+      "dev-queue tasks --json": "dev_queue_tasks.json",
+      "queue peek --json": "queue_peek.json",
+      "dev-queue status --json": "dev_queue_status.json",
+      "session list --json": "session_list.json",
+    };
+    const cases = Object.entries(answers).map(([args, file]) => `  "${args}") cat "${join(fixtures, file)}" ;;`);
+    writeFileSync(
+      join(stubs, "cw"),
+      `#!/bin/sh\ncase "$*" in\n${cases.join("\n")}\n  *) echo "cw: unavailable in the hermetic e2e harness" >&2; exit 127 ;;\nesac\n`,
+      { mode: 0o755 },
     );
   }
   return { dir, workspace, config, servers, userData, stubs, tmuxDir };

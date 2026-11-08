@@ -1,7 +1,17 @@
 // The Cockpit rail: cw tickets and Claude sessions, joined and rendered as one list.
 import { closestFrom, countEl, cwStatusEl, el, listEl } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { agentStatus, dotClass, isAttachable, keyOf, rank, shortCwd, stateOf, ticketView } from "../lib/sessions.js";
+import {
+  agentStatus,
+  dotClass,
+  isAttachable,
+  keyOf,
+  lampLabel,
+  rank,
+  shortCwd,
+  stateOf,
+  ticketView,
+} from "../lib/sessions.js";
 import { openSession } from "./tabs.js";
 
 let lastSignature = "";
@@ -95,8 +105,12 @@ export function renderList() {
   for (const c of model.clients) {
     const head = el("div", "client");
     head.title = c.detail.join("\n") || c.name;
-    head.append(el("span", `lamp ${c.attention}${c.laneCap ? " laneCap" : ""}`), el("span", "cname", c.name));
-    if (c.tag) head.append(el("span", `tag ${c.attention === "blocked" && !c.laneCap ? "bad" : "warn"}`, c.tag));
+    const lamp = el("span", `lamp ${c.attention}${c.laneCap ? " laneCap" : ""}`);
+    lamp.append(el("span", "sr-only", lampLabel(c.attention, c.laneCap)));
+    head.append(lamp, el("span", "cname", c.name));
+    // A lamp that is not "fine" always says so in visible words (colour alone must not carry meaning).
+    const word = c.tag || (c.attention === "fine" ? "" : lampLabel(c.attention, c.laneCap));
+    if (word) head.append(el("span", `tag ${c.attention === "blocked" && !c.laneCap ? "bad" : "warn"}`, word));
     head.append(el("span", "count", c.rows.length ? String(c.rows.length) : ""));
     listEl.append(head);
     if (c.attention !== "fine" && c.detail.length) listEl.append(el("div", "whyline", c.detail.join(" · ")));

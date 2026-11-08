@@ -15,6 +15,9 @@ export const agentStatus = (a) => {
   const state = stateOf(a);
   return state === "working" || state === "busy" ? "reported busy" : state.replace(/_/g, " ");
 };
+// A client's lamp in words (the lamp is a colour; this is its text alternative).
+export const lampLabel = (level, laneCap = false) =>
+  level === "blocked" ? (laneCap ? "lane cap reached" : "blocked") : level === "needs_you" ? "needs you" : "fine";
 export const rank = (a) => ({ working: 0, busy: 0, blocked: 1, needs_input: 1 })[stateOf(a)] ?? 2;
 export const keyOf = (a) => a.id ?? a.sessionId ?? `${a.pid}`;
 export const shortCwd = (cwd) => (cwd ?? "(unknown)").replace(/^\/home\/[^/]+\//, "~/");

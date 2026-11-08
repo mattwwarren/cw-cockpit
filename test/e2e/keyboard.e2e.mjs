@@ -17,7 +17,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openShell, sleep, until } from "./flows.mjs";
-import { focusTerminal, launchCockpit, pressInTerminal, pressNativeKey } from "./harness.mjs";
+import { focusTerminal, launchCockpit, pressNativeKey } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
@@ -39,24 +39,39 @@ const screen = (/** @type {Cockpit} */ c, /** @type {string} */ session) =>
   c.tmux(["capture-pane", "-p", "-t", `=${session}:`]);
 const carets = (/** @type {string} */ text) => (text.match(/\^/g) ?? []).length;
 
+let resends = 0;
+
 /**
- * Types `command` + Enter into the focused terminal until the shell's own output matches `done`.
- * Pass a pattern the typed text cannot match (an arithmetic result), so only a command that really
- * ran satisfies it. Input typed while a pane is being resized or reattached can be lost; resending
- * makes that harmless, so `command` must be safe to run twice.
+ * Types `text` into the focused terminal until the shell's own output matches `done`. Pass a pattern
+ * the typed text cannot match (an arithmetic result), so only input that really arrived satisfies it.
+ * Input has been seen to go missing after a Ctrl+Tab, cause not found (UX-CONVENTIONS.md "Known gaps"):
+ * the resend keeps the suite deterministic but is NOT a fix, so every resend is reported on stderr as
+ * `E2E-INPUT-RESEND test=... count=N` with what the page looked like. `text` must be safe to type twice.
+ * `lead` presses Enter first (a fresh prompt line); `submit` presses Enter after the text.
  */
 async function typeUntilSeen(
   /** @type {Cockpit} */ c,
   /** @type {string} */ session,
-  /** @type {string} */ command,
+  /** @type {string} */ text,
   /** @type {RegExp} */ done,
+  { lead = false, submit = false } = {},
 ) {
   const deadline = Date.now() + 15_000;
-  while (!done.test(screen(c, session))) {
-    if (Date.now() > deadline) throw new Error(`${command} never ran; screen was:\n${screen(c, session)}`);
-    await pressInTerminal(c.page, "Enter");
-    await c.page.keyboard.type(command);
-    await c.page.keyboard.press("Enter");
+  for (let attempt = 0; !done.test(screen(c, session)); attempt++) {
+    if (Date.now() > deadline) throw new Error(`${text} never arrived; screen was:\n${screen(c, session)}`);
+    if (attempt > 0) {
+      const page = await c.page.evaluate(() => {
+        const node = document.activeElement;
+        return `activeElement=${node?.tagName}.${String(node?.className).slice(0, 40)} hasFocus=${document.hasFocus()}`;
+      });
+      console.error(
+        `E2E-INPUT-RESEND test=keyboard.e2e session=${session} count=${++resends} attempt=${attempt} ${page}\n${screen(c, session)}`,
+      );
+    }
+    await focusTerminal(c.page);
+    if (lead) await c.page.keyboard.press("Enter");
+    await c.page.keyboard.type(text);
+    if (submit) await c.page.keyboard.press("Enter");
     const retryAt = Date.now() + 1500;
     while (Date.now() < retryAt && !done.test(screen(c, session))) await sleep(100);
   }
@@ -69,20 +84,15 @@ async function typeUntilSeen(
  * which is printed only once the tty is raw, so nothing typed afterwards is echoed twice.
  */
 async function startByteViewer(/** @type {Cockpit} */ c, /** @type {string} */ session) {
-  await typeUntilSeen(c, session, "echo shell-$((6 * 7))", /^shell-42$/m);
-  await c.page.keyboard.type(
+  await typeUntilSeen(c, session, "echo shell-$((6 * 7))", /^shell-42$/m, { lead: true, submit: true });
+  await typeUntilSeen(
+    c,
+    session,
     "stty raw -echo isig; printf 'viewer-%s\\r\\n' $((6 * 7)); (trap : INT; cat -vT); stty sane",
+    /viewer-42/,
+    { submit: true },
   );
-  await c.page.keyboard.press("Enter");
-  await until(
-    () => `the byte viewer to start; screen was:\n${screen(c, session)}`,
-    () => /viewer-42/.test(screen(c, session)),
-  );
-  await c.page.keyboard.type("ready");
-  await until(
-    () => `cat -v to echo what it received; screen was:\n${screen(c, session)}`,
-    () => /^ready/m.test(screen(c, session)),
-  );
+  await typeUntilSeen(c, session, "ready", /^ready/m);
 }
 
 test("tab shortcuts work while a terminal has focus and never reach the terminal", async () => {

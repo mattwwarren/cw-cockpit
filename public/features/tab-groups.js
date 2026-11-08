@@ -139,6 +139,18 @@ export function refreshTabGroups() {
       if (tab.el.parentElement !== group.members) group.members.append(tab.el);
       tab.el.hidden = collapsed;
     }
-    ownTabs(group.list, [...group.members.querySelectorAll(".tabmain")], !collapsed);
+  }
+  // Second pass, once every tab sits in its final group: a tab that changed groups is still in its
+  // old group's DOM until the loop above reaches its new one, so owning inside that loop could give
+  // one tab to two tablists. Each group owns the tabs it holds, in the order the strip shows them.
+  for (const group of tabGroups.values()) {
+    const owned = [...group.members.children]
+      .map((node) => state.tabList.find((tab) => tab.el === node))
+      .filter((tab) => tab !== undefined);
+    ownTabs(
+      group.list,
+      owned.map((tab) => tab.main),
+      !group.el.classList.contains("collapsed"),
+    );
   }
 }

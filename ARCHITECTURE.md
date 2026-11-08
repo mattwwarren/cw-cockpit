@@ -37,6 +37,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
   - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
+  - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered, drained on open).
   - `tab-order.js`: wrapping next/previous index, Ctrl+1..9 "go to tab" maths, and the focus-mode
     settle state machine (`createFocusMode`, no timers).
 - `public/core/` shared plumbing. May touch the DOM and `state`; knows no feature.
@@ -69,7 +70,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
 - `public/styles/`: `tokens.css` (the only home of raw values), `base.css`, then one
   file per component (`tabs.css`, `panes.css`, `sidebar.css`, `tree.css`, `menu.css`,
   `menubar.css`, `servers.css`, `keys.css`, `responsive.css`, and `controls.css`: the shared glyph button
-  `.iconbtn`, the shared `.menu`; `base.css` has `.sr-only`; the config editor has three, split to
+  `.iconbtn` (+ `-close`, `-boxed`), the shared `.menu`; `base.css` has `.sr-only`; the config editor has three, split to
   stay under 400 lines: `config-editor.css` (frame, header, footer), `-list.css`, `-form.css`).
   A new CSS file needs a `<link>` in `index.html`.
 

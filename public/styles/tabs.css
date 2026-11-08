@@ -87,17 +87,7 @@ main {
   min-height: var(--control-sm);
   font-size: var(--font-icon-lg);
   line-height: 1;
-  background: var(--bg);
-  color: var(--fg);
-  border: 1px solid var(--line);
   border-bottom: 0;
-  cursor: pointer;
-}
-#addtab:hover,
-.tabscroll:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-color: var(--accent);
 }
 .tabscroll {
   width: calc(var(--target-min) + var(--space-1));

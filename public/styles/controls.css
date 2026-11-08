@@ -1,6 +1,7 @@
 /* Shared controls: one look and one hover for every glyph button that acts on a row, tab or pane
-   (close, more, split, settings, collapse). Components set only the size and placement.
-   Add `iconbtn` to such a button; add `iconbtn-close` when it closes or detaches something. */
+   (close, more, split, settings, collapse, new tab, scroll). Components set only size and placement.
+   Add `iconbtn` to such a button; `iconbtn-close` when it closes or detaches something;
+   `iconbtn-boxed` when it stands alone on a bar instead of ending a row. */
 .iconbtn {
   display: flex;
   align-items: center;
@@ -12,12 +13,21 @@
   cursor: pointer;
   font-size: var(--font-icon-sm);
 }
-.iconbtn:hover {
+.iconbtn:hover:not(:disabled) {
   background: var(--accent);
   color: var(--on-accent);
 }
-.iconbtn-close:hover {
+.iconbtn-close:hover:not(:disabled) {
   background: var(--warn);
+}
+/* the same button standing alone on a bar (new tab, scroll arrows, server settings): a full box */
+.iconbtn-boxed {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.iconbtn-boxed:hover:not(:disabled) {
+  border-color: var(--accent);
 }
 
 /* Menus (the launcher menu, the config editor's Add menu): a framed box, every item a boxed target

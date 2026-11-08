@@ -14,13 +14,12 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { axNodesWithRole } from "./ax-tree.mjs";
 import { assertAccessible } from "./axe.mjs";
-import { openShell, sleep, until } from "./flows.mjs";
+import { openShell, until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
 const SERVERS = [{ id: "srv", label: "Test server", path: "ws-b", command: ["sh"] }];
-const SETTLE_MS = 800; // focus mode folds all but the last workspace 400 ms after a switch
 const TAB_STOP_LIMIT = 120;
 const MIN_TARGET = 24;
 
@@ -43,7 +42,6 @@ function contrast(/** @type {string} */ a, /** @type {string} */ b) {
  */
 async function hoverContrast(locator) {
   await locator.hover();
-  await sleep(150); // the hover transition, if any, has settled
   const [fg, bg] = await locator.evaluate((node) => {
     const style = getComputedStyle(node);
     return [style.color, style.backgroundColor];
@@ -66,6 +64,36 @@ async function assertTablistsHoldOnlyTabs(page, most) {
   for (const list of lists) {
     const stray = list.children.filter((child) => child.role !== "tab");
     assert.deepEqual(stray, [], `tablist "${list.name}" holds non-tab children`);
+  }
+}
+
+/**
+ * Every tree row exposes its nesting level (aria-level on the item), directories with children say
+ * whether they are expanded (aria-expanded on the row button), and the browser's accessible name for
+ * the row button contains the row's visible name.
+ * @param {import("playwright-core").Page} page
+ */
+async function assertTreeRows(page) {
+  const rows = await page.evaluate(() =>
+    [...document.querySelectorAll("#treelist > li.noderow")].map((row) => ({
+      name: row.querySelector(".nname")?.textContent ?? "",
+      level: row.getAttribute("aria-level"),
+      expanded: row.querySelector(".node")?.getAttribute("aria-expanded") ?? null,
+    })),
+  );
+  assert.deepEqual(rows, [
+    { name: "workspace", level: "1", expanded: "true" },
+    { name: "ws-a", level: "2", expanded: "true" },
+    { name: "sub", level: "3", expanded: "true" },
+    { name: "deep", level: "4", expanded: null },
+    { name: "ws-b", level: "2", expanded: null },
+    { name: "ws-c", level: "2", expanded: null },
+  ]);
+  const items = await axNodesWithRole(page, "listitem");
+  const names = items.map((item) => item.children[0]?.name ?? "");
+  assert.equal(names.length, rows.length, `listitems: ${JSON.stringify(names)}`);
+  for (const [i, row] of rows.entries()) {
+    assert.ok(names[i]?.includes(row.name), `row "${row.name}" is named "${names[i]}"`);
   }
 }
 
@@ -104,13 +132,16 @@ export function defineA11ySuite(scheme) {
       list.children.filter((child) => child.role !== "listitem"),
       [],
     );
+    await assertTreeRows(c.page);
   });
 
   test(`${scheme}: a tab strip with several groups, one folded, has no violations and holds real tabs`, async () => {
     for (const dir of ["ws-a", "ws-b", "ws-c", "ws-a", "ws-b"]) await openShell(c, dir);
-    await sleep(SETTLE_MS);
-    const folded = await c.page.locator("#tabs .tabgroup.collapsed").count();
-    assert.ok(folded >= 1, "precondition: at least one group is folded");
+    // Focus mode folds every group but the one you settled in; wait for that, then check both kinds exist.
+    await until(
+      "focus mode to fold a group",
+      async () => (await c.page.locator("#tabs .tabgroup.collapsed").count()) >= 1,
+    );
     assert.ok((await c.page.locator("#tabs .tabgroup:not(.collapsed)").count()) >= 1, "and one is open");
     await c.shot("tabs");
     await assertAccessible(c.page, "tabs");

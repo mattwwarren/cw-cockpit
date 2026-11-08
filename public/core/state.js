@@ -6,7 +6,7 @@ export const LAN_TERMINALS_OFF = "terminals are disabled on a LAN bind (COCKPIT_
 export const state = {
   // A tab holds a layout tree of panes. Leaf = one terminal pane; split = two
   // children and a draggable divider. Every pane owns its own xterm + WebSocket.
-  //   pane: {key, kind, sid, label, dir, tab, node, el, dot, labelEl, body, host, banner, term, fit, ro, ws, mounted, closed}
+  //   pane: {key, kind, sid, label, dir, tab, node, el, dot, labelEl, body, host, banner, term, fit, ro, ws, input, mounted, closed}
   //   node: {type:"leaf", pane, el, parent} | {type:"split", dir:"row"|"col", ratio, a, b, el, parent}
   panes: new Map(), // key -> pane (every pane that is in a layout, mounted or not)
   tabList: [], // {el, main, dot, label, view, root, focus}

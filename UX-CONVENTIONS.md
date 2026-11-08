@@ -67,6 +67,10 @@ Panes:
   no outline, border or shadow paints inside the terminal, and the last row
   (where Claude Code's status line sits) stays fully inside the pane at any
   window size (`test/e2e/chrome.e2e.mjs`).
+- Input typed while a terminal is still connecting is kept (up to 64 KB) and sent in order when it
+  opens. If the connection closes before it opened, the pane shows "connection closed" and the typed
+  text is dropped, not replayed on reattach; input past the limit shows a banner instead of vanishing
+  (`test/e2e/terminal-input.e2e.mjs`, `test/input-buffer.test.mjs`).
 
 Workspace tree: a list of rows, each a button with its nesting level (`aria-level`), `aria-expanded`
 and a name that includes its terminal count; the "more" button of a row sits beside it. It is not an
@@ -104,7 +108,8 @@ every Tab stop for a focus ring and a 24×24 target, and check hover contrast; `
 checks every text, rule and status token pair in both themes. `test/e2e/axe-allowlist.json` is empty.
 
 Shared controls: a glyph button that acts on a row, tab or pane has the class `iconbtn` (and
-`iconbtn-close` when it closes or detaches); a menu is `.menu`; text for assistive technology only is
+`iconbtn-close` when it closes or detaches, `iconbtn-boxed` when it stands alone on a bar: new tab, scroll
+arrows, server settings); a menu is `.menu`; text for assistive technology only is
 `.sr-only` (all in `styles/controls.css` and `base.css`). Heights come from `--control-sm/md/lg`.
 
 ## Extending this list
@@ -129,6 +134,10 @@ not listed here is expected to hold today.
   from a terminal to the sidebar, the title-row menu or the Servers drawer (only tab switching, Ctrl+Shift+T,
   Ctrl+Shift+B/J toggles). A keyboard-only user cannot reach those controls from a terminal
   (WCAG 2.1.2 asks for a documented way out). Needs a product decision on the key; not scheduled.
+- Input lost after Ctrl+Tab (cause unknown): once in about eight full e2e runs, text typed into the second
+  terminal right after a Ctrl+Tab never arrived (`keyboard.e2e.mjs`). Not reproducible in 24 isolated and
+  CPU-loaded runs, so not fixed; the test resends and prints `E2E-INPUT-RESEND test=... count=N` on stderr
+  each time it does. Input typed while a socket was still connecting is a different, fixed cause.
 - Work tabs are marked up as a tablist but do not yet have arrow-key navigation (the Servers drawer does);
   each tab is a normal Tab stop.
 - Window chrome: drag-resizing a frameless window from its edges is unverified on GNOME/KDE

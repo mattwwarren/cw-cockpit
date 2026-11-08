@@ -6,16 +6,15 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openShell, sleep, until } from "./flows.mjs";
+import { openShell, until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
-
-const SETTLE_WAIT_MS = 700;
 
 test("a focused scroll arrow that disappears hands focus to the + button", async () => {
   const c = await launchCockpit({ workspaceDirs: ["ws-a", "ws-b", "ws-c"] });
   try {
     for (let i = 0; i < 12; i++) await openShell(c, ["ws-a", "ws-b", "ws-c"][i % 3] ?? "ws-a");
-    await sleep(SETTLE_WAIT_MS);
+    // Focus mode folds every group but the one you settled in; wait for that before unfolding.
+    await until("focus mode to fold", async () => (await c.page.locator("#tabs .tabgroup.collapsed").count()) >= 2);
     // Open every group (in the page, so focus stays where it is) until the strip overflows.
     await c.page.evaluate(() => {
       for (const toggle of document.querySelectorAll("#tabs .tabgroup.collapsed .tabgroup-toggle"))

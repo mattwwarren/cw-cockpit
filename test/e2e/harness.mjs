@@ -61,7 +61,7 @@ function suiteName() {
 }
 
 /**
- * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[]}} [opts]
+ * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], cwFixtures?: boolean}} [opts]
  * @returns {Promise<{
  *   app: import("playwright-core").ElectronApplication,
  *   page: import("playwright-core").Page,

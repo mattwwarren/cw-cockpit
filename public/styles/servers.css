@@ -16,7 +16,6 @@
   padding: 4px 8px;
   flex-wrap: wrap;
 }
-#servertools button,
 #servertools select {
   min-height: var(--control-sm);
   max-width: 100%;
@@ -25,20 +24,13 @@
   border: 1px solid var(--line);
   font: inherit;
 }
-#servertools button {
-  cursor: pointer;
-  padding: 4px 8px;
-}
-#servertools button:hover {
-  background: var(--accent);
-  color: var(--on-accent);
-}
 #servernew {
   min-width: 0;
   padding: 4px 8px;
 }
 #serverconfig {
   min-width: 36px;
+  min-height: var(--control-sm);
   font-size: var(--font-icon);
 }
 #serverviews {

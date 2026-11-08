@@ -3,6 +3,7 @@ import { ptyUrl } from "../core/api.js";
 import { el, icon, serverDrawer } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
+import { createInputBuffer } from "../lib/input-buffer.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
 import { matchShortcut } from "../lib/shortcuts.js";
@@ -23,6 +24,11 @@ function connect(pane) {
   pane.ws = ws;
   prev?.close();
   pane.banner.classList.remove("show");
+  // Keystrokes typed while this socket was connecting go out, in order, the moment it opens.
+  ws.addEventListener("open", () => {
+    if (pane.closed || pane.ws !== ws) return;
+    for (const data of pane.input.drain()) ws.send(JSON.stringify({ type: "input", data }));
+  });
   ws.addEventListener("message", (ev) => {
     if (pane.closed || pane.ws !== ws) return;
     if (typeof ev.data === "string") {
@@ -37,6 +43,7 @@ function connect(pane) {
   });
   ws.addEventListener("close", () => {
     if (pane.ws !== ws) return;
+    pane.input.clear(); // a session that never opened does not get replayed input; the banner says so
     if (!pane.closed && !pane.banner.classList.contains("show")) {
       pane.banner.textContent = "connection closed. Tap here to reattach.";
       pane.banner.classList.add("show");
@@ -148,6 +155,7 @@ export function createPane({ kind, id, label, dot, dir }) {
     fit,
     ro: null,
     ws: null,
+    input: createInputBuffer(),
     mounted: false,
     closed: false,
   };
@@ -155,9 +163,14 @@ export function createPane({ kind, id, label, dot, dir }) {
   state.panes.set(key, pane);
   labelEl.title = pane.dir ? shortCwd(pane.dir) : labelText;
 
-  term.onData(
-    (data) => pane.ws?.readyState === WebSocket.OPEN && pane.ws.send(JSON.stringify({ type: "input", data })),
-  );
+  term.onData((data) => {
+    const socket = pane.ws;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "input", data }));
+    else if (socket?.readyState === WebSocket.CONNECTING && !pane.input.push(data)) {
+      pane.banner.textContent = "Still connecting: some input was not sent. Tap here to reattach.";
+      pane.banner.classList.add("show");
+    }
+  });
   term.onResize(
     ({ rows, cols }) =>
       pane.ws?.readyState === WebSocket.OPEN && pane.ws.send(JSON.stringify({ type: "resize", rows, cols })),

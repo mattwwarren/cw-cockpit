@@ -1,0 +1,160 @@
+# Architecture
+
+How cw-cockpit is laid out, where new code goes, and what each gate protects.
+Read this before changing anything under `public/`. Interface rules live in
+[DESIGN.md](DESIGN.md) and [UX-CONVENTIONS.md](UX-CONVENTIONS.md); the change
+procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
+
+## The shape
+
+- Root `*.mjs` (+ `pty_bridge.py`): the Node server and Electron shell. `server.mjs`
+  serves the page and the API, `launcher.mjs` owns tmux and launching, `cw_feed.mjs`
+  reads cw, `main.mjs` / `desktop-menu.mjs` / `desktop-preload.cjs` are Electron.
+  These are `tsc --strict`.
+- `public/`: the front end. Native ES modules, no bundler, no framework. The server
+  serves it at `/m/<token>/<path>` (`.js` and `.css` only, realpath-contained in
+  `public/`), so relative imports inherit the per-run token. `public/index.html` is
+  the only HTML and loads `styles/*.css` and `app.js`.
+- `test/*.test.mjs`: node unit tests (`pnpm test`). `test/e2e/*.e2e.mjs`: Electron
+  end-to-end tests (`pnpm test:e2e`). `test/fixtures/` are captured cw output.
+
+## Front-end module map
+
+Dependency direction: **`lib/` <- `core/` <- `features/` <- `app.js`**. A layer
+imports only itself and the layers to its left. `scripts/check-layering.mjs` enforces it.
+- `public/lib/` pure logic. No DOM, no `state`, importable from node.
+  - `layout.js`: layout-tree shape, serialize and clean saved specs, pane keys.
+  - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
+- `public/core/` shared plumbing. May touch the DOM and `state`; knows no feature.
+  - `state.js`: the one shared mutable state object (no cross-module `let`).
+  - `dom.js`: fixed elements by id, `el()`, `icon()`, `reportError()`.
+  - `api.js`: token-carrying `getJson` / `postJson` / `ptyUrl`. `store.js`: safe `localStorage`.
+  - `workspace.js`: session to workspace-directory mapping.
+- `public/features/` one concern per file. May import lib, core and other features.
+  - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus),
+    `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
+    `tab-groups.js` (per-directory collapsible groups), `persistence.js` (save and restore layout).
+  - Sources and panels: `polling.js` (the three polls), `rail.js` (cw and Claude list),
+    `tree.js` (workspace tree), `servers.js` (Servers drawer), `keybar.js` (phone key bar).
+  - Launching: `launch.js` (start sessions, split with a new one), `menu.js` (the launcher menu).
+  - Desktop: `desktop-chrome.js` (title-bar geometry, menu bar), `desktop-actions.js`
+    (native menu actions enter here).
+- `public/app.js`: wiring only. Imports each feature's `init*` and calls it. No logic.
+- `public/config-dialog.js`: the launcher and server config editor. A **classic
+  script** (loaded before `app.js`, exposes `window.CockpitConfigEditor`), 1187 lines,
+  on the size ratchet. It is replaced by the list+detail editor in a later task; do not
+  add features to it and do not copy its patterns.
+- `public/styles/`: `tokens.css` (the only home of raw values), `base.css`, then one
+  file per component (`tabs.css`, `panes.css`, `sidebar.css`, `tree.css`, `menu.css`,
+  `menubar.css`, `servers.css`, `keys.css`, `responsive.css`). A new CSS file needs a
+  `<link>` in `index.html`.
+
+## Where new code goes
+
+- **Pure logic** (decisions, parsing, ordering, layout maths): `public/lib/<name>.js`
+  plus a node unit test `test/<name>.test.mjs`. If it can be written without the DOM,
+  it must be. This is what keeps features testable without a browser.
+- **A DOM feature**: `public/features/<name>.js` exporting `init<Name>()`, called from
+  `app.js`; its styles in `public/styles/<name>.css` linked from `index.html`; at least
+  one e2e flow in `test/e2e/<name>.e2e.mjs`.
+- **A key binding**: `public/lib/shortcuts.js` only. That registry is introduced by
+  the shortcuts task; until it exists, **no key bindings may be added**. When it exists,
+  the menu, the in-page dispatcher, the terminal pass-through and the Help text are all
+  generated from it, and its unit test rejects duplicates and shadowed terminal keys.
+  Keys internal to a focused widget under a standard ARIA pattern (arrows in a
+  tablist, a divider or a list; Esc and Enter on the focused control) stay with that
+  widget, as `splits.js`, `servers.js` and `menu.js` do today; they must never
+  intercept a protected terminal key (see UX-CONVENTIONS.md).
+- **A raw value** (colour, `font-size` px, `z-index`, shadow): `public/styles/tokens.css`
+  only, then reference it with `var(--name)`. If no token fits the role, add one there
+  and use it. JS may write inline geometry (`left/top/width/height/transform/flex-basis`
+  and CSS custom properties) and nothing else; toggle a class for everything visual.
+  JS that needs a token value reads it with `getComputedStyle(...).getPropertyValue("--font-term")`.
+- **Shared state**: a field on `state` in `core/state.js`. Module-private state stays
+  private in its own file.
+- **Server behaviour**: the root `*.mjs` modules, `tsc --strict` clean, with a node test.
+- Never put anything secret under `public/`; the token holder can read all of it.
+
+## The gates
+
+`scripts/ci-local.sh` is the merge gate and CI runs the same script. It fails fast and
+names the step. What each step protects:
+- `no suppression comments`: a suppressed checker is a disabled instrument. No
+  `@ts-ignore`, `biome-ignore`, `# noqa`, `# type: ignore`, ... without operator approval.
+- `size budget`: every source file <= 400 lines. `scripts/size-budget.json` lists the
+  files that were already over; each may only shrink (compared with the merge base),
+  and a file that drops under 400 must be removed from the list. New files get no
+  exemption: split by responsibility.
+- `ratchets`: `test/e2e/axe-allowlist.json` may only lose entries relative to the merge
+  base. Fix the violation and delete its entry; never add one without operator approval.
+- `design tokens`: raw colours, `font-size` px and `z-index` numbers only in
+  `tokens.css`; inline JS styles limited to geometry (`scripts/lib/design-tokens.mjs`,
+  `css-scan.mjs`, `js-scan.mjs`).
+- `layering`: the direction rule above.
+- `uv lock`, `biome` (warnings are errors), `tsc` (baseline over all JS), `tsc --strict`
+  (root `*.mjs`), `ruff`, `mypy --strict`: static correctness.
+- `install: electron binary`: fetches the Electron binary so the first e2e launch is not
+  racing a download inside its timeout.
+- `tests` (`pnpm test`): node unit tests, including the gate scripts' own tests.
+- `e2e` (`pnpm test:e2e`): the real Electron app, hermetic (below), with an `axe-core`
+  scan; serious or critical WCAG 2.x A/AA violations not on the allowlist fail it.
+
+### The e2e harness
+
+`test/e2e/harness.mjs`: `launchCockpit({ workspaceDirs, launchers, servers })` starts a
+private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
+launcher and server configs, its own tmux socket, a temp Electron storage dir
+(`COCKPIT_USER_DATA`) and port 0. It returns `{ app, page, root, tmuxSocket, shot(name), waitForTerminal(re), close() }`.
+`claude` and `cw` are failing stubs, so your real sessions never appear. Other helpers:
+`assertAccessible(page, label)` in `test/e2e/axe.mjs` (allowlist entries are per label);
+`pressInTerminal(page, keys)` in the harness. Always `close()` in `after`.
+
+`c.shot("name")` writes `test-results/<test-file>/<name>.png` (git-ignored). Screenshots
+are review artifacts, not assertions: **Read every one your change touched** and
+describe what you see. They do not prove keyboard behaviour or accessible semantics;
+assert those in the test.
+
+## Adding a feature, end to end
+
+1. Read [DESIGN.md](DESIGN.md) (principles and checklist) and
+   [UX-CONVENTIONS.md](UX-CONVENTIONS.md). Write down the user-visible acceptance
+   criteria and which conventions apply.
+2. Find what already exists: components in `core/dom.js` and `features/`, roles and
+   spacing in `tokens.css`, terminology in the current UI. Reuse before inventing;
+   extend a shared rule rather than adding an isolated style.
+3. Write the e2e flow first (`test/e2e/<name>.e2e.mjs`): drive the feature as a user
+   (clicks and keys), assert the outcome, call `assertAccessible` on any new surface
+   and `c.shot()` on each state worth reviewing. Put pure decisions in `lib/` with a
+   unit test written first. Run it and watch it fail for the right reason.
+4. Implement in a new module: `features/<name>.js` + `styles/<name>.css`, wired from
+   `app.js`. Tokens only. Keep every file under 400 lines.
+5. Run `pnpm test:e2e`. Read the screenshots. Fix what you see, including things the
+   test did not assert.
+6. Run `scripts/ci-local.sh` until it prints `GATE PASSED`.
+7. Report what you verified (flows, keyboard, screenshots read, widths) and what you
+   could not (see the gaps below), as AGENTS.md requires.
+
+## Known gaps in the gates
+
+These holes are accepted and recorded. They are not permission to exploit them.
+- **Token gate (false positives and misses).**
+  - False positives: `rgb(from var(--x) ...)` relative colours and `filter: url(#x)`
+    are flagged; a hex-shaped word in prose such as "#404" is flagged.
+  - Misses: a `px` line-height inside the `font` shorthand; colours in SVG attributes
+    and other attribute values; CSS system colours (`Canvas`, `ButtonText`, ...);
+    `z-index: calc(...)`; style aliasing through an object literal, a return value or a
+    ternary; `.style` and its property split across whitespace or a newline; quoted or
+    computed `fontSize` keys.
+  - The JS scanner decides what is a regex literal heuristically.
+- **Ratchets.** A ratchet file that is absent at the merge base is created freely
+  (bootstrap), so on a long-lived branch a count could rise before the first merge.
+- **E2E.**
+  - `claude` and `cw` are stubbed, so their success paths are not exercised end to end.
+  - Xvfb + icewm is not GNOME or KDE: window-edge resize and real window-manager
+    behaviour are unverified.
+  - macOS is unverified (no Mac in the loop).
+- **Structural debt.** `polling`, `servers`, `launch`, `menu` and `tree` import each
+  other in a cycle that works only because the imports are used at call time, not at
+  module load. Do not add a load-time use inside that cluster. The fix is a small
+  event or registration seam in `core/`; it needs a ticket, not a drive-by.
+- `public/` and the tests are checked by baseline (non-strict) `tsc` only; strict typing is tracked in #4.

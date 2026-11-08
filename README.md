@@ -212,6 +212,17 @@ screenshots to `test-results/` (git-ignored) for review. Violations that already
 existed are recorded in `test/e2e/axe-allowlist.json`, which may only shrink
 (compared with the merge base by `scripts/check-ratchets.mjs`).
 
+Run it alone with `pnpm test:e2e` (after `pnpm install`; the Electron binary comes from
+`node node_modules/electron/install.js`, which the gate runs for you). Each test saves
+screenshots to `test-results/<test-file>/<name>.png`; open the ones a change touched.
+
+**Changing the interface:** read [ARCHITECTURE.md](ARCHITECTURE.md) (module map, where new
+code goes, what each gate protects), [UX-CONVENTIONS.md](UX-CONVENTIONS.md) and
+[DESIGN.md](DESIGN.md), and follow the change loop in
+[.claude/skills/ui-change/SKILL.md](.claude/skills/ui-change/SKILL.md). The gate also enforces a
+400-line file budget, raw design values only in `public/styles/tokens.css`, and the
+`lib <- core <- features <- app` layering.
+
 **Still manual:** anything the suite does not exercise, plus real `claude` / `cw`
 integration and macOS. As a pre-release check, `COCKPIT_SMOKE=1 pnpm desktop` (add
 `COCKPIT_SHOT=/tmp/shot.png` to save a screenshot) must print a `SMOKE` line with

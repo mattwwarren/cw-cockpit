@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gotoIndex, nextIndex } from "../public/lib/tab-order.js";
+import { createFocusMode, gotoIndex, nextIndex } from "../public/lib/tab-order.js";
 
 test("nextIndex wraps in both directions", () => {
   assert.equal(nextIndex(3, 2, 1), 0);
@@ -26,4 +26,88 @@ test("gotoIndex: 1-8 are positional, 9 is the last tab, anything out of range is
   assert.equal(gotoIndex(0, 9), null);
   assert.equal(gotoIndex(3, 0), null);
   assert.equal(gotoIndex(3, 10), null);
+});
+
+const empty = { unfold: [], fold: [], scheduleIdleIn: null };
+const click = { cycling: false };
+const cycle = { cycling: true };
+
+test("focus mode: a restored workspace counts as settled, so a switch inside it emits nothing", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  assert.deepEqual(mode.onSwitch("A", click, ["A", "B"]), empty);
+  assert.deepEqual(mode.onIdle(["A", "B"]), empty);
+  assert.deepEqual(mode.onCycleEnd(["A", "B"]), empty);
+});
+
+test("focus mode: a non-cycling switch unfolds the target and schedules the 400 ms settle", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  assert.deepEqual(mode.onSwitch("B", click, ["A"]), { unfold: ["B"], fold: [], scheduleIdleIn: 400 });
+  assert.equal(createFocusMode({ settleMs: 250 }).onSwitch("B", click, []).scheduleIdleIn, 250);
+});
+
+test("focus mode: idle after a click switch folds every other open group", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  mode.onSwitch("B", click, ["A", "C"]);
+  assert.deepEqual(mode.onIdle(["A", "B", "C"]), { unfold: ["B"], fold: ["A", "C"], scheduleIdleIn: null });
+  assert.deepEqual(mode.onIdle(["B"]), empty, "settling twice on the same workspace does nothing");
+});
+
+test("focus mode: cycling A to B to C only unfolds and never schedules; Ctrl release folds the rest", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  assert.deepEqual(mode.onSwitch("B", cycle, ["A"]), { unfold: ["B"], fold: [], scheduleIdleIn: null });
+  assert.deepEqual(mode.onSwitch("C", cycle, ["A", "B"]), { unfold: ["C"], fold: [], scheduleIdleIn: null });
+  assert.deepEqual(mode.onSwitch("C", cycle, ["A", "B", "C"]), empty, "a second tab in C changes nothing");
+  assert.deepEqual(mode.onCycleEnd(["A", "B", "C"]), { unfold: ["C"], fold: ["A", "B"], scheduleIdleIn: null });
+});
+
+test("focus mode: cycling back to the settled workspace folds nothing", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  mode.onSwitch("B", cycle, ["A"]);
+  mode.onSwitch("A", cycle, ["A", "B"]);
+  assert.deepEqual(mode.onCycleEnd(["A", "B"]), empty);
+});
+
+test("focus mode: a Ctrl release with no cycle in progress is a no-op, even while a click settle is pending", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  assert.deepEqual(mode.onCycleEnd(["A", "B"]), empty);
+  mode.onSwitch("B", click, ["A"]);
+  assert.deepEqual(mode.onCycleEnd(["A", "B"]), empty, "the idle timer, not Ctrl, settles a click switch");
+  assert.equal(mode.onIdle(["A", "B"]).fold.length, 1);
+});
+
+test("focus mode: a switch inside the pending workspace keeps the settle timer running", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  mode.onSwitch("B", click, ["A"]);
+  assert.deepEqual(mode.onSwitch("B", click, ["A", "B"]), { unfold: [], fold: [], scheduleIdleIn: 400 });
+});
+
+test("focus mode: a cycling switch after a click supersedes the pending idle settle", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  mode.onSwitch("B", click, ["A"]);
+  assert.equal(mode.onSwitch("C", cycle, ["A", "B"]).scheduleIdleIn, null);
+  assert.deepEqual(mode.onCycleEnd(["A", "B", "C"]).fold, ["A", "B"]);
+});
+
+test("focus mode: a manually unfolded group survives same-workspace switches and folds on the next cross-workspace settle", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  mode.onManualToggle("B", true);
+  assert.deepEqual(mode.onSwitch("A", click, ["A", "B"]), empty);
+  assert.deepEqual(mode.onIdle(["A", "B"]), empty);
+  mode.onSwitch("C", click, ["A", "B"]);
+  assert.deepEqual(mode.onIdle(["A", "B", "C"]), { unfold: ["C"], fold: ["A", "B"], scheduleIdleIn: null });
+});
+
+test("focus mode: a group the operator opens while a settle is pending is not folded by that settle", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  mode.onSwitch("C", click, ["A"]);
+  mode.onManualToggle("B", true);
+  assert.deepEqual(mode.onIdle(["A", "B", "C"]).fold, ["A"]);
+  mode.onSwitch("A", click, ["A", "B", "C"]);
+  assert.deepEqual(mode.onIdle(["A", "B", "C"]).fold, ["B", "C"], "the protection ended with that settle");
+});
+
+test("focus mode: starting with no restored workspace settles the first switch like any other", () => {
+  const mode = createFocusMode();
+  assert.equal(mode.onSwitch("A", click, []).scheduleIdleIn, 400);
+  assert.deepEqual(mode.onIdle(["A"]), { unfold: ["A"], fold: [], scheduleIdleIn: null });
 });

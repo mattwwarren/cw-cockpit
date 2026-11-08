@@ -114,7 +114,7 @@ function restoreLayout(saved) {
       `some saved panes could not be restored because ${down} ${unavailable.size > 1 ? "are" : "is"} unavailable; layout changes are not saved this session`,
     );
   }
-  if (!state.activeTab) activateTab(wanted ?? state.tabList[0] ?? null, false);
+  if (!state.activeTab) activateTab(wanted ?? state.tabList[0] ?? null, { restore: true });
 }
 
 // Restore once every source has been attempted (settled) AND every source the saved layout

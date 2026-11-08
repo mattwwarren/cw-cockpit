@@ -37,6 +37,10 @@ Tabs:
   tab's group unfolds temporarily so the selection is visible, but nothing
   folds and nothing reorders. Manual fold/unfold via the group button still
   works and is respected until the next settle into another workspace.
+  The window losing focus while Ctrl is held also ends a cycle. The Window
+  menu's Next/Previous Tab are ordinary switches (no Ctrl release follows a
+  menu click), so they settle after 400 ms. The restored active tab's workspace
+  counts as already settled at startup: the saved fold state stands.
 
 Window chrome:
 - One app-drawn top row: menu buttons, drag region, and app-drawn minimize /
@@ -69,9 +73,11 @@ not listed here is expected to hold today.
 - macOS: the Command-key shortcuts and the native application menu are generated
   from the registry but unverified (no Mac in the loop). The Linux/Windows keys
   are covered by `test/e2e/keyboard.e2e.mjs`.
-- Tabs: overflow arrows with no visible scrollbar, wheel scrolling, active tab
-  scrolled into view, middle-click to close, and focus mode (workspace groups
-  fold only by hand today). Delivered by Task 7.
+- Tab strip accessibility: with tabs open, axe reports `aria-required-children` (each
+  tab's close button sits inside the `role=tablist`) and `label-content-name-mismatch`
+  (a group button's accessible name is the full path, its visible text the short label).
+  `test/e2e/tabs.e2e.mjs` therefore scans only the new scroll arrows. Not scheduled;
+  flagged by Task 7.
 - Window chrome: the app-drawn minimize / maximize-restore / close buttons in the
   one top row and double-click on the drag region to maximize/restore (Electron's
   generic overlay buttons are used today). Delivered by Task 8.

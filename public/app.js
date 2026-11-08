@@ -12,6 +12,7 @@ import { initMenu } from "./features/menu.js";
 import { startPolling } from "./features/polling.js";
 import { initRail } from "./features/rail.js";
 import { initServers } from "./features/servers.js";
+import { initTabOverflow } from "./features/tab-overflow.js";
 import { initTree } from "./features/tree.js";
 
 initDesktopChrome();
@@ -26,5 +27,6 @@ initMenu();
 initServers();
 initDesktopActions();
 initKeyboard();
+initTabOverflow();
 initTree();
 startPolling();

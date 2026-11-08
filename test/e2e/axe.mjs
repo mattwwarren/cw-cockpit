@@ -26,14 +26,20 @@ const targetOf = (/** @type {unknown[]} */ target) => target.flat(Infinity).join
  * or when an allowlist entry for this label no longer occurs.
  * @param {import("playwright-core").Page} page
  * @param {string} label  names the screen being scanned (e.g. "main", "config-editor"); allowlist entries are per label
+ * @param {{ within?: string }} [scope]  a CSS selector to scan only that part of the page (a surface under change)
  */
-export async function assertAccessible(page, label) {
+export async function assertAccessible(page, label, { within = "" } = {}) {
   await page.addScriptTag({ path: AXE_PATH });
   /** @type {{id: string, impact: string | null, help: string, nodes: {target: unknown[]}[]}[]} */
-  const violations = await page.evaluate(async (tags) => {
-    const result = await /** @type {any} */ (window).axe.run(document, { runOnly: tags });
-    return result.violations;
-  }, TAGS);
+  const violations = await page.evaluate(
+    async ([tags, selector]) => {
+      const context = selector ? document.querySelector(selector) : document;
+      if (!context) throw new Error(`axe scope ${selector} matches nothing`);
+      const result = await /** @type {any} */ (window).axe.run(context, { runOnly: tags });
+      return result.violations;
+    },
+    /** @type {const} */ ([TAGS, within]),
+  );
 
   /** @type {import("../../scripts/lib/axe-allowlist.mjs").AllowEntry[]} */
   const allowlist = JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8"));

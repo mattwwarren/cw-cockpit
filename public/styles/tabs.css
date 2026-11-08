@@ -71,9 +71,15 @@ main {
   overflow-y: hidden;
   padding: 6px 6px 0;
   gap: 0;
+  /* scrolled by the arrow buttons, the wheel and keyboard tab switching, never a raw scrollbar */
+  scrollbar-width: none;
 }
-/* + stays pinned at the end of the bar while the tab strip scrolls */
-#addtab {
+#tabs::-webkit-scrollbar {
+  display: none;
+}
+/* + and the scroll arrows stay pinned while the tab strip scrolls */
+#addtab,
+.tabscroll {
   flex: none;
   width: 44px;
   margin: 6px 6px 0 0;
@@ -87,10 +93,26 @@ main {
   border-bottom: 0;
   cursor: pointer;
 }
-#addtab:hover {
+#addtab:hover,
+.tabscroll:hover:not(:disabled) {
   background: var(--accent);
   color: var(--on-accent);
   border-color: var(--accent);
+}
+.tabscroll {
+  width: 28px;
+  min-width: var(--target-min);
+}
+.tabscroll[hidden] {
+  display: none;
+}
+#tabs-left {
+  margin: 6px 0 0 6px;
+}
+.tabscroll:disabled {
+  color: var(--muted);
+  background: var(--panel);
+  cursor: default;
 }
 .tab {
   display: flex;

@@ -8,14 +8,8 @@ import { createPane, disposePane, focusPane, markFocus } from "./panes.js";
 import { saveLayout } from "./persistence.js";
 import { invalidateRail } from "./rail.js";
 import { addServer, renderServers, saveServers } from "./servers.js";
-import {
-  collapsedGroups,
-  displayOrderTabs,
-  refreshTabGroups,
-  saveCollapsedGroups,
-  tabGroups,
-  workspaceOf,
-} from "./tab-groups.js";
+import { noteTabSwitch } from "./tab-focus.js";
+import { displayOrderTabs, expandGroup, refreshTabGroups, scrollTabIntoView, workspaceOf } from "./tab-groups.js";
 
 // Status dot for a pane, from the same lists the rail uses.
 function paneDot(pane) {
@@ -61,8 +55,16 @@ export function refreshTab(tab) {
   tab.main.title = [...new Set(ls.map((p) => p.dir || "Unknown location"))].join("\n");
 }
 
-export function activateTab(tab, reveal = true) {
-  if (tab && reveal && collapsedGroups.delete(workspaceOf(tab))) saveCollapsedGroups();
+/**
+ * Makes `tab` the active one. `restore` is the startup restore: the saved fold state stands and
+ * focus mode treats the tab's workspace as already settled. `cycling` marks a Ctrl+Tab-style
+ * switch, which never folds other groups (see tab-focus.js).
+ * @param {{ restore?: boolean, cycling?: boolean }} [how]
+ */
+export function activateTab(tab, how = {}) {
+  const { restore = false, cycling = false } = how;
+  // The target's group must be open or the selection is invisible; focus mode then folds the rest.
+  if (tab && !restore) expandGroup(workspaceOf(tab));
   state.activeTab = tab;
   for (const t of state.tabList) {
     const on = t === tab;
@@ -73,10 +75,8 @@ export function activateTab(tab, reveal = true) {
   emptyEl.hidden = state.tabList.length > 0;
   refreshTabGroups();
   if (tab) {
-    (tab.el.hidden ? tabGroups.get(workspaceOf(tab))?.button : tab.el)?.scrollIntoView({
-      block: "nearest",
-      inline: "nearest",
-    });
+    noteTabSwitch(tab, { restore, cycling });
+    scrollTabIntoView(tab);
     focusPane(tab.focus);
   }
   invalidateRail();
@@ -84,11 +84,15 @@ export function activateTab(tab, reveal = true) {
 }
 
 // Next / previous tab in strip order, wrapping.
-/** @param {number} delta  1 for next, -1 for previous */
-export function cycleTab(delta) {
+/**
+ * @param {number} delta  1 for next, -1 for previous
+ * @param {{ cycling?: boolean }} [how]  cycling: Ctrl is held, so focus mode waits for its release
+ */
+export function cycleTab(delta, how = {}) {
+  const { cycling = false } = how;
   const tabs = displayOrderTabs();
   const index = nextIndex(tabs.length, tabs.indexOf(state.activeTab), delta);
-  if (index >= 0) activateTab(tabs[index]);
+  if (index >= 0) activateTab(tabs[index], { cycling });
 }
 
 // Ctrl+1..8 jump to that tab, Ctrl+9 to the last, in strip order.
@@ -119,6 +123,16 @@ export function createTab(root, focus) {
   for (const p of leavesOf(root)) p.tab = tab;
   main.addEventListener("click", () => activateTab(tab));
   x.addEventListener("click", () => closeTab(tab));
+  // Middle-click closes (detaches) like the close button. mousedown is cancelled so Linux does not
+  // start autoscroll or paste the primary selection.
+  box.addEventListener("mousedown", (event) => {
+    if (event.button === 1) event.preventDefault();
+  });
+  box.addEventListener("auxclick", (event) => {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    closeTab(tab);
+  });
   tabsEl.append(box);
   panesEl.append(view);
   state.tabList.push(tab);

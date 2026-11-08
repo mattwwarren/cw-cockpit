@@ -37,7 +37,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
   - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
-  - `tab-order.js`: wrapping next/previous index and Ctrl+1..9 "go to tab" maths.
+  - `tab-order.js`: wrapping next/previous index, Ctrl+1..9 "go to tab" maths, and the focus-mode
+    settle state machine (`createFocusMode`, no timers).
 - `public/core/` shared plumbing. May touch the DOM and `state`; knows no feature.
   - `state.js`: the one shared mutable state object (no cross-module `let`).
   - `dom.js`: fixed elements by id, `el()`, `icon()`, `reportError()`.
@@ -46,7 +47,9 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
 - `public/features/` one concern per file. May import lib, core and other features.
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
-    `tab-groups.js` (per-directory collapsible groups), `persistence.js` (save and restore layout).
+    `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
+    functions), `tab-focus.js` (focus mode: owns the settle timer, applies the plan),
+    `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout).
   - Sources and panels: `polling.js` (the three polls), `rail.js` (cw and Claude list),
     `tree.js` (workspace tree), `servers.js` (Servers drawer), `keybar.js` (phone key bar).
   - Launching: `launch.js` (start sessions, split with a new one), `menu.js` (the launcher menu).

@@ -6,8 +6,11 @@ import { relDir } from "../core/workspace.js";
 import { leavesOf } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
 
-export const tabGroups = new Map();
-export const collapsedGroups = new Set();
+// Group state is private to this module; everything else goes through the functions below.
+const tabGroups = new Map();
+const collapsedGroups = new Set();
+/** @type {((path: string, open: boolean) => void)[]} */
+const manualToggleListeners = [];
 try {
   const saved = JSON.parse(store.get("cockpit.tabgroups.collapsed") ?? "[]");
   if (Array.isArray(saved)) for (const p of saved) if (typeof p === "string") collapsedGroups.add(p);
@@ -16,7 +19,39 @@ try {
 }
 let nextGroupId = 0;
 
-export const saveCollapsedGroups = () => store.set("cockpit.tabgroups.collapsed", JSON.stringify([...collapsedGroups]));
+const saveCollapsedGroups = () => store.set("cockpit.tabgroups.collapsed", JSON.stringify([...collapsedGroups]));
+
+/** @param {string} path  a workspace directory */
+export const isGroupCollapsed = (path) => collapsedGroups.has(path);
+/** Workspaces whose group exists and is unfolded. */
+export const openGroups = () => [...tabGroups.keys()].filter((path) => !collapsedGroups.has(path));
+
+/**
+ * Unfolds / folds a group and persists it. Returns whether anything changed; the caller refreshes.
+ * @param {string} path
+ */
+export function expandGroup(path) {
+  const changed = collapsedGroups.delete(path);
+  if (changed) saveCollapsedGroups();
+  return changed;
+}
+/** @param {string} path */
+export function collapseGroup(path) {
+  if (collapsedGroups.has(path)) return false;
+  collapsedGroups.add(path);
+  saveCollapsedGroups();
+  return true;
+}
+/** Called when the operator toggles a group with its button. @param {(path: string, open: boolean) => void} listener */
+export const onManualGroupToggle = (listener) => void manualToggleListeners.push(listener);
+
+/** Scrolls a tab (or its folded group's button, when the tab is hidden) into view in the strip. */
+export function scrollTabIntoView(tab) {
+  (tab.el.hidden ? tabGroups.get(workspaceOf(tab))?.button : tab.el)?.scrollIntoView({
+    block: "nearest",
+    inline: "nearest",
+  });
+}
 
 export const workspaceOf = (tab) => leavesOf(tab.root)[0]?.dir || "Unknown location";
 // Every tab in the order the strip shows them (group by group), including tabs in folded groups:
@@ -72,10 +107,11 @@ export function refreshTabGroups() {
       tabGroups.set(path, group);
       tabsEl.append(box);
       button.addEventListener("click", () => {
-        if (collapsedGroups.has(path)) collapsedGroups.delete(path);
-        else collapsedGroups.add(path);
+        const open = isGroupCollapsed(path);
+        if (open) expandGroup(path);
+        else collapseGroup(path);
         refreshTabGroups();
-        saveCollapsedGroups();
+        for (const listener of manualToggleListeners) listener(path, open);
       });
     }
     const collapsed = collapsedGroups.has(path);

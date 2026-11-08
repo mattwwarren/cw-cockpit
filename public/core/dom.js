@@ -13,6 +13,8 @@ export const treeList = byId("treelist");
 export const treeMsg = byId("treemsg");
 export const menuEl = byId("menu");
 export const addTabBtn = byId("addtab");
+export const tabsLeftBtn = /** @type {HTMLButtonElement} */ (byId("tabs-left"));
+export const tabsRightBtn = /** @type {HTMLButtonElement} */ (byId("tabs-right"));
 export const keysEl = byId("keys");
 // Server views share the existing PTY implementation but stay outside the work tabs.
 export const serverDrawer = /** @type {HTMLDetailsElement} */ (byId("servers"));

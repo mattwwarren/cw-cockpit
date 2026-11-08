@@ -35,6 +35,7 @@ public/
     shortcuts.js             THE key-binding registry (also imported by desktop-menu.mjs)
     tab-order.js             positional tab cycling + focus-mode settle state machine
   core/                      shared DOM helpers + state
+    state.js                 the one shared mutable `state` object
     dom.js                   el(), closestFrom(), focus helpers
     store.js                 guarded localStorage wrapper
     api.js                   token-carrying fetch/ws helpers
@@ -75,6 +76,24 @@ The exact module names under `features/` may be adjusted by Task 2's implementer
 
 ---
 
+### Task 0: Make the existing gate green; stop inheriting `$TMUX`
+
+The branch starts red: `scripts/ci-local.sh` fails at biome (main tip `e57a2f1` already failed; the parked title-bar commit `637ebe3` added three more), `tsc -p tsconfig.json` fails, and `pnpm test` fails when the gate is run from inside a cockpit terminal.
+
+**Files:**
+- Modify: `config-editor.mjs:32` (unused import), `test/config-editor.test.mjs` (import order; `unknown` property access at ~41–42), `test/server-config.test.mjs` (~28–29 `unknown` access), `public/index.html` (`noDescendingSpecificity` at ~149, ~244, ~263 — reorder rules, no visual change), `public/globals.d.ts` (type `navigator.windowControlsOverlay` — Window Controls Overlay API: `getTitlebarAreaRect(): DOMRect`, `visible: boolean`, `geometrychange` event), `.gitignore` (add `.claude/worktrees/` and `.superpowers/`)
+- Modify: every place a **tmux client** is spawned — `pty_bridge.py` (attach) and the tmux runner in `launcher.mjs` (`createTmux`) — to remove `TMUX` and `TMUX_PANE` from the child environment.
+- Test: `test/launcher.integration.test.mjs` (regression), plus a `pty_bridge.py` check if the existing tests cover its argv/env (read them)
+
+**Why the `$TMUX` fix:** the operator runs the dev build (and this gate) from inside a cockpit terminal, which sets `TMUX=/run/tmux/<uid>/cw-cockpit,…`. Every tmux client the server spawns then refuses with `sessions should be nested with care, unset $TMUX to force`, so attached terminals show that message instead of the session. Reproduced: `test/launcher.integration.test.mjs:531` ("an immediately exiting server retains diagnostics…") fails with exactly that output when run with `TMUX` set.
+
+- [ ] **Step 1: Failing regression test.** In `test/launcher.integration.test.mjs`, make the spawned server's env always include a fake `TMUX=/tmp/fake-tmux-socket,1,0` and `TMUX_PANE=%0` (so the suite proves the fix regardless of where it runs). Run `node --test test/launcher.integration.test.mjs` with `TMUX` unset in your shell → the attach/reconnect assertions FAIL with the nesting message.
+- [ ] **Step 2: Fix.** Strip `TMUX`/`TMUX_PANE` from the env passed to every tmux client process (`pty_bridge.py` before `execvp`/spawn of `tmux … attach-session`; `launcher.mjs` tmux command runner). Do not strip them from the user's launched shell's own environment beyond what tmux itself sets.
+- [ ] **Step 3:** Integration test → PASS.
+- [ ] **Step 4: Lint/type fixes** listed above; no suppressions; no visual change (Task 1 Step 6 screenshot method if unsure).
+- [ ] **Step 5:** `scripts/ci-local.sh` → `GATE PASSED` (run it from a shell where `TMUX` is set, i.e. as-is in this environment).
+- [ ] **Step 6: Commit** — `git commit -m "Green the gate; never pass \$TMUX to tmux clients so terminals work when the cockpit is started from a cockpit terminal"`
+
 ### Task 1: Token-prefixed module route + stylesheet extraction (no visible change)
 
 **Files:**
@@ -91,14 +110,21 @@ The exact module names under `features/` may be adjusted by Task 2's implementer
 
 ```js
 // 200 + JS mime for a module with the right token in the path
-assert.equal((await get(`/m/${TOKEN}/app.js`)).status, 200);
-assert.match((await get(`/m/${TOKEN}/app.js`)).headers.get("content-type"), /javascript/);
+const mod = await get(`/m/${TOKEN}/app.js`);
+assert.equal(mod.status, 200);
+assert.match(mod.headers.get("content-type"), /javascript/);
+assert.equal(mod.headers.get("x-content-type-options"), "nosniff");
+assert.equal(mod.headers.get("referrer-policy"), "no-referrer");
 assert.match((await get(`/m/${TOKEN}/styles/tokens.css`)).headers.get("content-type"), /text\/css/);
 // wrong / missing token
 assert.equal((await get(`/m/nope/app.js`)).status, 403);
-// traversal and disallowed types
-assert.equal((await get(`/m/${TOKEN}/../server.mjs`)).status, 404);
-assert.equal((await get(`/m/${TOKEN}/%2e%2e/server.mjs`)).status, 404);
+// traversal and disallowed types — use a RAW request (node:http.request with the
+// literal path) because fetch() normalises "/../" and "%2e%2e" before sending.
+for (const p of [`/m/${TOKEN}/../server.mjs`, `/m/${TOKEN}/%2e%2e/server.mjs`, `/m/${TOKEN}/%252e%252e/server.mjs`])
+  assert.equal(await rawStatus(p), 404, p);
+// a symlink inside public/ pointing outside it is refused (create it in a temp
+// copy or under public/ during the test and remove it in `after`)
+assert.equal(await rawStatus(`/m/${TOKEN}/escape-link.js`), 404);
 assert.equal((await get(`/m/${TOKEN}/index.html`)).status, 404);
 assert.equal((await get(`/m/${TOKEN}/globals.d.ts`)).status, 404);
 // index references the stylesheets with the real token substituted
@@ -108,7 +134,7 @@ assert.ok(!html.includes("<style"));
 ```
 
 - [ ] **Step 2:** Run `node --test test/static-modules.test.mjs` → FAIL (404s / `<style` present).
-- [ ] **Step 3: Implement the route.** In the request handler, before the query-token check, match `^/m/([^/]+)/(.+)$`. Verify group 1 with the existing constant-time `tokenOk`; 403 on mismatch. Decode group 2, reject if it contains `\0`; resolve `join(publicDir, rel)`, `realpath` it, require the result to start with `realpath(publicDir) + sep`, require extension `.js` or `.css`; else 404. Same `ALLOWED_HOSTS` check as other routes. Cache header: `no-store` (dev tool; avoids stale modules after restart).
+- [ ] **Step 3: Implement the route.** In the request handler, **before** the query-token check at `server.mjs:~369`, match `^/m/([^/]+)/(.+)$` on the raw (undecoded) pathname. Responses carry `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Update `test/package.test.mjs` (pack-and-boot) so the new `public/styles/` (and, after Task 2, `public/lib|core|features/`) files are fetched through `/m/<token>/` from the packed copy. Add a `CLAUDE.md` "Things that bite" line: every `.js`/`.css` under `public/` is served to anyone holding the token, so never put secrets or server-only code there. Verify group 1 with the existing constant-time `tokenOk`; 403 on mismatch. Decode group 2, reject if it contains `\0`; resolve `join(publicDir, rel)`, `realpath` it, require the result to start with `realpath(publicDir) + sep`, require extension `.js` or `.css`; else 404. Same `ALLOWED_HOSTS` check as other routes. Cache header: `no-store` (dev tool; avoids stale modules after restart).
 - [ ] **Step 4: Extract CSS.** Move the `<style>` contents into the files above *verbatim*, except: every raw colour, `rgba(…)`, font-size px, z-index number and shadow becomes a `var(--…)` defined in `tokens.css` (keep the exact computed values — this task is no-visible-change). Keep the light/dark structure the current `:root` uses. Order the `<link>`s tokens → base → components.
 - [ ] **Step 5:** Run `node --test test/static-modules.test.mjs` → PASS.
 - [ ] **Step 6: Visual parity check.** Before and after, run
@@ -122,14 +148,16 @@ assert.ok(!html.includes("<style"));
 - Modify: `public/app.js` (becomes wiring only), `public/index.html` (one `<script type="module" src="/m/__T__/app.js">`; xterm UMD tags stay as classic scripts *before* it; `config-dialog.js` stays a classic script for now but is served via `/m/__T__/config-dialog.js`)
 - Modify: `server.mjs` (drop now-unused `/app.js` and `/config-dialog.js` allowlist entries)
 - Modify: `tsconfig.json` only if needed for ESM in `public/` (keep `checkJs`)
-- Create: `public/lib/layout.js`, `public/core/{dom,store,api}.js`, `public/features/{rail,panes,tabs,persistence,tree,menu,servers}.js` (+ `desktop-chrome.js` holding the parked title-bar code from the top of today's `app.js`)
+- Create: `public/lib/layout.js`, `public/core/{state,dom,store,api}.js`, `public/features/{rail,panes,tabs,persistence,tree,menu,servers}.js` (+ `desktop-chrome.js` holding the parked title-bar code from the top of today's `app.js`)
+- Modify: `test/package.test.mjs` (shipped-file list: `public/app.js` stays; add the new dirs)
 - Test: `test/layout.test.mjs`
 
 **Interfaces:**
 - Produces (pure, `public/lib/layout.js`, no DOM access, importable from node):
-  - `leavesOf(node) → pane[]` — node is `{t:"p", pane}` | `{t:"s", dir, ratio, a, b}` as used today
-  - `serializeNode(node) → spec`, `cleanSpec(raw, depth=0) → spec|null`, `specLeaves(spec) → leafSpec[]`
-  - Signatures and behaviour identical to the current functions in `app.js` (~lines 381, 877, 895, 964); move, don't rewrite.
+  - `leavesOf(node) → pane[]` — runtime node is `{type:"leaf", pane}` | `{type:"split", dir, ratio, a, b}` (`app.js:381`)
+  - `serializeNode(node) → spec` (`app.js:877`; spec uses short keys `t/k/id/d/r` — read the function), `cleanSpec(raw, depth=0) → spec|null` (`app.js:895`), `specLeaves(spec) → leafSpec[]` (a `const` arrow at `app.js:~939`)
+  - Signatures and behaviour identical to the current functions; move, don't rewrite.
+- Inline style rule (for Task 3's gate): the tree indent at `app.js:~1337` (`main.style.paddingLeft = …`) becomes `main.style.setProperty("--depth", depth)` with the padding computed in CSS.
 - Produces: each feature module exports an `init…(deps)` or named functions; `app.js` wires them. Shared mutable state (panes Map, tabList, activeTab, launchInfo, cw) lives in one `public/core/state.js` exporting a single `state` object — no module-level `let` shared across modules.
 - Dependency direction: `lib/` ← `core/` ← `features/` ← `app.js`. `lib/` imports nothing from the others. Features may import each other's exported functions (ESM cycles are fine when used at call time, not at module evaluation).
 
@@ -140,8 +168,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cleanSpec, leavesOf, serializeNode, specLeaves } from "../public/lib/layout.js";
 
-const leaf = (key) => ({ t: "p", pane: { key, kind: "tmux", sid: key, label: key } });
-const split = (a, b) => ({ t: "s", dir: "row", ratio: 0.5, a, b });
+const leaf = (key) => ({ type: "leaf", pane: { key, kind: "tmux", sid: key, label: key } });
+const split = (a, b) => ({ type: "split", dir: "row", ratio: 0.5, a, b });
 
 test("leavesOf walks splits left to right", () => {
   assert.deepEqual(leavesOf(split(leaf("a"), split(leaf("b"), leaf("c")))).map((p) => p.key), ["a", "b", "c"]);
@@ -163,7 +191,7 @@ test("specLeaves lists leaf specs in order", () => {
 });
 ```
 
-  Adjust field names (`k`, `id`, `d`, `r`, depth limit) to whatever the *current* `serializeNode`/`cleanSpec` produce — read them first; the test pins today's behaviour, it does not invent a new format.
+  The runtime fixtures above match `app.js:381`. For the serialized side, adjust field names (`k`, `id`, `d`, `r`, depth limit, the `dir` values `row`/`column` or whatever is used) to what the *current* `serializeNode`/`cleanSpec` produce — read them first; the test pins today's behaviour, it does not invent a new format.
 - [ ] **Step 2:** `node --test test/layout.test.mjs` → FAIL (module missing).
 - [ ] **Step 3: Move code.** Cut `app.js` along its existing section comments (`// ---------- tabs, panes, split layouts`, `layout persistence`, `cockpit-hosted terminals`, `workspace tree + launcher`, `launcher menu`, `launching`, `split a pane`, `+ button`, `tree gestures`). Move, don't rewrite; rename only where a name collides. Every resulting file ≤400 lines.
 - [ ] **Step 4:** `node --test test/layout.test.mjs` → PASS.
@@ -176,8 +204,9 @@ test("specLeaves lists leaf specs in order", () => {
 **Files:**
 - Create: `scripts/lib/size-budget.mjs`, `scripts/check-size-budget.mjs`, `scripts/size-budget.json`
 - Create: `scripts/lib/design-tokens.mjs`, `scripts/check-design-tokens.mjs`
-- Modify: `scripts/ci-local.sh` (two new `run` steps right after "no suppression comments")
-- Test: `test/size-budget.test.mjs`, `test/design-tokens.test.mjs`
+- Create: `scripts/lib/ratchet.mjs`, `scripts/lib/layering.mjs`, `scripts/check-layering.mjs`
+- Modify: `scripts/ci-local.sh` (three new `run` steps right after "no suppression comments"), `.github/workflows/ci.yml` (`fetch-depth: 0`), `public/config-dialog.js` (tokenise its injected CSS only)
+- Test: `test/size-budget.test.mjs`, `test/design-tokens.test.mjs`, `test/ratchet.test.mjs`, `test/layering.test.mjs`
 
 **Interfaces:**
 - Produces: `sizeViolations(files: {path: string, lines: number}[], ratchet: Record<string, number>, limit = 400) → string[]`
@@ -236,7 +265,24 @@ test("element.style geometry write passes", () =>
   assert.deepEqual(js("el.style.left = `${x}px`; el.style.flexBasis = '50%'; el.style.setProperty('--w', w);"), []));
 test("style.setProperty on a non-custom property fails", () => assert.equal(js("el.style.setProperty('color', c)").length, 1));
 test("inline style attribute in HTML fails", () => assert.equal(css('<div style="color:red">', "public/index.html").length, 1));
+test("modern colour functions fail", () => {
+  for (const v of ["oklch(70% 0.1 200)", "color(display-p3 1 0 0)", "lab(50% 40 59)", "lch(50% 40 59)", "hwb(0 0% 0%)"])
+    assert.equal(css(`.a{color:${v}}`).length, 1, v);
+});
+test("any CSS named colour fails, not just white/black", () => {
+  for (const v of ["red", "rebeccapurple", "Gainsboro"]) assert.equal(css(`.a{color:${v}}`).length, 1, v);
+});
+test("keywords transparent/currentColor/inherit pass", () =>
+  assert.deepEqual(css(".a{color:currentColor;background:transparent;border-color:inherit}"), []));
+test("colour words inside custom-property names do not count", () =>
+  assert.deepEqual(css(".a{color:var(--on-white);background:var(--red-ish)}"), []));
+test("an id selector string in JS that is not a colour passes", () =>
+  assert.deepEqual(js('document.querySelector("#addtab"); q("#treelist")'), []));
+test("CSS injected from a JS template string is checked", () =>
+  assert.equal(js("const s = `.x{background:rgba(0,0,0,.5)}`;").length, 1));
 ```
+
+Named colours: embed the full CSS Color 4 named-colour list (148 names, case-insensitive) in `scripts/lib/design-tokens.mjs`; before matching names, strip `var(...)` references from the value so custom-property names never match.
 
 - [ ] **Step 2:** `node --test test/size-budget.test.mjs test/design-tokens.test.mjs` → FAIL.
 - [ ] **Step 3: Implement `scripts/lib/size-budget.mjs`.**
@@ -280,13 +326,18 @@ export function sizeViolations(files, ratchet, limit = 400) {
   - HTML: flag any `style="` attribute.
   - Each violation: `${path}:${line}: ${what} — use a token from public/styles/tokens.css (add one there if no role fits).`
 - [ ] **Step 7: Implement `scripts/check-design-tokens.mjs`** (CLI: same git listing pattern, scope above, exit 1 on violations).
-- [ ] **Step 8:** Tests → PASS. Run both CLIs on the tree; fix any real violations Task 1/2 missed (move values into tokens).
+- [ ] **Step 7b: Ratchet enforcement against the merge base (spec D-15).** Add `scripts/lib/ratchet.mjs` exporting `ratchetRegressions(baseEntries: Record<string, number>|null, headEntries: Record<string, number>) → string[]` — `null` base (file absent at merge base) → `[]` (bootstrap); otherwise every key in head must exist in base with a count ≤ base's. `check-size-budget.mjs` reads the base copy with `git merge-base HEAD origin/main` + `git show <base>:scripts/size-budget.json` (absent file at base → null). If `origin/main` or the merge base cannot be resolved → exit 2 with "cannot find the merge base to check the size ratchet against; fetch origin/main" (fail closed, never skip). Unit-test `ratchetRegressions` (added key fails, raised count fails, lowered count passes, removed key passes, null base passes). Task 4 reuses `ratchetRegressions` for the axe allowlist (keyed `${label}|${id}|${target}` → 1).
+- [ ] **Step 7c: Layering check (spec D-17).** `scripts/check-layering.mjs` + `scripts/lib/layering.mjs` exporting `layeringViolations(files: {path, text}[]) → string[]`: parse `import … from "…"` / `import("…")` specifiers in `public/**/*.js`, resolve relative paths, and fail when `public/lib/*` imports anything outside `public/lib/`, `public/core/*` imports `public/features/*` or `public/app.js`, or anything imports `public/app.js`. Unit tests for each rule plus a passing case. Gate step: `run "layering (lib <- core <- features <- app)" node scripts/check-layering.mjs`.
+- [ ] **Step 8:** Tests → PASS. Run all three CLIs on the tree; fix any real violations Task 1/2 missed (move values into tokens). This includes the CSS string that `public/config-dialog.js:~44` injects (`rgba(0,0,0,.58)`, raw px fonts): replace its raw values with `var(--…)` tokens (add tokens such as `--backdrop` if needed) — Task 9 deletes this file later, but the gate must be green now and gets no exemptions.
 - [ ] **Step 9: Wire into the gate** — in `scripts/ci-local.sh` after the suppression step:
 
 ```bash
 run "size budget (<=400 lines, shrink-only ratchet)" node scripts/check-size-budget.mjs
 run "design tokens (raw values only in tokens.css)" node scripts/check-design-tokens.mjs
+run "layering (lib <- core <- features <- app)" node scripts/check-layering.mjs
 ```
+
+  Also `.github/workflows/ci.yml`: `actions/checkout` with `fetch-depth: 0` so the merge base exists in CI.
 
   Extend `test/gate-scripts.test.mjs` only if it asserts the exact step list (read it).
 - [ ] **Step 10:** `scripts/ci-local.sh` → `GATE PASSED`.
@@ -298,19 +349,20 @@ run "design tokens (raw values only in tokens.css)" node scripts/check-design-to
 - Modify: `package.json` (devDependencies `"playwright-core": "1.64.1"`, `"axe-core": "4.14.0"`; script `"test:e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.mjs"`), `pnpm-lock.yaml`
 - Modify: `main.mjs` (honour `COCKPIT_USER_DATA`: `app.setPath("userData", …)` before `ready`)
 - Modify: `scripts/ci-local.sh` (new step after "tests"), `.gitignore` (`test-results/`)
+- Modify: `.github/workflows/ci.yml` (spec D-16: remove `ELECTRON_SKIP_BINARY_DOWNLOAD`; `apt-get install` `xvfb icewm` alongside tmux; a step `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` so Chromium's sandbox works on ubuntu-24.04; `timeout-minutes: 20`; update the comments), `README.md` (replace "Not covered by the gate: the Electron shell…" with what the e2e suite covers and what stays manual)
 - Create: `test/e2e/harness.mjs`, `test/e2e/axe.mjs`, `test/e2e/axe-allowlist.json`, `test/e2e/boot.e2e.mjs`
 
 **Interfaces:**
 - Produces (`test/e2e/harness.mjs`):
   - `async function launchCockpit(opts?: {launchers?: object[], servers?: object[], workspaceDirs?: string[]}) → {app, page, root, tmuxSocket, shot(name): Promise<string>, close(): Promise<void>}`
-    - creates a temp dir with `workspace/` (+ `workspaceDirs` subdirs), `config.json` (root = that workspace; default launchers: one `{"id":"sh","label":"Shell","command":["sh"]}` unless overridden), `servers.json`, `userData/`
-    - display: if `Xvfb` is on PATH start `Xvfb :<free> -screen 0 1280x800x24 -nolisten tcp` and set `DISPLAY` to it with `WAYLAND_DISPLAY` removed; else use the existing `DISPLAY`/`WAYLAND_DISPLAY`; else throw `"e2e needs Xvfb (install xorg-x11-server-Xvfb / xvfb) or a display"`
-    - env: `COCKPIT_DESKTOP_PORT=0`, `COCKPIT_CONFIG`, `COCKPIT_SERVER_CONFIG`, `COCKPIT_TMUX_SOCKET=cockpit-e2e-<pid>-<rand>`, `COCKPIT_USER_DATA`, `LANG=C` (proves the tmux `-u` rule)
-    - `_electron.launch({ args: ["."], cwd: repoRoot, env })` from `playwright-core`; `page = await app.firstWindow()`; wait for `#treelist .noderow`
+    - creates a temp dir with `workspace/` (+ `workspaceDirs` subdirs), `config.json` = `{"root": <that workspace>, "default": "sh", "launchers": [{"id":"sh","label":"Shell","command":["sh"]}]}` unless overridden (the schema's default launcher is `claude`, which would not exist), `servers.json` = `{"servers": []}` (the `servers` array is required by `server-config.schema.json`), `userData/`
+    - display (spec D-13/D-16): require `Xvfb`; start `Xvfb -displayfd <fd> -screen 0 1280x800x24 -nolisten tcp` and read the display number from the fd; start a window manager on it (`icewm` if on PATH, else `openbox`; neither → throw `"e2e needs a window manager: install icewm (or openbox)"`); no `Xvfb` → throw `"e2e needs Xvfb: install xorg-x11-server-Xvfb (Fedora/openSUSE) or xvfb (Debian/Ubuntu)"`. Never fall back to the operator's own display (windows would flash on their desktop) and never pass `--no-sandbox`.
+    - env: start from `process.env` minus `WAYLAND_DISPLAY`, `TMUX`, `TMUX_PANE`; set `DISPLAY=:<n>`, `COCKPIT_DESKTOP_PORT=0`, `COCKPIT_CONFIG`, `COCKPIT_SERVER_CONFIG`, `COCKPIT_TMUX_SOCKET=cockpit-e2e-<pid>-<rand>` (must match `^[a-z0-9-]{1,40}$`, `pty_bridge.py:35`), `COCKPIT_USER_DATA`, `LANG=C` (proves the tmux `-u` rule)
+    - `_electron.launch({ args: ["--ozone-platform=x11", "."], cwd: repoRoot, env })` from `playwright-core` (`--ozone-platform=x11` so Electron never picks Wayland from `XDG_SESSION_TYPE`); `page = await app.firstWindow()`; wait for `#treelist .noderow`
     - `shot(name)` writes `test-results/<test-file>/<name>.png` and returns the path
     - `close()` closes the app (tolerating an already-quit app), `tmux -u -L <sock> kill-server` (ignore "no server"), kills Xvfb, removes the temp dir
   - `async function pressInTerminal(page, keys: string)` — clicks into the focused pane's `.xterm` and sends `page.keyboard.press(keys)`
-- Produces (`test/e2e/axe.mjs`): `async function assertAccessible(page, label: string)` — injects `node_modules/axe-core/axe.min.js` via `page.addScriptTag({ path })`, runs `axe.run(document, { runOnly: ["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"] })`, keeps `serious`/`critical` violations, removes any whose `{label, id, target}` is listed in `axe-allowlist.json`, fails listing the rest (rule id, help, first 3 targets). Also fails if an allowlist entry for this label **no longer occurs** ("remove stale allowlist entry") — the allowlist is a shrink-only ratchet.
+- Produces (`test/e2e/axe.mjs`): `async function assertAccessible(page, label: string)` — injects `node_modules/axe-core/axe.min.js` via `page.addScriptTag({ path })`, runs `axe.run(document, { runOnly: ["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"] })`, keeps `serious`/`critical` violations, removes any whose `{label, id, target}` is listed in `axe-allowlist.json`, fails listing the rest (rule id, help, first 3 targets). Also fails if an allowlist entry for this label **no longer occurs** ("remove stale allowlist entry"). The allowlist is a shrink-only ratchet against the merge base (spec D-15): add a step to `scripts/check-size-budget.mjs`'s sibling — a `scripts/check-ratchets.mjs` (or extend the size script; one gate step either way) that applies Task 3's `ratchetRegressions` to `test/e2e/axe-allowlist.json` keyed `${label}|${id}|${target}`.
 
 - [ ] **Step 1:** `pnpm add -D --save-exact playwright-core@1.64.1 axe-core@4.14.0`. If pnpm refuses on release age, stop and report (do not lower the rule).
 - [ ] **Step 2: Write the boot test** — `test/e2e/boot.e2e.mjs`:
@@ -326,6 +378,8 @@ before(async () => { c = await launchCockpit({ workspaceDirs: ["alpha", "beta"] 
 after(async () => { await c?.close(); });
 
 test("boots hermetically: tree shows the temp workspace, not the operator's", async () => {
+  // children load asynchronously after the root row (app.js ~1872-1876)
+  await c.page.locator("#treelist .nname", { hasText: "alpha" }).waitFor();
   const names = await c.page.locator("#treelist .nname").allTextContents();
   assert.ok(names.includes("alpha") && names.includes("beta"), names.join(","));
   await c.shot("boot");
@@ -379,7 +433,8 @@ Follow `.claude/skills/ui-change/SKILL.md`.
 
 **Files:**
 - Create: `public/lib/shortcuts.js`, `public/lib/tab-order.js` (cycling part), `public/features/keyboard.js`
-- Modify: `desktop-menu.mjs` (build accelerators from the registry), `main.mjs` + `desktop-preload.cjs` (IPC for quit / relaunch / zoom / devtools / window actions), the module that creates xterm instances (custom key handler), `public/features/tabs.js` (expose next/prev/goto), README shortcut list, `UX-CONVENTIONS.md` gaps
+- Modify: `desktop-menu.mjs` (build accelerators from the registry), `main.mjs` (`before-input-event` for main-scope shortcuts; generated help text), `desktop-preload.cjs` (rename the bridge to `CockpitDesktop`), `public/features/desktop-chrome.js` (consumer of the renamed bridge; today's `app.js:19` code), `public/globals.d.ts` (type `window.CockpitDesktop`), `public/features/panes.js` (owner of the xterm `attachCustomKeyEventHandler`, today `app.js:622`), `public/features/tabs.js` (next/prev/goto), README shortcut list, `UX-CONVENTIONS.md` gaps
+- Note: `desktop-menu.mjs` and `main.mjs` are in `tsconfig.strict.json`; importing `public/lib/shortcuts.js` from them pulls it into the strict check, so `shortcuts.js` must be `tsc --strict` clean (full JSDoc types).
 - Test: `test/shortcuts.test.mjs`, `test/tab-order.test.mjs`, `test/desktop-menu.test.mjs` (update), `test/e2e/keyboard.e2e.mjs`
 
 **Interfaces:**
@@ -399,19 +454,24 @@ Follow `.claude/skills/ui-change/SKILL.md`.
 - Produces (`public/features/tabs.js`): `cycleTab(delta, {cycling: boolean})`, `gotoTab(n)` — Task 7 extends these for focus mode.
 - Produces (preload, `window.CockpitDesktop`): `{ popupMenu(name, x, y), appAction(id), windowAction("minimize"|"toggle-maximize"|"close"), onWindowState(cb) }` — replaces today's `CockpitDesktopMenu`. Main-side handlers validate `event.sender === win.webContents` and that `id` is a registry id with `scope: "main"`.
 
-Behaviour contract:
-- One keydown listener, capture phase, on `window`, in `keyboard.js`: `matchShortcut` → `preventDefault()` + `stopPropagation()` → run the action (`scope:"main"` → `CockpitDesktop.appAction(id)`; in the phone/LAN browser where `CockpitDesktop` is absent, `main`-scope shortcuts are no-ops and `Ctrl+Tab` etc. are left to the browser).
-- xterm: `attachCustomKeyEventHandler` returns `false` for any event `matchShortcut` recognises (so xterm neither consumes nor cancels it) — this is the root-cause fix for Ctrl+Q / Ctrl+Tab being swallowed. Keep the existing Ctrl+Shift+C copy behaviour by moving copy into the registry.
-- Electron menu: items built from the registry with the accelerator shown; set `registerAccelerator: false` on Linux/Windows so exactly one path (the page dispatcher) fires per keypress; on macOS keep native registration for Cmd shortcuts and make the page dispatcher ignore `metaKey` bindings that the menu owns. Exactly one action per keypress on each platform — assert it in e2e on Linux.
+Behaviour contract (spec D-4, D-5, D-14):
+- **Protected keys, precisely** (`violatesProtectedKeys`): a binding violates if it is Ctrl+letter without Shift/Alt/Meta (except Ctrl+Q); Ctrl+`[` `]` `\`; Alt+key without Ctrl/Meta; bare Esc/Tab/arrows/Home/End/PgUp/PgDn; any F-key except F11. Ctrl+Alt+key chords are allowed. Alt+F4 is OS-owned: not in the registry (remove it from the menu's accelerator or keep it as a role without accelerator registration).
+- **Main scope** (quit, restart, zoom-in/out/reset, reload, devtools): matched in `main.mjs` via `win.webContents.on("before-input-event", (e, input) => …)` using the same registry → `e.preventDefault()` → act. Works even if the renderer is wedged.
+- **App scope** (everything else): one keydown listener, capture phase, on `window`, in `keyboard.js`: `matchShortcut` → `preventDefault()` + `stopPropagation()` → run the action. In the phone/LAN browser (no `CockpitDesktop`), unmatched browser keys like Ctrl+Tab are left to the browser.
+- **Open dialogs:** today's desktop-action handler returns early when a `dialog[open]` exists (`app.js:~1761`). Keep that for app-scope actions that would act behind a modal (new tab, split, close tab); main-scope shortcuts (quit/restart/zoom) are unaffected because they never reach the page.
+- **Tab order** for next/previous/goto: the main tab strip's **display order** — flatten each tab group's members in group order — **including tabs in folded groups** (replace the current `visibleTabs()` use at `app.js:~1661/1801-1811`). When focus is inside the servers drawer, next/previous keep today's behaviour of cycling server tabs.
+- **xterm:** `attachCustomKeyEventHandler` returns `false` for any event `matchShortcut` recognises (so xterm neither consumes nor cancels it) — the root-cause fix for Ctrl+Q / Ctrl+Tab being swallowed. Move Ctrl+Shift+C copy into the registry.
+- **Electron menu:** items built from the registry with the accelerator *shown* and `registerAccelerator: false` on every platform, so exactly one path fires per keypress. macOS stays unverified — list it in `UX-CONVENTIONS.md` Known gaps.
 - Help → Keyboard Shortcuts text generated from the registry (replace the hand-written string in `main.mjs`).
-- Restart: `Ctrl+Alt+R` → main: `app.relaunch(); app.quit()`; menu item File → "Restart Cockpit".
+- Restart: `Ctrl+Alt+R` (scope main) → `app.relaunch(); app.quit()`; menu item File → "Restart Cockpit".
 
-- [ ] **Step 1: Unit tests** — `test/shortcuts.test.mjs`: (a) no two shortcuts share keys on the same platform; (b) none `violatesProtectedKeys` except the explicitly allowed Ctrl+Q; (c) every spec binding is present by id: `next-tab` (Control+Tab), `previous-tab` (Control+Shift+Tab), `next-tab-alt` (Control+PageDown), `previous-tab-alt` (Control+PageUp), `goto-tab-1`…`goto-tab-8`, `goto-last-tab` (Control+9), `new-tab`, `close-tab`, `quit` (Control+Q), `restart` (Control+Alt+R), `zoom-in` (Control+=), `zoom-out` (Control+-), `zoom-reset` (Control+0), `edit-launchers` (Control+,), plus every command that exists in today's `desktop-menu.mjs`; (d) `matchShortcut({key:"Tab", ctrlKey:true, shiftKey:false, altKey:false, metaKey:false}, "linux").id === "next-tab"`; (e) `matchShortcut` of plain `q`/Ctrl+C/Ctrl+W/Alt+x returns null. `test/tab-order.test.mjs`: `nextIndex(3,2,1)===0`, `nextIndex(3,0,-1)===2`, `gotoIndex(3,9)===2`, `gotoIndex(3,5)===null`, `gotoIndex(0,1)===null`. `test/desktop-menu.test.mjs`: menu accelerators equal the registry's for the platform.
+- [ ] **Step 1: Unit tests** — `test/shortcuts.test.mjs`: (a) no two shortcuts share keys on the same platform; (b) no registry entry `violatesProtectedKeys`, and `violatesProtectedKeys` itself is tested: Ctrl+W, Ctrl+R, Alt+B, Esc, F5 violate; Ctrl+Q, Ctrl+Alt+R, Ctrl+Shift+W, Ctrl+Tab, Ctrl+PageDown, F11 do not; (c) every spec binding is present by id: `next-tab` (Control+Tab), `previous-tab` (Control+Shift+Tab), `next-tab-alt` (Control+PageDown), `previous-tab-alt` (Control+PageUp), `goto-tab-1`…`goto-tab-8`, `goto-last-tab` (Control+9), `new-tab`, `close-tab`, `quit` (Control+Q), `restart` (Control+Alt+R), `zoom-in` (Control+=), `zoom-out` (Control+-), `zoom-reset` (Control+0), `edit-launchers` (Control+,), plus every command that exists in today's `desktop-menu.mjs`; (d) `matchShortcut({key:"Tab", ctrlKey:true, shiftKey:false, altKey:false, metaKey:false}, "linux").id === "next-tab"`; (e) `matchShortcut` of plain `q`/Ctrl+C/Ctrl+W/Alt+x returns null. `test/tab-order.test.mjs`: `nextIndex(3,2,1)===0`, `nextIndex(3,0,-1)===2`, `gotoIndex(3,9)===2`, `gotoIndex(3,5)===null`, `gotoIndex(0,1)===null`. `test/desktop-menu.test.mjs`: menu accelerators equal the registry's for the platform.
 - [ ] **Step 2: E2E** — `test/e2e/keyboard.e2e.mjs` (launch two shell tabs in different workspace dirs first):
-  - focus terminal 1, `Control+Tab` → active tab is tab 2 **and** the terminal did not receive a byte (check tmux pane content via `tmux -u -L <sock> capture-pane -p` has no `^I`/garbage);
+  - in terminal 1 run `stty raw -echo; cat -v` (so any byte that reaches the terminal is printed visibly, e.g. `^I`, `^Q`), then `Control+Tab` → active tab is tab 2 **and** `tmux -u -L <sock> capture-pane -p` of terminal 1 shows no new `^` sequences; return to it and finish `cat` with `Control+c` before the next step;
   - `Control+Shift+Tab` back; `Control+PageDown`; `Control+9` → last tab; `Control+1` → first;
   - focus terminal, type `echo ok` + Enter → `capture-pane` shows `ok` (normal keys still reach the terminal);
-  - focus terminal, `Control+q` → the Electron app emits `close` within 5 s (this test runs last; it gets its own `launchCockpit` instance).
+  - focus terminal, `Control+q` → the Electron app emits `close` within 5 s (this test runs last; it gets its own `launchCockpit` instance). Playwright's `page.keyboard` dispatches through CDP; if `before-input-event` does not observe CDP-dispatched keys, send the keystroke with `app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.sendInputEvent({type:"keyDown", keyCode:"Q", modifiers:["control"]}))` instead and say so in the report — either way the keystroke must enter as real input, never by calling the quit handler directly.
+  - restart: `Control+Alt+r` → assert `app.relaunch` was called (stub it via `app.evaluate` before the keypress so the test process does not spawn an orphan app) and the app quits.
 - [ ] **Step 3:** Run unit + e2e → FAIL.
 - [ ] **Step 4: Implement** per the contract.
 - [ ] **Step 5:** Tests → PASS; read the screenshots.
@@ -430,20 +490,24 @@ Follow `.claude/skills/ui-change/SKILL.md`.
 - Consumes: `cycleTab(delta, {cycling})`, `gotoTab(n)` from Task 6; the keyboard dispatcher must call `settleTabs()` on Ctrl `keyup` after a cycle.
 - Produces (`public/lib/tab-order.js`, pure):
   ```js
-  // focus-mode state machine; time is injected for tests
-  export function createFocusMode({ settleMs = 400, now = () => Date.now() } = {})
-    → { onSwitch(workspace, {cycling: boolean}) → Plan, onCycleEnd() → Plan, onIdle() → Plan,
-        onManualToggle(workspace, open: boolean) }
+  // focus-mode state machine — pure, no timers. The caller (tabs.js) owns the
+  // single setTimeout: when a Plan has scheduleIdleIn !== null it (re)arms a
+  // timer for that many ms and calls onIdle() when it fires.
+  export function createFocusMode({ settleMs = 400, initialWorkspace = null } = {})
+    → { onSwitch(workspace: string, {cycling: boolean}, openGroups: string[]) → Plan,
+        onCycleEnd(openGroups: string[]) → Plan,
+        onIdle(openGroups: string[]) → Plan,
+        onManualToggle(workspace: string, open: boolean) → void }
   // Plan = { unfold: string[], fold: string[], scheduleIdleIn: number|null }
   ```
-  Rules (from the spec): during a cycle → `unfold:[target]`, `fold:[]`; on cycle end, or idle after a non-cycling switch, if the settled workspace differs from the previously settled one → `unfold:[settled]`, `fold:` every other open group; same workspace → empty plan. Manual toggles are recorded and respected until the next settle into a different workspace.
+  Workspace identity is `workspaceOf(tab)` (today `app.js:~1660`: the first leaf pane's `dir`). `openGroups` is the list of currently unfolded group workspaces. Rules (from the spec): a cycling switch → `{unfold:[target], fold:[], scheduleIdleIn:null}`; a non-cycling switch → `{unfold:[target], fold:[], scheduleIdleIn: settleMs}`; `onCycleEnd`/`onIdle` settle on the last switched-to workspace: if it differs from the previously settled one → `unfold:[settled]`, `fold:` every other entry of `openGroups`; same workspace → empty plan. **Startup/restore:** `initialWorkspace` is the restored active tab's workspace and counts as already settled — the saved fold state is applied as-is and nothing auto-folds until the operator settles into a different workspace. Manual toggles are recorded and respected until the next settle into a different workspace.
 
 Behaviour:
 - `#tabs` scrollbar hidden (`scrollbar-width: none` + `::-webkit-scrollbar{display:none}`); `‹` / `›` buttons flank the strip, rendered only while `scrollWidth > clientWidth`, disabled at the respective end, ≥24×24 targets with accessible names "Scroll tabs left/right"; click scrolls by ~80% of the visible width (smooth unless `prefers-reduced-motion`). Vertical wheel over the strip scrolls it horizontally. Activating a tab calls `scrollIntoView({inline:"nearest", block:"nearest"})`. Update on resize (`ResizeObserver`) and tab add/remove.
 - Middle-click (`auxclick`, button 1) on a tab closes (detaches) it, same as its close button.
 - Focus mode wired via `createFocusMode`; folded state continues to persist in `cockpit.tabgroups.collapsed`.
 
-- [ ] **Step 1: Unit tests** for `createFocusMode` (inject `now`): cycling A→B→C emits only unfolds, never folds; `onCycleEnd` at C (from A) folds A and B; idle after a click switch to B folds others; switching within the same workspace emits nothing; a manually unfolded group stays open across a same-workspace switch and folds on the next cross-workspace settle.
+- [ ] **Step 1: Unit tests** for `createFocusMode`: startup with `initialWorkspace:"A"` then a same-workspace switch emits nothing; non-cycling switch returns `scheduleIdleIn: 400`; cycling A→B→C emits only unfolds, never folds, and `scheduleIdleIn: null`; `onCycleEnd` at C (from A) folds A and B; idle after a click switch to B folds others; switching within the same workspace emits nothing; a manually unfolded group stays open across a same-workspace switch and folds on the next cross-workspace settle.
 - [ ] **Step 2: E2E** `test/e2e/tabs.e2e.mjs`: open enough shell tabs (e.g. 12 across 3 workspace dirs, window 1280 wide) to overflow; assert arrows visible, left disabled at start; click right → `scrollLeft` increased; wheel → scrolls; `Control+9` → last tab visible within the strip's rect; middle-click a tab → tab count −1; hold Control, press Tab ×3 across workspaces → no group gets `.collapsed` while Control is held; release Control → only the active workspace's group is expanded. Screenshot each state.
 - [ ] **Step 3:** FAIL → **Step 4:** implement → **Step 5:** PASS + read screenshots.
 - [ ] **Step 6:** `UX-CONVENTIONS.md` gaps; `scripts/ci-local.sh` → PASS.
@@ -460,10 +524,10 @@ Follow `.claude/skills/ui-change/SKILL.md`.
 Behaviour:
 - Right end of `#desktopmenubar`: Minimize, Maximize/Restore (label and glyph follow window state), Close — `<button>`s with accessible names, ≥ the row height × 46px wide, `-webkit-app-region: no-drag`, styled from tokens; Close hover uses `--bad` with `--on-accent` text; visible focus ring. Hidden on macOS (native traffic lights; leave left padding for them) and in the browser/phone UI.
 - Double-click on the drag region toggles maximize (Electron does this natively for `app-region: drag` on Linux/Windows — verify; implement via IPC only if it doesn't).
-- Pane focus indicator: remove the inset `box-shadow` from `.pane.focused`; indicate focus with the pane header (accent bottom border/background already present) plus the outer border colour only. The xterm host must not be overlapped: its bounding rect must lie fully inside the pane's content box in both states.
+- Pane focus indicator — **diagnose first** (spec Evidence: root cause unconfirmed). In a hermetic e2e, launch a shell, fill the terminal so the last row holds visible text (`clear; for i in $(seq 1 200); do echo "line $i"; done; printf 'LAST-ROW-MARKER'`), focus the pane, screenshot at 2× zoom of the pane bottom, and determine which painted thing covers or clips the last row: the global `:focus-visible { outline … outline-offset: -2px }` landing on an element over the terminal, the `.pane.focused` inset shadow, the pane border, or xterm fit/row rounding leaving the last row partially outside `.phost`. Record the finding in the report with the screenshot path. Then fix the actual cause so that: no focus indicator (outline, box-shadow, border) paints inside the `.xterm-screen` rect, and the last terminal row is fully inside the visible `.phost` box. Indicate focus with the pane header (accent already present) plus the outer border colour.
 
-- [ ] **Step 1: E2E** `test/e2e/chrome.e2e.mjs`: buttons exist with names "Minimize", "Maximize" and "Close"; clicking Maximize → `app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMaximized())` true and the button's name becomes "Restore"; with a focused pane, `.pane.focused .xterm-screen` bottom ≤ the pane's inner bottom (`getBoundingClientRect` minus border) and the computed `box-shadow` of `.pane.focused` is `none`; Close → app emits `close`. Screenshot focused pane + title row (note: `capturePage` excludes native chrome, so app-drawn buttons now appear in screenshots — confirm visually).
-- [ ] **Step 2:** FAIL → **Step 3:** implement → **Step 4:** PASS + read screenshots.
+- [ ] **Step 1: E2E** `test/e2e/chrome.e2e.mjs` (harness runs icewm, spec D-16, so maximize is real): buttons exist with names "Minimize", "Maximize" and "Close"; clicking Maximize → `app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMaximized())` becomes true and the button's name becomes "Restore"; clicking Restore reverses both; double-click on an empty part of the drag region toggles maximize. Focus test: with the marker output above and the pane focused, (a) for every element in the pane whose computed `outline-style` ≠ `none` or `box-shadow` ≠ `none`, its painted rect (rect expanded by outline width + offset) does not intersect the `.xterm-screen` rect; (b) the last `.xterm-rows > div` bottom ≤ `.phost` inner bottom; (c) that row's text contains `LAST-ROW-MARKER`. Close → app emits `close`. Screenshot focused pane bottom + title row (`capturePage` excludes native chrome, so the app-drawn buttons now appear in screenshots — confirm visually). Resize edges on a frameless window can't be judged under icewm: list "drag-resize from window edges on GNOME/KDE" as unverified in the report.
+- [ ] **Step 2:** FAIL (if the focus assertions already pass, the diagnosis found the wrong cause — keep diagnosing until a failing assertion reproduces what the operator sees) → **Step 3:** implement → **Step 4:** PASS + read screenshots.
 - [ ] **Step 5:** `UX-CONVENTIONS.md` gaps; `scripts/ci-local.sh` → PASS.
 - [ ] **Step 6: Commit** — `git commit -m "Draw window controls in the app's own style; move the pane focus indicator off the terminal's last row"`
 
@@ -474,7 +538,7 @@ Follow `.claude/skills/ui-change/SKILL.md`. Use the `frontend-design` skill for 
 **Files:**
 - Replace: `public/config-dialog.js` → `public/features/config-editor/{index,list,detail,fields,state}.js` (each ≤400 lines); remove `public/config-dialog.js` and its `scripts/size-budget.json` entry
 - Create: `public/styles/config-editor.css`
-- Modify: `public/index.html` (dialog markup if any lives there), `public/app.js` (wire), server only if an API gap appears (`config-editor.mjs`, `server-config.mjs` own validation and save — reuse, don't duplicate)
+- Modify: `public/index.html` (dialog markup if any lives there), `public/app.js` (wire), `test/package.test.mjs:~67` (it asserts `public/config-dialog.js` ships — replace with the new module paths), server only if an API gap appears (`config-editor.mjs`, `server-config.mjs` own validation and save — reuse, don't duplicate)
 - Test: `test/e2e/config-editor.e2e.mjs`; extend `test/config-editor.test.mjs` only for server-side changes
 
 **Interfaces:**
@@ -484,7 +548,7 @@ Follow `.claude/skills/ui-change/SKILL.md`. Use the `frontend-design` skill for 
 Behaviour (spec "Config editor — list + detail"):
 - Dialog (`<dialog>` with `aria-labelledby`), two columns ≥ 720px wide, stacked (list then detail with a Back button) below that.
 - List: each item shows name + program; default launcher has a ★ and "default" text; selection via click or ↑/↓ (roving tabindex, `role="listbox"`/`option` with `aria-selected`); Alt+↑/↓ and Move up/down buttons reorder; header buttons Add (menu: blank + the existing example presets), Duplicate, Remove (Remove asks inline confirmation; can't remove the last launcher; removing the default reassigns default with a visible notice). Workspace root + default launcher selector live in a "General" item at the top of the list.
-- Detail: Name; Command as program + argument rows (add/remove/reorder rows); "Will run:" line in mono showing the argv exactly as it will execute (quoted where needed); "Advanced" `<details>` with environment variables and any other schema fields not in the main form. Field errors from validation render under the field (`aria-describedby`) and the footer shows "N problems".
+- Detail — fields exactly as the schemas define them (`config.schema.json`: `root`, `default`, `launchers[].{id,label,command,env}`; `server-config.schema.json`: `root`, `servers[].{id,label,command,path,…}` — read both files): Name (`label`); Command as program + argument rows (add/remove/reorder rows) **or** "Login shell" (launchers only; `command: null`); servers also show `path`. "Will run:" line in mono showing the argv exactly as it will execute (quoted where needed; "your login shell" for `null`). "Advanced" `<details>`: `id` (required, `^[a-z0-9][a-z0-9_-]{0,30}$`; derived from the name on Add/Duplicate — lowercase, non-matching chars → `-`, truncated — with `-2`, `-3`… appended until unique; editing it updates `default` if it was the default) and `env` rows. Launchers have no working-directory field. Field errors from validation render under the field (`aria-describedby`) and the footer shows "N problems".
 - Footer: Save (disabled when clean or invalid), Revert, Close. Unsaved indicator in the title. Close/Esc with unsaved changes → confirm "Discard changes?" (Discard / Keep editing). Focus returns to the invoker on close.
 - Servers mode is the same component with the servers schema.
 

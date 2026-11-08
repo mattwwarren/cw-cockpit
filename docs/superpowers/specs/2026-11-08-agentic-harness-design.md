@@ -85,8 +85,10 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
 - Ctrl+= / Ctrl+- / Ctrl+0 — zoom in / out / reset.
 - Ctrl+, — edit launchers (existing).
 - Protected terminal keys — never bound by the app: Ctrl+A…Z without Shift
-  (except Ctrl+Q), Ctrl+[ ] \ , Alt+anything, Esc, Tab, arrows, Home/End,
-  PgUp/PgDn without Ctrl, F-keys except F11.
+  or Alt (except Ctrl+Q), Ctrl+[ ] \ , Alt+key **without Ctrl/Meta** (readline
+  Meta bindings), Esc, Tab, arrows, Home/End, PgUp/PgDn without Ctrl, F-keys
+  except F11. Ctrl+Alt+key chords are allowed for app commands; Alt+F4 is owned
+  by the OS/window manager and is not an app binding.
 - Rule: a registered app shortcut always wins over the terminal; anything not
   registered always reaches the terminal.
 
@@ -125,9 +127,14 @@ contrast, focus returns to the invoking control when a dialog/menu closes.
   default launcher is marked with a star and labelled "default". Reorder with
   Move up/down buttons (and Alt+↑/↓ when the list item is focused). Add /
   duplicate / remove from the list header.
-- Right: a short form for the selected item: Name, Command (program + arguments
-  as chips/rows), Working directory behaviour. Environment variables and other
-  rare fields live under a folded "Advanced" section.
+- Right: a short form for the selected item, fields exactly as the schemas
+  define them (`config.schema.json`, `server-config.schema.json`): Name
+  (`label`), Command (`command`: program + argument rows, or "Login shell" for
+  `null` on launchers), and for server commands the `path`. `id` (required,
+  pattern-constrained) is derived from the name on create and editable under
+  "Advanced"; duplicates get a unique `-2`, `-3`… suffix. Environment variables
+  (`env`) live under "Advanced" too. Launchers have no working-directory field
+  (they run in the directory they were launched from).
 - A live "Will run:" line shows the exact argv that will execute.
 - Validation stays schema-driven (`config-editor.mjs`, the server's
   validation); errors render next to the field and as a count in the footer.
@@ -188,6 +195,31 @@ contrast, focus returns to the invoking control when a dialog/menu closes.
   temp dir (`COCKPIT_USER_DATA`) so tests never read or clobber the operator's
   saved layout. Reverses at: never.
 
+- **D-14 — Two dispatch paths, one registry.** `scope:"main"` shortcuts are
+  handled in the Electron main process (`before-input-event`); `scope:"app"`
+  shortcuts by the in-page dispatcher. Menu items show accelerators but set
+  `registerAccelerator: false` on every platform so exactly one path fires.
+  macOS is unverified (no Mac in the loop) and is listed as a known gap.
+  Rationale: "Ctrl+Q always quits" must survive a wedged renderer. Reverses at:
+  never.
+- **D-15 — Ratchets are enforced against the merge base.** Size-budget and axe
+  allowlist files may only lose entries or lower counts relative to
+  `git merge-base HEAD origin/main`; a ratchet file absent at the base may be
+  created (bootstrap). Base unavailable → the gate fails closed. CI checks out
+  with enough history (`fetch-depth: 0`). Reverses at: never.
+- **D-16 — The gate runs e2e in CI too.** `.github/workflows/ci.yml` stops
+  skipping the Electron download, installs Xvfb + icewm, relaxes
+  `kernel.apparmor_restrict_unprivileged_userns`, and raises the timeout;
+  README's "Not covered by the gate: the Electron shell" is rewritten. The e2e
+  harness runs Xvfb with a minimal window manager (icewm, else openbox) so
+  maximize/restore and focus behave like a desktop; no WM → fail with an
+  install hint. Reverses at: if Actions minutes stay unavailable, CI is moot;
+  `ci-local.sh` remains the gate either way.
+- **D-17 — Layering is gated.** `lib/` imports only `lib/`; `core/` imports only
+  `lib/`/`core/`; nothing in `lib/`/`core/` imports `features/`; only `app.js`
+  is imported by `index.html`. Checked by a script in the gate. Reverses at:
+  never.
+
 ### Rejected approaches
 
 - **Bundler / framework migration (Vite, React, Lit)** — new toolchain, new deps
@@ -198,8 +230,15 @@ contrast, focus returns to the invoking control when a dialog/menu closes.
 - **Stylelint / ESLint plugins for token enforcement** — more dependencies for
   checks a 100-line script does exactly.
 - **Electron `before-input-event` as the only shortcut path** — doesn't cover
-  the phone/LAN browser UI; the in-page dispatcher is the source, the main
-  process only handles what the page can't (quit, relaunch, zoom).
+  the phone/LAN browser UI. Instead (D-14): main-scope shortcuts (quit, restart,
+  zoom, devtools, reload) are matched in the main process's `before-input-event`
+  from the same registry, so they work even when the page is wedged; app-scope
+  shortcuts (tabs, splits, dialogs) go through the in-page dispatcher.
+- **`--no-sandbox` for Electron in tests/CI** — disables a security boundary to
+  get past a runner restriction; CI relaxes the runner's AppArmor userns sysctl
+  instead.
+- **Report-only ratchet files** — a JSON count anyone can edit is not a ratchet;
+  the gate compares ratchet files against the merge base (D-15).
 - **OS-native frame / tidied single-page config editor / text-file config** —
   operator chose otherwise.
 - **MRU Ctrl+Tab** — see D-10.
@@ -210,10 +249,17 @@ contrast, focus returns to the invoking control when a dialog/menu closes.
   a contained route.
 - `public/app.js:622-628` — xterm custom key handler only special-cases
   Ctrl+Shift+C; every other key is consumed by the terminal (root cause of #5).
-- `public/index.html:160` — `.pane.focused` uses an inset box-shadow over the
-  terminal area (root cause of #3).
-- `public/index.html:124` — `#tabs` is `overflow-x: auto` with the default
-  scrollbar (root cause of #1).
+- `public/index.html:145` (pre-Task-1 numbering) — `.pane.focused` adds an
+  inset box-shadow; plan review found a 1px inset over a padded `.phost` cannot
+  by itself hide a row, so the **root cause of #3 is unconfirmed** — Task 8
+  diagnoses it (candidates: the global `:focus-visible` outline with negative
+  offset on a focused element over the terminal, xterm fit/row rounding, the
+  pane border) before fixing.
+- `public/index.html:109` (pre-Task-1 numbering) — `#tabs` is `overflow-x: auto`
+  with the default scrollbar (root cause of #1).
+- Runtime layout nodes are `{type:"leaf", pane}` / `{type:"split", dir, ratio,
+  a, b}`; the serialized spec uses short keys (`t/k/id/d/r`) — `app.js:381`,
+  `:877`.
 - `public/app.js:1676-1760` — tab groups only fold on manual click.
 - `main.mjs` (commit 637ebe3) — `titleBarOverlay` draws Electron's generic
   window buttons (root cause of #4).

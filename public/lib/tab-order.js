@@ -43,8 +43,11 @@ export function gotoIndex(count, n) {
  * A switch is "cycling" when it came from Ctrl+Tab / Ctrl+PageUp/Down: it only unfolds the target
  * so the selection is visible and arms no timer. Any other switch arms the idle timer. Settling
  * on a workspace different from the last settled one unfolds it and folds every other open group.
- * `initialWorkspace` (the restored active tab's) counts as already settled, so the saved fold state
- * stands until the operator settles somewhere else.
+ * Groups that were folded before a switch and unfolded only to show its target are "temporary":
+ * settling folds them back, even when you end up where you started (A to B to A leaves B folded as
+ * it was). Groups the operator opened by hand are never temporary. `initialWorkspace` (the restored
+ * active tab's) counts as already settled, so the saved fold state stands until the operator
+ * settles somewhere else.
  * @param {{ settleMs?: number, initialWorkspace?: string | null }} [options]
  */
 export function createFocusMode({ settleMs = 400, initialWorkspace = null } = {}) {
@@ -53,49 +56,60 @@ export function createFocusMode({ settleMs = 400, initialWorkspace = null } = {}
   let cycling = false;
   // Groups the operator opened by hand while a settle was pending: that settle leaves them open.
   const kept = new Set();
+  // Groups this machine unfolded for a switch and has not folded back yet.
+  const temporary = new Set();
   /** @returns {FocusPlan} */
   const nothing = () => ({ unfold: [], fold: [], scheduleIdleIn: null });
+  const pending = () => current !== settled || temporary.size > 0;
 
   /** @param {string[]} openGroups @returns {FocusPlan} */
   function settle(openGroups) {
     cycling = false;
-    if (current === null || current === settled) {
-      kept.clear();
-      return nothing();
-    }
     const target = current;
+    if (target === null) return nothing();
+    const moved = target !== settled;
     settled = target;
-    const fold = openGroups.filter((workspace) => workspace !== target && !kept.has(workspace));
+    // Moving to another workspace folds every other open group; staying put only undoes the
+    // groups opened on the way.
+    const fold = openGroups.filter(
+      (workspace) => workspace !== target && !kept.has(workspace) && (moved || temporary.has(workspace)),
+    );
     kept.clear();
-    return { unfold: [target], fold, scheduleIdleIn: null };
+    temporary.clear();
+    if (!moved && fold.length === 0) return nothing();
+    return { unfold: moved ? [target] : [], fold, scheduleIdleIn: null };
   }
 
   return {
     /**
      * @param {string} workspace  the workspace of the tab just activated
      * @param {{ cycling: boolean }} how
-     * @param {string[]} _openGroups  unused: a switch never folds
+     * @param {string[]} openGroups  groups unfolded right now, before this switch unfolds anything
      * @returns {FocusPlan}
      */
-    onSwitch(workspace, how, _openGroups) {
+    onSwitch(workspace, how, openGroups) {
       const changed = workspace !== current;
       current = workspace;
       cycling = how.cycling;
-      const unfold = changed ? [workspace] : [];
-      const pending = current !== settled;
-      return { unfold, fold: [], scheduleIdleIn: !how.cycling && pending ? settleMs : null };
+      if (workspace !== settled && !openGroups.includes(workspace)) temporary.add(workspace);
+      return {
+        unfold: changed ? [workspace] : [],
+        fold: [],
+        scheduleIdleIn: !how.cycling && pending() ? settleMs : null,
+      };
     },
     /** Ctrl released. Settles only if a cycle was in progress. @param {string[]} openGroups */
     onCycleEnd(openGroups) {
       return cycling ? settle(openGroups) : nothing();
     },
-    /** The idle timer fired. @param {string[]} openGroups */
+    /** The idle timer fired. A cycle in progress is settled by Ctrl's release, never by the clock. @param {string[]} openGroups */
     onIdle(openGroups) {
-      return settle(openGroups);
+      return cycling ? nothing() : settle(openGroups);
     },
     /** The operator opened or folded a group by hand. @param {string} workspace @param {boolean} open */
     onManualToggle(workspace, open) {
-      if (open && current !== settled) kept.add(workspace);
+      temporary.delete(workspace);
+      if (open && pending()) kept.add(workspace);
       else kept.delete(workspace);
     },
   };

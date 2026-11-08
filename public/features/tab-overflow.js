@@ -1,7 +1,7 @@
 // Tab strip overflow: no scrollbar; "‹" / "›" buttons appear only while the tabs overflow and disable
 // at the ends; the mouse wheel scrolls the strip sideways. Keeping the active tab in view lives in
 // tab-groups.js (scrollTabIntoView), which activateTab calls.
-import { tabsLeftBtn as left, tabsRightBtn as right, tabsEl } from "../core/dom.js";
+import { addTabBtn, tabsLeftBtn as left, tabsRightBtn as right, tabsEl } from "../core/dom.js";
 
 const SCROLL_FRACTION = 0.8;
 // Browsers report line-based wheels (most Linux mice) in lines, not pixels.
@@ -24,8 +24,12 @@ export function initTabOverflow() {
     const focused = document.activeElement === left ? left : document.activeElement === right ? right : null;
     left.disabled = atStart;
     right.disabled = atEnd;
-    // A focused button that just disabled drops keyboard focus to the page; hand it to the other arrow.
-    if (focused?.disabled) (focused === left ? right : left).focus();
+    // A focused arrow that just disabled or hid would drop keyboard focus to the page: hand it to the
+    // other arrow, or to "+" when neither can take it.
+    if (focused && (focused.hidden || focused.disabled)) {
+      const other = focused === left ? right : left;
+      (other.hidden || other.disabled ? addTabBtn : other).focus();
+    }
   }
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(update);

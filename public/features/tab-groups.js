@@ -23,8 +23,9 @@ const saveCollapsedGroups = () => store.set("cockpit.tabgroups.collapsed", JSON.
 
 /** @param {string} path  a workspace directory */
 export const isGroupCollapsed = (path) => collapsedGroups.has(path);
-/** Workspaces whose group exists and is unfolded. */
-export const openGroups = () => [...tabGroups.keys()].filter((path) => !collapsedGroups.has(path));
+/** Workspaces that have a tab and whose group is unfolded (a group not drawn yet counts as unfolded). */
+export const openGroups = () =>
+  [...new Set(state.tabList.map(workspaceOf))].filter((path) => !collapsedGroups.has(path));
 
 /**
  * Unfolds / folds a group and persists it. Returns whether anything changed; the caller refreshes.

@@ -60,11 +60,44 @@ test("focus mode: cycling A to B to C only unfolds and never schedules; Ctrl rel
   assert.deepEqual(mode.onCycleEnd(["A", "B", "C"]), { unfold: ["C"], fold: ["A", "B"], scheduleIdleIn: null });
 });
 
-test("focus mode: cycling back to the settled workspace folds nothing", () => {
+test("focus mode: cycling A to B and back to A folds B again, since it was only opened on the way", () => {
   const mode = createFocusMode({ initialWorkspace: "A" });
   mode.onSwitch("B", cycle, ["A"]);
   mode.onSwitch("A", cycle, ["A", "B"]);
-  assert.deepEqual(mode.onCycleEnd(["A", "B"]), empty);
+  assert.deepEqual(mode.onCycleEnd(["A", "B"]), { unfold: [], fold: ["B"], scheduleIdleIn: null });
+  assert.deepEqual(mode.onCycleEnd(["A"]), empty, "and a second release has nothing left to undo");
+});
+
+test("focus mode: clicking A to B and back to A within the idle time folds B again", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  assert.equal(mode.onSwitch("B", click, ["A"]).scheduleIdleIn, 400);
+  assert.equal(mode.onSwitch("A", click, ["A", "B"]).scheduleIdleIn, 400, "B is still waiting to be folded back");
+  assert.deepEqual(mode.onIdle(["A", "B"]), { unfold: [], fold: ["B"], scheduleIdleIn: null });
+});
+
+test("focus mode: cycling back to the settled workspace leaves groups that were already open alone", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  mode.onSwitch("X", cycle, ["A", "X"]); // X was open before the cycle (say, unfolded by hand)
+  mode.onSwitch("A", cycle, ["A", "X"]);
+  assert.deepEqual(mode.onCycleEnd(["A", "X"]), empty);
+});
+
+test("focus mode: a group folded by hand mid-cycle is not folded again, and one opened by hand stays", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  mode.onSwitch("B", cycle, ["A"]);
+  mode.onManualToggle("B", false);
+  mode.onSwitch("C", cycle, ["A"]);
+  mode.onManualToggle("D", true);
+  mode.onSwitch("A", cycle, ["A", "C", "D"]);
+  assert.deepEqual(mode.onCycleEnd(["A", "C", "D"]), { unfold: [], fold: ["C"], scheduleIdleIn: null });
+});
+
+test("focus mode: the idle timer never settles a cycle in progress, only Ctrl's release does", () => {
+  const mode = createFocusMode({ initialWorkspace: "A" });
+  mode.onSwitch("B", click, ["A"]);
+  mode.onSwitch("C", cycle, ["A", "B"]); // a stale timer from the click must not fold anything
+  assert.deepEqual(mode.onIdle(["A", "B", "C"]), empty);
+  assert.deepEqual(mode.onCycleEnd(["A", "B", "C"]).fold, ["A", "B"]);
 });
 
 test("focus mode: a Ctrl release with no cycle in progress is a no-op, even while a click settle is pending", () => {

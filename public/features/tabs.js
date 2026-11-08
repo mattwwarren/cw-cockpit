@@ -63,9 +63,11 @@ export function refreshTab(tab) {
  */
 export function activateTab(tab, how = {}) {
   const { restore = false, cycling = false } = how;
-  // The target's group must be open or the selection is invisible; focus mode then folds the rest.
-  if (tab && !restore) expandGroup(workspaceOf(tab));
   state.activeTab = tab;
+  // Focus mode first: it must see which groups are folded before this switch reveals the target's.
+  if (tab) noteTabSwitch(tab, { restore, cycling });
+  // The target's group must be open or the selection is invisible (focus mode folds the rest later).
+  if (tab && !restore) expandGroup(workspaceOf(tab));
   for (const t of state.tabList) {
     const on = t === tab;
     t.el.classList.toggle("active", on);
@@ -75,7 +77,6 @@ export function activateTab(tab, how = {}) {
   emptyEl.hidden = state.tabList.length > 0;
   refreshTabGroups();
   if (tab) {
-    noteTabSwitch(tab, { restore, cycling });
     scrollTabIntoView(tab);
     focusPane(tab.focus);
   }

@@ -37,7 +37,12 @@ Tabs:
   tab's group unfolds temporarily so the selection is visible, but nothing
   folds and nothing reorders. Manual fold/unfold via the group button still
   works and is respected until the next settle into another workspace.
-  The window losing focus while Ctrl is held also ends a cycle. The Window
+  A group that focus mode unfolded only on the way (it was folded before the
+  switch) folds back when you settle, even if you end where you started: cycling
+  A to B and back to A, or clicking B then A within 400 ms, leaves B folded as
+  it was. A group you opened by hand is never folded back this way. A click
+  settle pending when Ctrl+Tab starts is cancelled; only Ctrl's release settles
+  the cycle. The window losing focus while Ctrl is held also ends a cycle. The Window
   menu's Next/Previous Tab are ordinary switches (no Ctrl release follows a
   menu click), so they settle after 400 ms. The restored active tab's workspace
   counts as already settled at startup: the saved fold state stands.

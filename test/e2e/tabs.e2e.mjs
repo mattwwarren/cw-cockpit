@@ -105,7 +105,7 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
       "the right arrow to scroll the strip to its end",
       async () => {
         if (await right.isDisabled()) return true;
-        await right.evaluate((button) => button.click());
+        await right.evaluate((button) => /** @type {HTMLButtonElement} */ (button).click());
         return false;
       },
       15_000,

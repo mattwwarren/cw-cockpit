@@ -28,8 +28,8 @@ jobs:
           persist-credentials: false
           # Full history: the size-budget ratchet is compared with the merge base.
           fetch-depth: 0
-      - name: Install tmux, Xvfb, icewm and xprop (the launcher test needs a real tmux; the e2e suite runs Electron on a private virtual display with a window manager, and probes its readiness with xprop)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux xvfb icewm x11-utils
+      - name: Install tmux, Xvfb, icewm, xprop and libXtst (the launcher test needs a real tmux; the e2e suite runs Electron on a private virtual display with a window manager, probes its readiness with xprop, and sends real X input through libXtst)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux xvfb icewm x11-utils libxtst6
       # ubuntu-24.04 blocks unprivileged user namespaces, which Chromium's sandbox needs.
       # Relax the runner instead of launching Electron with --no-sandbox.
       - name: Allow Chromium's sandbox (unprivileged user namespaces)

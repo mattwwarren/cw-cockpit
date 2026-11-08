@@ -3,8 +3,10 @@
 // handling (drag to move, double-click to maximize) never sees it. XTest events go through the X
 // server like a physical mouse, so the window manager and Electron treat them as real.
 //
-// Implemented with python3 + ctypes (libX11/libXtst, both Electron runtime dependencies) so the
-// harness needs no extra package; python3 is already a repo prerequisite (the PTY bridge).
+// Implemented with python3 + ctypes so the harness needs no extra package; python3 is already a
+// repo prerequisite (the PTY bridge). libX11 comes with Electron, but libXtst is NOT an Electron
+// dependency (checked with ldd): it is a prerequisite of the e2e suite itself (apt: libxtst6;
+// scripts/ci-local.sh and ci.yml say so).
 
 import { spawnSync } from "node:child_process";
 

@@ -1,0 +1,79 @@
+#servers {
+  flex: none;
+  border-top: 2px solid var(--line);
+  background: var(--panel);
+}
+#servers summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  min-height: 40px;
+  box-sizing: border-box;
+}
+#servertools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 8px;
+  flex-wrap: wrap;
+}
+#servertools button,
+#servertools select {
+  min-height: 32px;
+  max-width: 100%;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font: inherit;
+}
+#servertools button {
+  cursor: pointer;
+  padding: 4px 8px;
+}
+#servertools button:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+#servernew {
+  min-width: 0;
+  padding: 4px 8px;
+}
+#serverconfig {
+  min-width: 36px;
+  font-size: var(--font-icon);
+}
+#serverviews {
+  height: 30vh;
+  min-height: 140px;
+  position: relative;
+}
+#serverviews > .pane {
+  position: absolute;
+  inset: 4px;
+}
+#serverviews > .pane[hidden] {
+  display: none;
+}
+#serverviews .phead {
+  display: none;
+}
+#servertabs {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 4px 2px;
+}
+#servertabs .tabmain {
+  max-width: 260px;
+}
+#servertabs .tabmain span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#servermessage {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--muted);
+}

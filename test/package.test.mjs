@@ -211,6 +211,17 @@ test("package: a hoisted install (dependencies BESIDE the package, not inside it
       assert.equal(res.status, 200, `${url} should be served from the hoisted layout`);
       assert.ok((await res.text()).length > 100, `${url} should not be empty`);
     }
+    // Every packed front-end module and stylesheet is reachable through the token-path route.
+    const frontEnd = files.filter((f) => /^public\/.+\.(js|css)$/.test(f));
+    assert.ok(
+      frontEnd.some((f) => f.startsWith("public/styles/")),
+      "expected public/styles/ to be packed",
+    );
+    for (const f of frontEnd) {
+      const res = await fetch(`http://127.0.0.1:${port}/m/${token}/${f.slice("public/".length)}`);
+      assert.equal(res.status, 200, `${f} should be served at /m/<token>/`);
+      assert.ok((await res.text()).length > 0, `${f} should not be empty`);
+    }
   } finally {
     child?.kill("SIGKILL");
     rmSync(base, { recursive: true, force: true });

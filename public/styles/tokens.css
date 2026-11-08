@@ -1,0 +1,67 @@
+/* Design tokens: the only file that holds raw colours, font sizes, z-index numbers and shadows.
+   Components reference these through var(). */
+:root {
+  --titlebar-area-x: 0px;
+  --titlebar-area-width: 100vw;
+  --titlebar-area-height: 0px;
+
+  --font-body: 16px;
+  --font-label: 14px;
+  --font-meta: 12px;
+  /* glyph buttons (x, +, gear, more, collapse) */
+  --font-icon-sm: 16px;
+  --font-icon: 18px;
+  --font-icon-lg: 20px;
+
+  --bg: #f1f1ef;
+  --panel: #e4e4e1;
+  --fg: #1b1b1d;
+  --muted: #5d5d66;
+  --line: #8d8d97; /* structural rules: panel edges, tab boxes, buttons */
+  --line-soft: #c3c3ca; /* row separators */
+  --accent: #2f5fd0;
+  --working: #2f5fd0;
+  --idle: #8d8d97;
+  --done: #2e8b57;
+  --ok: var(--done);
+  --warn: #b86f00;
+  --bad: #c0392b;
+  --term-bg: #ffffff;
+  --term-fg: #1b1b1d;
+  --on-accent: #fff; /* text on accent, warn and bad fills */
+
+  --shadow-menu: 4px 4px 0 rgba(0, 0, 0, 0.25);
+
+  --z-raised: 1;
+  --z-overlay: 2;
+  --z-menubar: 10;
+  --z-menu: 20;
+  --z-dialog: 30;
+
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 24px;
+  --target-min: 24px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f0f11;
+    --panel: #19191d;
+    --fg: #e8e8ec;
+    --muted: #9a9aa6;
+    --line: #5a5a66;
+    --line-soft: #2e2e36;
+    --accent: #6c93f0;
+    --working: #6c93f0;
+    --idle: #6e6e7a;
+    --done: #4fbf86;
+    --warn: #e0a030;
+    --bad: #ff6b5e;
+    --term-bg: #0a0a0c;
+    --term-fg: #e8e8ec;
+  }
+}

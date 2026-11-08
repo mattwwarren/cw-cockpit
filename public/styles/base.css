@@ -1,0 +1,32 @@
+/* Industrial: square corners, hard 1px rules, every hit target is a visible box. */
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    var(--font-body) / 1.4 system-ui,
+    sans-serif;
+  display: flex;
+}
+body.desktop-menus {
+  padding-top: var(--titlebar-area-height);
+}
+button {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.mono {
+  font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+}

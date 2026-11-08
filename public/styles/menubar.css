@@ -1,0 +1,32 @@
+#desktopmenubar {
+  display: none;
+  position: fixed;
+  z-index: var(--z-menubar);
+  inset: 0 0 auto;
+  height: var(--titlebar-area-height);
+  align-items: stretch;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding-left: var(--titlebar-area-x);
+  padding-right: max(0px, calc(100vw - var(--titlebar-area-x) - var(--titlebar-area-width)));
+  -webkit-app-region: drag;
+}
+body.desktop-menus #desktopmenubar {
+  display: flex;
+}
+#desktopmenubar button {
+  flex: none;
+  min-width: 44px;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-right: 1px solid var(--line-soft);
+  background: transparent;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+#desktopmenubar button:hover,
+#desktopmenubar button:focus-visible {
+  background: var(--accent);
+  color: var(--on-accent);
+}

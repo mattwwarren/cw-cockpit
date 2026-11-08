@@ -47,6 +47,9 @@ the source of truth and the workflow is a thin wrapper.
   runner) prints it as the literal text `\037`. `LIST_SEPARATOR` is U+241F.
   To reproduce CI locally use an `ubuntu:24.04` container (tmux 3.4); a Debian
   one has tmux 3.3a and hid the second bug.
+- **`public/` is served to anyone holding the token.** Every `.js`/`.css` under it is
+  reachable at `/m/<token>/<path>` (token in the path so relative ES-module imports
+  inherit it). Never put secrets or server-only code there.
 - **Launcher security**: the browser sends only `{path, launcher}`; commands come
   from config as argv arrays; paths are realpath-contained in the workspace root;
   terminals are refused on a non-loopback bind unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.

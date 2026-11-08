@@ -18,7 +18,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
@@ -109,6 +109,52 @@ function tokenOk(candidate) {
   const a = Buffer.from(candidate);
   const b = Buffer.from(TOKEN);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+const MODULE_ROUTE = /^\/m\/([^/]+)\/(.+)$/;
+const MODULE_TYPES = new Map([
+  [".js", JS],
+  [".css", "text/css; charset=utf-8"],
+]);
+
+/**
+ * Serves `/m/<token>/<path under public/>`: the front-end's ES modules and stylesheets. The token
+ * is in the path, not the query, so a module's relative imports inherit it. Only `.js` and `.css`
+ * that really live inside `public/` are served (realpath-contained, so a symlink cannot escape).
+ * Everything under public/ is readable by anyone holding the token: never put secrets there.
+ * @param {ServerResponse} res
+ * @param {string} token candidate token from the URL
+ * @param {string} rawRel the still-percent-encoded path under public/
+ */
+async function serveModule(res, token, rawRel) {
+  if (!tokenOk(token)) {
+    res.writeHead(403).end("forbidden");
+    return;
+  }
+  const notFound = () => res.writeHead(404).end("not found");
+  let rel;
+  try {
+    rel = decodeURIComponent(rawRel);
+  } catch {
+    return notFound();
+  }
+  const type = MODULE_TYPES.get(extname(rel));
+  if (rel.includes("\0") || !type) return notFound();
+  try {
+    const publicDir = await realpath(appFile("public"));
+    const file = await realpath(join(publicDir, rel));
+    if (!file.startsWith(publicDir + sep)) return notFound();
+    const body = await readFile(file);
+    res.writeHead(200, {
+      "content-type": type,
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    });
+    res.end(body);
+  } catch {
+    notFound();
+  }
 }
 
 // One `claude agents --json` at a time, result shared for 2s: the cockpit
@@ -366,6 +412,12 @@ async function handleLauncherApi(req, res, url) {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
+  // Matched on the raw request path: URL parsing would already have collapsed "/../".
+  const moduleMatch = MODULE_ROUTE.exec((req.url ?? "").split(/[?#]/, 1)[0] ?? "");
+  if (moduleMatch && req.method === "GET" && ALLOWED_HOSTS.has(req.headers.host ?? "")) {
+    await serveModule(res, moduleMatch[1] ?? "", moduleMatch[2] ?? "");
+    return;
+  }
   if (!ALLOWED_HOSTS.has(req.headers.host ?? "") || !tokenOk(url.searchParams.get("t"))) {
     res.writeHead(403).end("forbidden");
     return;

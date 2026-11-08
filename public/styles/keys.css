@@ -1,0 +1,21 @@
+#keys {
+  display: none;
+  padding: 6px;
+  background: var(--panel);
+  border-top: 2px solid var(--line);
+  overflow-x: auto;
+}
+#keys button {
+  flex: none;
+  min-width: 46px;
+  min-height: 42px;
+  padding: 0 10px;
+  margin-right: -1px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+#keys button:active {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}

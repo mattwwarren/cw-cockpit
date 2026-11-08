@@ -71,9 +71,17 @@ never locks you out: problems become warnings in the sidebar and defaults apply.
 Launched sessions are real interactive terminals (so Monitor and orchestrators
 work), held by a **private tmux server** (`tmux -L cw-cockpit`, config in
 `tmux.conf`). You never see tmux: no status bar, no prefix key. Sessions survive
-closing the tab, restarting the app or server, and phone disconnects; they show
-in the rail's **terminals** section. `x` there ends (kills) one; closing a tab
-only detaches. Your own tmux server is never touched. Needs `tmux` installed.
+closing the tab, restarting the app or server, and phone disconnects. Open tabs
+and splits are saved in window storage; closing a tab only detaches it. Use
+**Reopen terminal…** above the tabs to recover a detached terminal, grouped by
+its workspace directory. **All workspace locations** filters open tabs by
+location; a split tab appears for each location it contains. Server terminals
+stay in the separate **Servers** panel. Your own tmux server is never touched.
+Needs `tmux` installed.
+
+Cockpit shows cw queues and attachable Claude background sessions. Claude's
+busy state is labeled **reported busy**: the feed does not verify model progress
+or usage limits. A running terminal process uses a neutral dot.
 
 Security: the browser sends only `{path, launcher}`; the command comes from
 config. `path` is realpath-resolved and must stay inside `root` (no `..`, no

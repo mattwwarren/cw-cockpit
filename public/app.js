@@ -67,6 +67,10 @@
     if (s === "blocked" || s === "needs_input") return "blocked";
     return "";
   };
+  const agentStatus = (a) => {
+    const state = stateOf(a);
+    return state === "working" || state === "busy" ? "reported busy" : state.replace(/_/g, " ");
+  };
   const rank = (a) => ({ working: 0, busy: 0, blocked: 1, needs_input: 1 })[stateOf(a)] ?? 2;
   const keyOf = (a) => a.id ?? a.sessionId ?? `${a.pid}`;
   const shortCwd = (cwd) => (cwd ?? "(unknown)").replace(/^\/home\/[^/]+\//, "~/");
@@ -119,8 +123,8 @@
       });
       return { ...c, rows: tickets };
     });
-    // Sessions that are not an active cw ticket: orchestrators, terminals, strays.
-    const rest = agents.filter((a) => !linked.has(a.id) && (stateOf(a) !== "done" || a.kind === "interactive"));
+    // Attachable background sessions that are not an active cw ticket.
+    const rest = agents.filter((a) => !linked.has(a.id) && isAttachable(a) && stateOf(a) !== "done");
     const groups = new Map();
     for (const a of rest) {
       const key = shortCwd(a.cwd);
@@ -169,7 +173,7 @@
     // Skip the DOM rebuild when nothing visible changed: rebuilding on every
     // poll dropped taps that landed mid-render and reset the scroll position.
     const signature = JSON.stringify([
-      terminals.map((x) => [x.name, x.label, x.attached, x.command, x.exited, x.exitCode]),
+      agentsOk,
       model.clients.map((c) => [
         c.name,
         c.attention,
@@ -185,7 +189,7 @@
 
     const nTickets = model.clients.reduce((n, c) => n + c.rows.length, 0);
     const nSessions = model.sessions.reduce((n, g) => n + g.items.length, 0);
-    countEl.textContent = `${nTickets}+${terminals.length}+${nSessions}`;
+    countEl.textContent = `${nTickets} tickets · ${nSessions} sessions`;
     const scroll = listEl.scrollTop;
     listEl.replaceChildren();
 
@@ -218,37 +222,6 @@
       }
     }
 
-    if (terminals.length) listEl.append(el("div", "section", "terminals"));
-    for (const term of terminals) {
-      const wrap = el("div", "rowwrap");
-      wrap.append(
-        row({
-          attachKey: `tmux:${term.name}`,
-          kind: "tmux",
-          id: term.name,
-          label: term.label,
-          stripe: term.exited ? "idle" : term.attached ? "working" : "idle",
-          dot: term.exited ? "done" : term.attached ? "working" : "",
-          title: term.label,
-          sub: `${shortCwd(term.dir)}${term.command ? ` · ${term.command}` : ""}`,
-          badge: [
-            term.exited ? `exited${term.exitCode == null ? "" : ` ${term.exitCode}`}` : term.attached ? "open" : "kept",
-            "",
-          ],
-          tip: term.exited
-            ? "View retained output from the exited command"
-            : "attach (this session keeps running when you close the tab)",
-        }),
-      );
-      const end = el("button", "endbtn", "×");
-      end.type = "button";
-      end.title = "end this session (kills it)";
-      end.setAttribute("aria-label", `end ${term.label}`);
-      end.addEventListener("click", () => endTerminal(term));
-      wrap.append(end);
-      listEl.append(wrap);
-    }
-
     if (nSessions) listEl.append(el("div", "section", "sessions"));
     for (const { cwd, items } of model.sessions) {
       listEl.append(el("div", "group", cwd));
@@ -258,12 +231,12 @@
           row({
             attachKey: can ? a.id : null,
             label: a.name ?? a.id,
-            stripe: dotClass(a) || "idle",
-            dot: dotClass(a),
+            stripe: agentsOk ? dotClass(a) || "idle" : "idle",
+            dot: agentsOk ? dotClass(a) : "",
             title: a.name ?? a.id ?? "(unnamed)",
             sub: can ? "" : "terminal-owned · view only",
-            badge: [`${can ? "bg" : "tty"} ${stateOf(a)}`, ""],
-            tip: can ? "attach" : "Owned by a terminal session; not attachable from here.",
+            badge: [`${can ? "bg" : "tty"} ${agentsOk ? agentStatus(a) : "status unavailable"}`, ""],
+            tip: `${can ? "Attach" : "Owned by a terminal session; not attachable from here."} Reported by Claude; usage limits and model progress are not verified.`,
           }),
         );
       }
@@ -276,7 +249,7 @@
     const r = closestFrom(e, ".row");
     if (!r?.dataset.attach) return;
     const { kind, id, label } = r.dataset;
-    if (kind === "tmux") return openSession({ kind, id, label, dot: "working" });
+    if (kind === "tmux") return openSession({ kind, id, label, dot: "" });
     const a = agents.find((x) => x.id === id);
     if (a && isAttachable(a)) openSession({ kind, id, label, dot: dotClass(a) });
   });
@@ -285,10 +258,10 @@
   function paneDot(pane) {
     if (pane.kind === "claude") {
       const a = agents.find((x) => x.id === pane.sid);
-      return a ? dotClass(a) : "";
+      return a && agentsOk ? dotClass(a) : "";
     }
     const live = terminals.find((x) => x.name === pane.sid);
-    return live && !live.exited ? "working" : "done";
+    return live?.exited ? "done" : "";
   }
 
   function updateTabs() {
@@ -314,6 +287,7 @@
       }
     }
     for (const t of tabList) refreshTab(t);
+    refreshTabTools();
   }
 
   async function pollAgents() {
@@ -328,6 +302,10 @@
       updateTabs();
       tryRestore();
     } catch (e) {
+      agentsOk = false;
+      lastSignature = "";
+      renderList();
+      updateTabs();
       errEl.textContent = `agents poll failed: ${e.message}`;
       agentsSettled = true;
       tryRestore();
@@ -683,7 +661,8 @@
     const lead = tab.focus ?? ls[0];
     tab.label.textContent = ls.length > 1 ? `${lead.label} +${ls.length - 1}` : lead.label;
     tab.dot.className = lead.dot.className;
-    tab.x.setAttribute("aria-label", `close tab ${lead.label}`);
+    tab.x.setAttribute("aria-label", `detach tab ${lead.label}`);
+    tab.main.title = [...new Set(ls.map((p) => p.dir || "Unknown location"))].join("\n");
   }
 
   function focusPane(pane, focusTerm = true) {
@@ -708,6 +687,7 @@
   }
 
   function activateTab(tab) {
+    if (tab && locationFilter && !tabLocations(tab).includes(locationFilter)) locationFilter = "";
     activeTab = tab;
     for (const t of tabList) {
       const on = t === tab;
@@ -720,6 +700,7 @@
       tab.el.scrollIntoView({ block: "nearest", inline: "nearest" });
       focusPane(tab.focus);
     }
+    refreshTabTools();
     invalidateRail();
     saveLayout();
   }
@@ -770,6 +751,7 @@
     tabList.splice(i, 1);
     if (activeTab === tab) activateTab(tabList[Math.min(i, tabList.length - 1)] ?? null);
     else saveLayout();
+    refreshTabTools();
   }
 
   // Detach one pane: close its socket, dispose its terminal, let the sibling
@@ -912,7 +894,7 @@
         return null;
       }
       const term = terminals.find((x) => x.name === sid);
-      return term ? { kind, id: sid, label: term.label, dot: "working" } : null;
+      return term && term.purpose !== "server" ? { kind, id: sid, label: term.label, dir: term.dir, dot: "" } : null;
     }
     if (!agentsOk) {
       unavailable.add("agents");
@@ -1006,6 +988,7 @@
       restoreLayout(saved);
     } finally {
       restored = true;
+      refreshTabTools();
     }
   }
 
@@ -1046,26 +1029,11 @@
       tryRestore();
     } catch {
       // next poll; but the first attempt settling (even failed) lets restore proceed
+      terminalsOk = false;
       terminalsSettled = true;
+      refreshTabTools();
       tryRestore();
     }
-  }
-
-  async function endTerminal(term) {
-    if (!confirm(`End "${term.label}"?\n\nThis kills the session and anything running in it.`)) return;
-    try {
-      const r = await fetch(`/api/terminals/kill?${q}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: term.name }),
-      });
-      if (!r.ok && r.status !== 404) throw new Error((await r.json()).error ?? `HTTP ${r.status}`);
-      const shown = panes.get(`tmux:${term.name}`);
-      if (shown) removePane(shown);
-    } catch (e) {
-      errEl.textContent = `end failed: ${e.message}`;
-    }
-    pollTerminals();
   }
 
   // ---------- workspace tree + launcher ----------
@@ -1135,7 +1103,7 @@
   function addServer(id, label) {
     const existing = panes.get(paneKey("tmux", id));
     if (existing) return existing;
-    const pane = createPane({ kind: "tmux", id, label, dot: "working" });
+    const pane = createPane({ kind: "tmux", id, label, dot: "" });
     pane.server = true;
     const box = el("div", "tab");
     box.setAttribute("role", "presentation");
@@ -1485,7 +1453,7 @@
       const body = await requestLaunch(path, launcherId);
       setTreeMsg("");
       await pollTerminals();
-      openSession({ kind: "tmux", id: body.name, label: body.label, dot: "working" });
+      openSession({ kind: "tmux", id: body.name, label: body.label, dot: "" });
     } catch (e) {
       reportError(e.message);
     }
@@ -1518,7 +1486,7 @@
       if (notice) reportError(notice);
       else setTreeMsg("");
       await pollTerminals();
-      const spec = { kind: "tmux", id: body.name, label: body.label, dot: "working" };
+      const spec = { kind: "tmux", id: body.name, label: body.label, dot: "" };
       if (pane.closed || !pane.tab) return openSession(spec); // the source pane went away meanwhile
       const fresh = panes.get(paneKey(spec.kind, spec.id)) ?? createPane(spec);
       if (!fresh.tab) insertSplit(pane, fresh, direction);
@@ -1566,6 +1534,50 @@
     for (const ev of ["pointerup", "pointercancel", "pointermove"])
       btn.addEventListener(ev, () => clearTimeout(pressTimer));
   }
+
+  const locationSelect = /** @type {HTMLSelectElement} */ (document.getElementById("tablocation"));
+  const terminalSelect = /** @type {HTMLSelectElement} */ (document.getElementById("terminalresume"));
+  let locationFilter = "";
+  let tabToolsSignature = "";
+  const tabLocations = (tab) => [...new Set(leavesOf(tab.root).map((p) => p.dir || "Unknown location"))];
+  const visibleTabs = () => tabList.filter((t) => !locationFilter || tabLocations(t).includes(locationFilter));
+
+  function refreshTabTools() {
+    const locations = [...new Set(tabList.flatMap(tabLocations))].sort();
+    if (locationFilter && !locations.includes(locationFilter)) locationFilter = "";
+    const detached = terminals.filter((t) => t.purpose !== "server" && !panes.has(paneKey("tmux", t.name)));
+    const signature = JSON.stringify([locations, locationFilter, detached, terminalsOk]);
+    if (signature !== tabToolsSignature) {
+      tabToolsSignature = signature;
+      locationSelect.replaceChildren(new Option("All workspace locations", ""));
+      for (const dir of locations) locationSelect.append(new Option(shortCwd(dir), dir));
+      locationSelect.value = locationFilter;
+      terminalSelect.replaceChildren(new Option(terminalsOk ? "Reopen terminal…" : "Terminals unavailable", ""));
+      const groups = new Map();
+      for (const t of detached) {
+        const dir = shortCwd(t.dir);
+        if (!groups.has(dir)) {
+          const group = document.createElement("optgroup");
+          group.label = dir;
+          groups.set(dir, group);
+          terminalSelect.append(group);
+        }
+        groups.get(dir).append(new Option(`${t.label}${t.exited ? " · exited" : ""}`, t.name));
+      }
+      terminalSelect.disabled = !terminalsOk || !detached.length;
+    }
+    for (const tab of tabList) tab.el.hidden = !!locationFilter && !tabLocations(tab).includes(locationFilter);
+  }
+  locationSelect.addEventListener("change", () => {
+    locationFilter = locationSelect.value;
+    if (activeTab && !visibleTabs().includes(activeTab)) activateTab(visibleTabs()[0] ?? null);
+    refreshTabTools();
+  });
+  terminalSelect.addEventListener("change", () => {
+    const term = terminals.find((t) => t.name === terminalSelect.value && t.purpose !== "server");
+    terminalSelect.value = "";
+    if (term) openSession({ kind: "tmux", id: term.name, label: term.label, dir: term.dir, dot: "" });
+  });
 
   // -- + button: pick a launcher for the focused pane's directory, open in a new tab --
   const addTabBtn = document.getElementById("addtab");
@@ -1636,8 +1648,9 @@
         if (inServers) {
           const items = serverPanes();
           selectServer(items[(items.indexOf(serverFocus) + delta + items.length) % items.length], true);
-        } else if (tabList.length) {
-          activateTab(tabList[(tabList.indexOf(activeTab) + delta + tabList.length) % tabList.length]);
+        } else if (visibleTabs().length) {
+          const items = visibleTabs();
+          activateTab(items[(items.indexOf(activeTab) + delta + items.length) % items.length]);
         }
         break;
       }

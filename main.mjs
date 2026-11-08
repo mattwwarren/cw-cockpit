@@ -8,7 +8,8 @@
 
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { app, BrowserWindow, dialog, Menu, shell } from "electron";
+import { fileURLToPath } from "node:url";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
 import { desktopMenu } from "./desktop-menu.mjs";
 import { parsePreferredPort, pickPort } from "./ports.mjs";
 
@@ -29,40 +30,65 @@ async function main() {
   await import("./server.mjs"); // reads the env above at import time
 
   const origin = `http://127.0.0.1:${port}`;
+  const titleBarOverlayOptions = () => ({
+    color: nativeTheme.shouldUseDarkColors ? "#19191d" : "#e4e4e1",
+    symbolColor: nativeTheme.shouldUseDarkColors ? "#e8e8ec" : "#1b1b1d",
+    height: 32,
+  });
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 520,
     minHeight: 400,
     title: "cw cockpit",
+    titleBarStyle: "hidden",
+    titleBarOverlay: process.platform === "darwin" ? true : titleBarOverlayOptions(),
     autoHideMenuBar: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: fileURLToPath(new URL("./desktop-preload.cjs", import.meta.url)),
+    },
   });
+  if (process.platform !== "darwin")
+    nativeTheme.on("updated", () => win.setTitleBarOverlay(titleBarOverlayOptions()));
   app.setName("cw cockpit");
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate(
-      desktopMenu({
-        action: (name) => {
-          if (win.isDestroyed()) return;
-          void win.webContents
-            .executeJavaScript(
-              `window.dispatchEvent(new CustomEvent("cockpit:desktop-action", { detail: ${JSON.stringify(name)} }))`,
-              true,
-            )
-            .catch((err) => console.error("Desktop action failed:", err));
-        },
-        shortcuts: () => {
-          void dialog.showMessageBox(win, {
-            type: "info",
-            title: "Keyboard shortcuts",
-            message: "Desktop shortcuts",
-            detail:
-              "All shortcuts appear beside their menu actions.\n\nOn Linux/Windows:\nCtrl+Q — Quit\nCtrl+Shift+T — New tab\nCtrl+Shift+W — Detach tab\nCtrl+Shift+C / V — Copy / paste\nCtrl+PageUp / PageDown — Switch tabs\nCtrl+Shift+J — Toggle servers\n\nCtrl+C (interrupt), Ctrl+Z (suspend), and Ctrl+R (history search) remain terminal input. Closing views or quitting does not stop tmux sessions.\n\nOn macOS, use the Command shortcuts shown in the menu.",
-          });
-        },
-      }),
-    ),
-  );
+  const menuTemplate = desktopMenu({
+    action: (name) => {
+      if (win.isDestroyed()) return;
+      void win.webContents
+        .executeJavaScript(
+          `window.dispatchEvent(new CustomEvent("cockpit:desktop-action", { detail: ${JSON.stringify(name)} }))`,
+          true,
+        )
+        .catch((err) => console.error("Desktop action failed:", err));
+    },
+    shortcuts: () => {
+      void dialog.showMessageBox(win, {
+        type: "info",
+        title: "Keyboard shortcuts",
+        message: "Desktop shortcuts",
+        detail:
+          "All shortcuts appear beside their menu actions.\n\nOn Linux/Windows:\nCtrl+Q — Quit\nCtrl+Shift+T — New tab\nCtrl+Shift+W — Detach tab\nCtrl+Shift+C / V — Copy / paste\nCtrl+PageUp / PageDown — Switch tabs\nCtrl+Shift+J — Toggle servers\n\nCtrl+C (interrupt), Ctrl+Z (suspend), and Ctrl+R (history search) remain terminal input. Closing views or quitting does not stop tmux sessions.\n\nOn macOS, use the Command shortcuts shown in the menu.",
+      });
+    },
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
+  ipcMain.on("cockpit:menu-popup", (event, name, x, y) => {
+    if (event.sender !== win.webContents || typeof name !== "string") return;
+    const template =
+      name === "all"
+        ? menuTemplate
+        : menuTemplate.find((item) => item.label?.replaceAll("&", "") === name)?.submenu;
+    if (!Array.isArray(template)) return;
+    const menu = Menu.buildFromTemplate(template);
+    menu.popup({
+      window: win,
+      x: typeof x === "number" && Number.isFinite(x) ? Math.round(x) : 0,
+      y: typeof y === "number" && Number.isFinite(y) ? Math.round(y) : 0,
+    });
+  });
 
   // The window may only ever show our own origin; anything else opens in the
   // system browser (never inside a window that can reach the PTY socket).
@@ -77,7 +103,9 @@ async function main() {
     return { action: "deny" };
   });
 
-  await win.loadURL(`${origin}/?t=${token}`);
+  const desktopMenus = process.platform === "darwin" ? "" : "&desktopMenus=1";
+  await win.loadURL(`${origin}/?t=${token}${desktopMenus}`);
+  if (process.platform !== "darwin") win.setMenuBarVisibility(false);
 
   if (process.env.COCKPIT_SMOKE === "1") {
     await new Promise((r) => setTimeout(r, 11000)); // let the agents poll and the first cw refresh render

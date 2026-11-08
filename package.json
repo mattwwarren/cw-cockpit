@@ -11,6 +11,7 @@
   "files": [
     "bin",
     "*.mjs",
+    "desktop-preload.cjs",
     "pty_bridge.py",
     "tmux.conf",
     "public",

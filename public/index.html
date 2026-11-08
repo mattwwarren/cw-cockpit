@@ -8,6 +8,8 @@
 <style>
   /* Industrial: square corners, hard 1px rules, every hit target is a visible box. */
   :root {
+    --titlebar-area-x: 0px; --titlebar-area-width: 100vw; --titlebar-area-height: 0px;
+    --font-body: 16px; --font-label: 14px; --font-meta: 12px;
     --bg: #f1f1ef; --panel: #e4e4e1; --fg: #1b1b1d; --muted: #5d5d66;
     --line: #8d8d97;        /* structural rules: panel edges, tab boxes, buttons */
     --line-soft: #c3c3ca;   /* row separators */
@@ -24,28 +26,40 @@
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; display: flex; }
+  body { background: var(--bg); color: var(--fg); font: var(--font-body)/1.4 system-ui, sans-serif; display: flex; }
+  body.desktop-menus { padding-top: var(--titlebar-area-height); }
   button { font: inherit; color: inherit; border-radius: 0; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .mono { font-family: ui-monospace, 'DejaVu Sans Mono', monospace; }
+
+  #desktopmenubar { display: none; position: fixed; z-index: 10; inset: 0 0 auto; height: var(--titlebar-area-height);
+                    align-items: stretch; background: var(--panel); border-bottom: 1px solid var(--line);
+                    padding-left: var(--titlebar-area-x);
+                    padding-right: max(0px, calc(100vw - var(--titlebar-area-x) - var(--titlebar-area-width)));
+                    -webkit-app-region: drag; }
+  body.desktop-menus #desktopmenubar { display: flex; }
+  #desktopmenubar button { flex: none; min-width: 44px; height: 100%; padding: 0 10px;
+                           border: 0; border-right: 1px solid var(--line-soft); background: transparent; cursor: pointer;
+                           -webkit-app-region: no-drag; }
+  #desktopmenubar button:hover, #desktopmenubar button:focus-visible { background: var(--accent); color: #fff; }
 
   #sidebar { width: 280px; min-width: 220px; display: flex; flex-direction: column;
              background: var(--panel); border-right: 2px solid var(--line); min-height: 0; }
   #cockpit { flex: none; border-top: 2px solid var(--line); min-height: 0; }
   #cockpit[open] { max-height: 50%; overflow: auto; }
   #cockpit > summary { cursor: pointer; min-height: 44px; padding: 14px 12px;
-    font: 600 11px/1.4 ui-monospace, 'DejaVu Sans Mono', monospace;
+    font: 600 var(--font-meta)/1.4 ui-monospace, 'DejaVu Sans Mono', monospace;
     letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
   #count { float: right; letter-spacing: normal; }
-  .cockpit-help { margin: 0; padding: 8px 12px; color: var(--muted); font-size: 12px; }
+  .cockpit-help { margin: 0; padding: 8px 12px; color: var(--muted); font-size: var(--font-label); }
   #err:empty { display: none; }
-  #cwstatus { padding: 6px 12px; font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
+  #cwstatus { padding: 6px 12px; font: var(--font-meta) ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
               border-bottom: 1px solid var(--line); }
   #cwstatus.bad { color: var(--warn); }
-  #err { padding: 8px 12px; color: var(--warn); font-size: 12px; border-bottom: 1px solid var(--line); }
+  #err { padding: 8px 12px; color: var(--warn); font-size: var(--font-label); border-bottom: 1px solid var(--line); }
   #list { overflow: auto; flex: 1; background: var(--bg); }
 
-  .group { padding: 7px 12px; font: 11px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
+  .group { padding: 7px 12px; font: var(--font-meta)/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
            word-break: break-all; background: var(--panel); border-top: 1px solid var(--line);
            border-bottom: 1px solid var(--line); }
   .group:first-child { border-top: 0; }
@@ -75,19 +89,19 @@
   .lamp.needs_you { background: var(--warn); border-color: var(--warn); }
   .lamp.blocked { background: var(--bad); border-color: var(--bad); }
   .lamp.blocked.laneCap { background: var(--warn); border-color: var(--warn); }
-  .client .cname { flex: 1; min-width: 0; font: 600 12px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace;
+  .client .cname { flex: 1; min-width: 0; font: 600 var(--font-label)/1.2 ui-monospace, 'DejaVu Sans Mono', monospace;
                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .client .count { font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted); }
-  .whyline { padding: 4px 12px 6px 34px; font-size: 11px; color: var(--muted); background: var(--panel);
+  .client .count { font: var(--font-meta) ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted); }
+  .whyline { padding: 4px 12px 6px 34px; font-size: var(--font-meta); color: var(--muted); background: var(--panel);
              border-bottom: 1px solid var(--line-soft); word-break: break-word; }
-  .section { padding: 6px 12px; font: 600 10px/1 ui-monospace, 'DejaVu Sans Mono', monospace; letter-spacing: .14em;
+  .section { padding: 6px 12px; font: 600 var(--font-meta)/1 ui-monospace, 'DejaVu Sans Mono', monospace; letter-spacing: .14em;
              text-transform: uppercase; color: var(--muted); background: var(--bg);
              border-top: 2px solid var(--line); border-bottom: 1px solid var(--line-soft); }
   .rowtext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row.locked .name { color: var(--muted); }
-  .hint { font-size: 11px; color: var(--muted); }
-  .tag { font: 11px ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted); flex: none;
+  .hint { font-size: var(--font-meta); color: var(--muted); }
+  .tag { font: var(--font-meta) ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted); flex: none;
          border: 1px solid var(--line-soft); padding: 1px 5px; }
   .tag.bad { color: #fff; background: var(--bad); border-color: var(--bad); }
   .tag.warn { color: #fff; background: var(--warn); border-color: var(--warn); }
@@ -99,13 +113,14 @@
   .tabgroup.contains-active { border-bottom-color: var(--accent); }
   .tabgroup-toggle { display: flex; align-items: center; gap: 6px; min-height: 34px;
     padding: 0 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
-    cursor: pointer; font: 12px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; }
+    cursor: pointer; font: var(--font-label)/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; }
   .tabgroup-toggle:hover { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
   .group-label { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .group-count, .group-current { color: var(--muted); font-size: 11px; }
+  .group-count, .group-current { color: var(--muted); font-size: var(--font-meta); }
   .tabgroup-members { display: flex; align-items: stretch; }
   #tabbar { display: flex; align-items: stretch; background: var(--panel); border-bottom: 2px solid var(--line);
-            min-height: 42px; }
+            min-height: 42px; -webkit-app-region: drag; }
+  #tabbar button, #tabbar .tabgroup, #tabbar .tabgroup * { -webkit-app-region: no-drag; }
   #tabs { flex: 1; min-width: 0; display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden; padding: 6px 6px 0; gap: 0; }
   /* + stays pinned at the end of the bar while the tab strip scrolls */
   #addtab { flex: none; width: 44px; margin: 6px 6px 0 0; align-self: flex-end; min-height: 34px; font-size: 20px;
@@ -147,7 +162,7 @@
            min-height: 30px; padding-left: 8px; gap: 8px; }
   .pane.focused .phead { border-bottom-color: var(--accent); }
   .plabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-            font: 600 12px/1 ui-monospace, 'DejaVu Sans Mono', monospace; }
+            font: 600 var(--font-label)/1 ui-monospace, 'DejaVu Sans Mono', monospace; }
   .pbtn { flex: none; align-self: stretch; min-width: 32px; min-height: 30px; display: flex; align-items: center;
           justify-content: center; background: transparent; border: 0; border-left: 1px solid var(--line-soft);
           color: var(--muted); cursor: pointer; font-size: 16px; }
@@ -182,41 +197,49 @@
 
   /* workspace tree sidebar */
   #tree { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  #tree h1 { font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace; margin: 0; padding: 0 0 0 12px;
+  #tree h1 { font: 600 var(--font-label)/1 ui-monospace, 'DejaVu Sans Mono', monospace; margin: 0;
+             padding: 0 0 0 calc(12px + var(--titlebar-area-x)); -webkit-app-region: drag;
              letter-spacing: .12em; text-transform: uppercase; color: var(--muted); min-height: 44px;
              border-bottom: 2px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
   #tree h1 .hbtns { align-self: stretch; display: flex; }
+  #tree h1 button { -webkit-app-region: no-drag; }
   #treecollapse, #treeconfig { align-self: stretch; min-width: 44px; background: transparent; border: 0;
                   border-left: 1px solid var(--line-soft); font-size: 18px; cursor: pointer; }
   #treecollapse:hover, #treeconfig:hover, #treeopen:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   #treeopen { display: none; width: 34px; flex: none; background: var(--panel); border: 0;
               border-right: 2px solid var(--line); cursor: pointer; padding: 10px 0; }
-  #treeopen span { writing-mode: vertical-rl; font: 600 11px/1 ui-monospace, 'DejaVu Sans Mono', monospace;
+  #treeopen span { writing-mode: vertical-rl; font: 600 var(--font-meta)/1 ui-monospace, 'DejaVu Sans Mono', monospace;
                    letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
   body.tree-collapsed #tree { display: none; }
   body.tree-collapsed #treeopen { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; }
   body.tree-collapsed #treeopen span { writing-mode: horizontal-tb; margin: 0; flex: 1; text-align: left; }
   #treemsg:empty { display: none; }
-  #treemsg { padding: 6px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); word-break: break-word; }
+  #treemsg { padding: 6px 12px; font-size: var(--font-label); color: var(--muted); border-bottom: 1px solid var(--line); word-break: break-word; }
   #treemsg.bad { color: var(--bad); }
-  #treelist { overflow: auto; flex: 1; background: var(--bg); }
+  #treelist { overflow-y: auto; overflow-x: hidden; flex: 1; background: var(--bg);
+              scrollbar-color: var(--line) var(--bg); scrollbar-width: thin; }
+  #treelist::-webkit-scrollbar { width: 12px; }
+  #treelist::-webkit-scrollbar:horizontal { height: 0; }
+  #treelist::-webkit-scrollbar-track { background: var(--bg); border-left: 1px solid var(--line-soft); }
+  #treelist::-webkit-scrollbar-thumb { background: var(--line); border: 3px solid var(--bg); }
+  #treelist::-webkit-scrollbar-thumb:hover { background: var(--accent); }
   .noderow { display: flex; border-bottom: 1px solid var(--line-soft); }
   .node { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 34px; text-align: left;
           background: transparent; border: 0; cursor: pointer; padding-right: 8px; user-select: none; }
   .node:hover, .noderow.menuopen .node { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  .node .caret { width: 16px; flex: none; text-align: center; color: var(--muted); font-size: 11px; }
+  .node .caret { width: 18px; flex: none; text-align: center; color: var(--muted); font-size: var(--font-body); line-height: 1; }
   .terminal-count[hidden] { display: none; }
   .node .nname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .node.isroot .nname { font: 600 12px/1.2 ui-monospace, 'DejaVu Sans Mono', monospace; }
+  .node.isroot .nname { font: 600 var(--font-body)/1.2 ui-monospace, 'DejaVu Sans Mono', monospace; }
   .more { flex: none; min-width: 36px; background: transparent; border: 0; border-left: 1px solid var(--line-soft);
           color: var(--muted); cursor: pointer; font-size: 16px; }
   .more:hover { background: var(--accent); color: #fff; }
-  .nodeerr { padding: 4px 12px; font-size: 11px; color: var(--bad); border-bottom: 1px solid var(--line-soft); }
+  .nodeerr { padding: 4px 12px; font-size: var(--font-meta); color: var(--bad); border-bottom: 1px solid var(--line-soft); }
   /* context menu: a framed box, every item a boxed target */
   #menu { position: fixed; z-index: 20; width: 320px; max-width: calc(100vw - 8px); max-height: calc(100dvh - 8px); overflow-y: auto; background: var(--panel);
           border: 2px solid var(--line); box-shadow: 4px 4px 0 rgba(0,0,0,.25); }
   #menu[hidden] { display: none; }
-  #menu .menuhead { padding: 7px 10px; font: 11px/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
+  #menu .menuhead { padding: 7px 10px; font: var(--font-meta)/1.3 ui-monospace, 'DejaVu Sans Mono', monospace; color: var(--muted);
                     border-bottom: 1px solid var(--line); word-break: break-all; }
   #menu button { display: flex; width: 100%; justify-content: space-between; gap: 12px; align-items: center;
                  min-height: 40px; padding: 0 12px; text-align: left; background: var(--bg); border: 0;
@@ -227,8 +250,8 @@
   #menu button:disabled { color: var(--muted); cursor: not-allowed; }
   #menu button:focus-visible .hint, #menu button:hover:not(:disabled) .hint { color: inherit; }
   #menu .session-action .rowtext { overflow-wrap: anywhere; }
-  #menu .hint2 { font-size: 11px; opacity: .8; }
-  #menu .menunote { padding: 10px 12px; font-size: 12px; color: var(--muted); }
+  #menu .hint2 { font-size: var(--font-meta); opacity: .8; }
+  #menu .menunote { padding: 10px 12px; font-size: var(--font-label); color: var(--muted); }
   /* terminal rows in the rail: row + a boxed end button */
   .rowwrap { display: flex; border-bottom: 1px solid var(--line-soft); }
   .rowwrap .row { border-bottom: 0; flex: 1; min-width: 0; width: auto; }
@@ -251,6 +274,14 @@
 </style>
 </head>
 <body>
+  <nav id="desktopmenubar" aria-label="application menu">
+    <button type="button" data-menu="File" aria-haspopup="menu">File</button>
+    <button type="button" data-menu="Edit" aria-haspopup="menu">Edit</button>
+    <button type="button" data-menu="View" aria-haspopup="menu">View</button>
+    <button type="button" data-menu="Terminal" aria-haspopup="menu">Terminal</button>
+    <button type="button" data-menu="Window" aria-haspopup="menu">Window</button>
+    <button type="button" data-menu="Help" aria-haspopup="menu">Help</button>
+  </nav>
   <div id="sidebar">
   <nav id="tree" aria-label="workspace">
     <h1><span>workspace</span><span class="hbtns"><button id="treeconfig" type="button" title="Edit launchers" aria-label="Edit launchers">⚙</button><button id="treecollapse" type="button" title="collapse workspace" aria-label="collapse workspace">‹</button></span></h1>

@@ -20,7 +20,7 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-24.04
-    # Electron binary download + the end-to-end suite on a virtual display.
+    # Electron binary download (scripts/ci-local.sh fetches it) + the end-to-end suite on a virtual display.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,8 +28,8 @@ jobs:
           persist-credentials: false
           # Full history: the size-budget ratchet is compared with the merge base.
           fetch-depth: 0
-      - name: Install tmux, Xvfb and icewm (the launcher test needs a real tmux; the e2e suite runs Electron on a private virtual display with a window manager)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux xvfb icewm
+      - name: Install tmux, Xvfb, icewm and xprop (the launcher test needs a real tmux; the e2e suite runs Electron on a private virtual display with a window manager, and probes its readiness with xprop)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux xvfb icewm x11-utils
       # ubuntu-24.04 blocks unprivileged user namespaces, which Chromium's sandbox needs.
       # Relax the runner instead of launching Electron with --no-sandbox.
       - name: Allow Chromium's sandbox (unprivileged user namespaces)

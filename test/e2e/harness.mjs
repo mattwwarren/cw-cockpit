@@ -8,8 +8,8 @@
 //   await c.close();
 //
 // Every resource is registered the moment it exists and released on any failure path, on close(),
-// and (synchronously) when the test process exits, so a crashed run leaks no Xvfb, window manager,
-// Electron, tmux server or temp dir.
+// and (synchronously) when the test process exits or is sent SIGINT/SIGTERM, so a crashed or
+// interrupted run leaks no Xvfb, window manager, Electron, tmux server (socket included) or temp dir.
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -23,6 +23,10 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const RESULTS_DIR = join(REPO_ROOT, "test-results");
 const STEP_TIMEOUT_MS = 20_000;
 const LOG_TAIL_LINES = 40;
+const WM_READY_TIMEOUT_MS = 10_000;
+// Inherited variables that would point the app at the operator's own session, storage or tooling.
+const DROPPED_ENV =
+  /^(COCKPIT_|ELECTRON_)|^(NODE_OPTIONS|DBUS_SESSION_BUS_ADDRESS|XAUTHORITY|WAYLAND_DISPLAY|TMUX|TMUX_PANE)$/;
 
 const NO_XVFB = "e2e needs Xvfb: install xorg-x11-server-Xvfb (Fedora/openSUSE) or xvfb (Debian/Ubuntu)";
 const NO_WM = "e2e needs a window manager: install icewm (or openbox)";
@@ -127,15 +131,33 @@ async function startXvfb() {
   return { child, display: `:${display}`, tail };
 }
 
-/** Starts icewm (else openbox) on the display and waits until X accepts a client from it. */
+/**
+ * Starts icewm (else openbox) and waits until it is the display's window manager. Readiness is
+ * probed with `xprop -root _NET_SUPPORTING_WM_CHECK`, which a running EWMH window manager sets.
+ * xprop is not part of every minimal install (Debian: x11-utils); without it there is no reliable
+ * probe, so the fallback is a bounded one-second wait plus a check that the WM did not die.
+ */
 async function startWindowManager(/** @type {NodeJS.ProcessEnv} */ env) {
   const wm = ["icewm", "openbox"].find(onPath);
   if (!wm) throw new Error(NO_WM);
   const child = spawn(wm, [], { env, stdio: ["ignore", "pipe", "pipe"] });
   const tail = tailOf(child);
-  await sleep(300);
-  if (child.exitCode !== null) throw new Error(`${wm} exited (code ${child.exitCode}) on ${env.DISPLAY}\n${tail()}`);
-  return { child, name: wm };
+  const died = () => new Error(`${wm} exited (code ${child.exitCode}) on ${env.DISPLAY}\n${tail()}`);
+  if (!onPath("xprop")) {
+    await sleep(1000);
+    if (child.exitCode !== null) throw died();
+    return { child, name: wm };
+  }
+  const deadline = Date.now() + WM_READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw died();
+    const probe = spawnSync("xprop", ["-root", "_NET_SUPPORTING_WM_CHECK"], { env, encoding: "utf8" });
+    if (probe.status === 0 && /window id/.test(probe.stdout)) return { child, name: wm };
+    await sleep(100);
+  }
+  throw new Error(
+    `${wm} did not become the window manager of ${env.DISPLAY} in ${WM_READY_TIMEOUT_MS / 1000}s\n${tail()}`,
+  );
 }
 
 /** Writes the temp workspace, launcher config, server config and Electron storage dir. */
@@ -148,6 +170,10 @@ function makeTempHome(/** @type {Record<string, any>} */ opts) {
   const servers = join(dir, "servers.json");
   const userData = join(dir, "userData");
   mkdirSync(userData);
+  // tmux keeps its sockets in $TMUX_TMPDIR/tmux-<uid>/. Inside the temp dir they die with it and
+  // never show up in the operator's /run/tmux/<uid> (kill-server leaves the socket file behind).
+  const tmuxDir = join(dir, "tmux");
+  mkdirSync(tmuxDir);
   writeFileSync(
     config,
     JSON.stringify({
@@ -170,7 +196,7 @@ function makeTempHome(/** @type {Record<string, any>} */ opts) {
       },
     );
   }
-  return { dir, workspace, config, servers, userData, stubs };
+  return { dir, workspace, config, servers, userData, stubs, tmuxDir };
 }
 
 /** The test file's name without `.e2e.mjs`, so screenshots group by suite. */
@@ -186,6 +212,7 @@ function suiteName() {
  *   root: string,
  *   tmuxSocket: string,
  *   shot: (name: string) => Promise<string>,
+ *   waitForTerminal: (pattern: RegExp, timeoutMs?: number) => Promise<string>,
  *   close: () => Promise<void>,
  * }>}
  */
@@ -204,7 +231,15 @@ export async function launchCockpit(opts = {}) {
     }
   };
   process.once("exit", onExit);
-  cleanup.add("exit hook", () => void process.off("exit", onExit));
+  // A terminated test run must still release everything: process.exit() runs the 'exit' handler.
+  const onSignal = (/** @type {NodeJS.Signals} */ signal) => process.exit(128 + (signal === "SIGINT" ? 2 : 15));
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  cleanup.add("exit hook", () => {
+    process.off("exit", onExit);
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+  });
 
   try {
     const home = makeTempHome(opts);
@@ -221,13 +256,17 @@ export async function launchCockpit(opts = {}) {
     exitHooks.push(() => void xvfb.child.kill("SIGKILL"));
 
     const tmuxSocket = `cockpit-e2e-${process.pid}-${randomBytes(3).toString("hex")}`;
-    const killTmux = () => void spawnSync("tmux", ["-u", "-L", tmuxSocket, "kill-server"], { stdio: "ignore" });
+    const tmuxEnv = { ...process.env, TMUX_TMPDIR: home.tmuxDir };
+    /** @param {string[]} args */
+    const tmux = (args) => spawnSync("tmux", ["-u", "-L", tmuxSocket, ...args], { env: tmuxEnv, encoding: "utf8" });
+    const killTmux = () => void tmux(["kill-server"]);
     cleanup.add("tmux server", killTmux);
     exitHooks.push(killTmux);
 
-    const { WAYLAND_DISPLAY: _wayland, TMUX: _tmux, TMUX_PANE: _pane, ...inherited } = process.env;
+    const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !DROPPED_ENV.test(key)));
     const env = {
       ...inherited,
+      TMUX_TMPDIR: home.tmuxDir,
       PATH: `${home.stubs}${delimiter}${process.env.PATH ?? ""}`,
       DISPLAY: xvfb.display,
       COCKPIT_DESKTOP_PORT: "0",
@@ -287,6 +326,19 @@ export async function launchCockpit(opts = {}) {
         const path = join(dir, `${name}.png`);
         await page.screenshot({ path });
         return path;
+      },
+      async waitForTerminal(pattern, timeoutMs = 10_000) {
+        const deadline = Date.now() + timeoutMs;
+        let text = "";
+        do {
+          const names = tmux(["list-sessions", "-F", "#{session_name}"]).stdout.split("\n").filter(Boolean);
+          text = names.map((name) => tmux(["capture-pane", "-p", "-t", `=${name}:`]).stdout).join("\n");
+          if (pattern.test(text)) return text;
+          await sleep(100);
+        } while (Date.now() < deadline);
+        throw new Error(
+          `terminal never showed ${pattern} within ${timeoutMs}ms; screen was:\n${text || "(no sessions)"}`,
+        );
       },
       async close() {
         if (closed) return;

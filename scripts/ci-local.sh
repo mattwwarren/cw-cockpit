@@ -33,6 +33,10 @@ run() {
 # node_modules or .venv (CI relies on these steps too: one place, no drift).
 run "install: node deps (frozen lockfile)" pnpm install --frozen-lockfile
 run "install: python deps (frozen lockfile)" uv sync --frozen
+# Electron 45 has no install script: pnpm leaves node_modules/electron without a binary and the
+# first launch would download it inside the e2e harness's launch timeout. Fetch it here instead
+# (verified on a fresh frozen install under pnpm 11; a no-op when already installed).
+run "install: electron binary" node node_modules/electron/install.js
 
 run "no suppression comments" scripts/check-no-suppressions.sh
 run "size budget (<=400 lines, shrink-only ratchet)" node scripts/check-size-budget.mjs

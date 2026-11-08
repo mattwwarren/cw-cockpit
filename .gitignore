@@ -4,3 +4,4 @@ node_modules/
 .cw/
 .claude/worktrees/
 .superpowers/
+test-results/

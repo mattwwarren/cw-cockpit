@@ -200,8 +200,20 @@ wait, or pin the previous release.
 Actions are pinned to commit SHAs; `uv` and Node are pinned in the workflow
 (`.node-version`).
 
-**Not covered by the gate:** the Electron shell. It needs a display, so it is a
-manual pre-release check: `COCKPIT_SMOKE=1 pnpm desktop` (add
+**End-to-end suite (part of the gate):** `pnpm test:e2e` drives the real Electron
+shell with `playwright-core` on a private Xvfb display with a window manager
+(`icewm`, else `openbox`; it needs both installed and never uses your own display),
+with a temp workspace, temp launcher config, its own tmux server and its own
+Electron storage (`COCKPIT_USER_DATA`), so it cannot touch your sessions, config
+or saved layout. `claude` and `cw` are replaced by failing stubs, so your real
+sessions never appear. It checks boot, the config editor and launching a terminal,
+runs an `axe-core` scan (serious/critical WCAG 2.x A/AA violations fail), and writes
+screenshots to `test-results/` (git-ignored) for review. Violations that already
+existed are recorded in `test/e2e/axe-allowlist.json`, which may only shrink
+(compared with the merge base by `scripts/check-ratchets.mjs`).
+
+**Still manual:** anything the suite does not exercise, plus real `claude` / `cw`
+integration and macOS. As a pre-release check, `COCKPIT_SMOKE=1 pnpm desktop` (add
 `COCKPIT_SHOT=/tmp/shot.png` to save a screenshot) must print a `SMOKE` line with
 `rows`, `clients`, `tree` and `cw=[cw: ok ...]`.
 

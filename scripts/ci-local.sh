@@ -4,9 +4,11 @@
 #
 #   scripts/ci-local.sh
 #
-# Needs: node, pnpm, uv and tmux. tmux is REQUIRED: the launcher integration test
-# skips itself when tmux is missing, and a gate that silently skips a test is not
-# a gate, so the preflight below refuses to run without it.
+# Needs: node, pnpm, uv, tmux, plus Xvfb and a window manager (icewm or openbox): the e2e
+# suite runs Electron on a private X display and fails loudly without them.
+# tmux is REQUIRED: the launcher integration test skips itself when tmux is missing, and
+# a gate that silently skips a test is not a gate, so the preflight below refuses to run
+# without it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,6 +36,7 @@ run "install: python deps (frozen lockfile)" uv sync --frozen
 
 run "no suppression comments" scripts/check-no-suppressions.sh
 run "size budget (<=400 lines, shrink-only ratchet)" node scripts/check-size-budget.mjs
+run "ratchets (axe allowlist may only shrink)" node scripts/check-ratchets.mjs
 run "design tokens (raw values only in tokens.css)" node scripts/check-design-tokens.mjs
 run "layering (lib <- core <- features <- app)" node scripts/check-layering.mjs
 run "uv lockfile is current" uv lock --check
@@ -44,5 +47,6 @@ run "ruff: lint" uv run ruff check .
 run "ruff: format" uv run ruff format --check .
 run "mypy --strict" uv run mypy
 run "tests" pnpm test
+run "e2e: electron flows + axe (hermetic)" pnpm test:e2e
 
 printf '\nGATE PASSED\n'

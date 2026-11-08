@@ -16,6 +16,9 @@ import { parsePreferredPort, pickPort } from "./ports.mjs";
 // Not a top-level await: Electron holds 'ready' until an ESM entry finishes evaluating, so
 // awaiting whenReady() at the top level never resolves.
 async function main() {
+  // Tests point Electron's storage (layout, cookies, caches) at a temp dir so they never read or
+  // clobber the operator's. Must run before 'ready': the path is fixed once the app is ready.
+  if (process.env.COCKPIT_USER_DATA) app.setPath("userData", process.env.COCKPIT_USER_DATA);
   await app.whenReady();
 
   // A stable port keeps the window's origin, and so its saved pane layout, across launches

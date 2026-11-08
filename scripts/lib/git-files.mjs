@@ -43,3 +43,27 @@ export function readTree(pathspecs, keep = () => true) {
   }
   return files;
 }
+
+const git = (/** @type {string[]} */ ...args) =>
+  execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+/**
+ * A JSON ratchet file as it was at the merge base with origin/main; null when it did not exist
+ * there yet (bootstrap). Fails closed (exit 2) when the merge base or the file cannot be read.
+ * @param {string} path repo-relative path of the ratchet file
+ * @returns {any}
+ */
+export function readJsonAtMergeBase(path) {
+  let base = "";
+  try {
+    base = git("merge-base", "HEAD", "origin/main").trim();
+  } catch {
+    cannotRun(`cannot find the merge base to check ${path} against; fetch origin/main`);
+  }
+  try {
+    if (!git("ls-tree", base, "--", path).trim()) return null;
+    return JSON.parse(git("show", `${base}:${path}`));
+  } catch (err) {
+    return cannotRun(`cannot read ${path} at merge base ${base}: ${err.message.split("\n")[0]}`);
+  }
+}

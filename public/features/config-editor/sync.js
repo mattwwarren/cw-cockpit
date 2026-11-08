@@ -91,9 +91,12 @@ export function createSync(store) {
     clearTimeout(timer);
     round++;
     store.setSaving(true);
+    // What is sent is what gets marked saved; the operator may keep typing while the request runs.
+    const sentText = store.text();
+    const sentDoc = structuredClone(store.s.doc);
     try {
-      await postJson(mode.endpoint, { text: store.text() });
-      if (!closed) store.markSaved();
+      await postJson(mode.endpoint, { text: sentText });
+      if (!closed) store.markSaved(sentText, sentDoc);
       window.dispatchEvent(new CustomEvent(mode.savedEvent));
       return true;
     } catch (error) {

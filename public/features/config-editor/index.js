@@ -65,15 +65,29 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   });
   body.append(list.root, detail.root);
 
+  // The visible status changes with every validation cycle; screen readers are told only about results.
   const status = el("div", "ce-status");
-  status.setAttribute("role", "status");
-  const revert = button("Revert", { onClick: () => store.revert() });
+  const live = el("div", "ce-sr");
+  live.setAttribute("role", "status");
+  let announced = "";
+  /** @param {string} text */
+  const announce = (text) => {
+    if (!text || text === announced) return;
+    announced = text;
+    live.textContent = text;
+  };
+  const revert = button("Revert", {
+    onClick() {
+      store.revert();
+      list.focusSelected(); // Revert disables itself: keep focus somewhere useful
+    },
+  });
   const close = button("Close", { onClick: () => closeOrAsk() });
   const save = button("Save", { className: "ce-primary", onClick: () => void doSave() });
   const actions = el("div", "ce-actions");
   actions.append(revert, close, save);
   const foot = el("footer", "ce-foot");
-  foot.append(status, actions);
+  foot.append(status, live, actions);
 
   // ---- the discard question ----
   const ask = el("dialog", "ce-ask");
@@ -125,20 +139,28 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     banner.hidden = parts.length === 0;
   }
 
+  /** The footer's result line. Transient states ("Checking…") are shown but never announced. */
   function paintStatus() {
     const { validity, problems, saving, saveError, offline, justSaved } = store.s;
     status.dataset.validity = saving ? "saving" : validity;
-    if (saving) return void status.replaceChildren("Saving…");
-    if (saveError) return void status.replaceChildren(saveError);
-    if (validity === "checking" || validity === "pending") return void status.replaceChildren("Checking…");
-    if (validity === "offline") return void status.replaceChildren(offline);
-    if (validity === "invalid") {
-      const label = problems.count > 0 ? problemsText(problems.count) : "Not valid";
-      const jump = button(label, { className: "ce-problems", onClick: showFirstProblem });
+    /** @type {string | HTMLElement} */
+    let shown = "";
+    let say = "";
+    if (saving) shown = say = "Saving…";
+    else if (saveError) shown = say = saveError;
+    else if (validity === "checking" || validity === "pending") shown = "Checking…";
+    else if (validity === "offline") shown = say = offline;
+    else if (validity === "invalid") {
+      say = problems.count > 0 ? problemsText(problems.count) : "Not valid";
+      const jump = button(say, { className: "ce-problems", onClick: showFirstProblem });
       jump.title = "Go to the first problem";
-      return void status.replaceChildren(jump);
+      shown = jump;
+    } else {
+      say = store.dirty() ? "Ready to save" : justSaved ? "Saved" : "";
+      shown = say || "No changes";
     }
-    status.replaceChildren(store.dirty() ? "Ready to save" : justSaved ? "Saved" : "No changes");
+    status.replaceChildren(shown);
+    announce(say);
   }
 
   function paintMeta() {

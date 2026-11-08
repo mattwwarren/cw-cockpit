@@ -301,6 +301,7 @@ export function duplicateItem(doc, key, modeName) {
  */
 export function removeItem(doc, key, modeName) {
   const index = doc.items.findIndex((i) => i.key === key);
+  if (index < 0) return null;
   const [removed] = doc.items.splice(index, 1);
   if (!removed) return null;
   if (!MODES[modeName].hasDefault || doc.default !== removed.id) return { index, newDefault: null };

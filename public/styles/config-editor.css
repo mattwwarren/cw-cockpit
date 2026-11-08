@@ -192,3 +192,15 @@
 .ce-ask .ce-actions {
   justify-content: flex-end;
 }
+
+/* text for screen readers only (the footer's result announcements) */
+.ce-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

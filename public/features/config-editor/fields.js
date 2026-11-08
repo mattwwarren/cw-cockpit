@@ -97,8 +97,9 @@ export function field({ label, hint, control }) {
 }
 
 /** Error text for something that is not a single field (the whole item, the whole file). */
-export function errorBlock() {
+export function errorBlock(id = uid("ce-errs")) {
   const root = el("ul", "ce-errors ce-errors-block");
+  root.id = id;
   return { root, setErrors: (/** @type {string[]} */ messages) => paintErrors(root, messages) };
 }
 
@@ -124,12 +125,14 @@ export function advanced({ summary, meta, open, onToggle, children }) {
  * Move up / Move down) buttons, plus an Add button. `rows` is edited in place.
  * @param {{
  *   name: string, rows: Record<string, string>[], columns: { key: string, suffix?: string, placeholder?: string, mono?: boolean }[],
- *   reorder: boolean, addLabel: string, onChange: () => void,
+ *   reorder: boolean, addLabel: string, onChange: () => void, errorsId?: string,
  * }} opts  name: what one row is called ("argument", "variable"); rows are labelled "Argument 1", "Variable 1 name"...
- * @returns {{ root: HTMLElement, focusRow: (index: number) => void }}
+ * @returns {{ root: HTMLElement, focusRow: (index: number) => void, setInvalid: (invalid: boolean) => void }}
+ * errorsId (optional): the id of the error list for these rows; every input is described by it, and setInvalid marks them aria-invalid
  */
-export function rowEditor({ name, rows, columns, reorder, addLabel, onChange }) {
+export function rowEditor({ name, rows, columns, reorder, addLabel, onChange, errorsId }) {
   const root = el("div", "ce-rows");
+  let invalid = false;
   const list = el("div", "ce-rowlist");
   const noun = name.charAt(0).toUpperCase() + name.slice(1);
   const add = button(addLabel, { className: "ce-add" });
@@ -146,6 +149,14 @@ export function rowEditor({ name, rows, columns, reorder, addLabel, onChange }) 
     const [row] = rows.splice(from, 1);
     if (row) rows.splice(to, 0, row);
   };
+
+  function markInputs() {
+    for (const input of list.querySelectorAll("input")) {
+      if (errorsId) input.setAttribute("aria-describedby", errorsId);
+      if (invalid) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    }
+  }
 
   function draw() {
     list.replaceChildren(
@@ -200,6 +211,7 @@ export function rowEditor({ name, rows, columns, reorder, addLabel, onChange }) 
         return line;
       }),
     );
+    markInputs();
   }
 
   add.addEventListener("click", () => {
@@ -209,5 +221,12 @@ export function rowEditor({ name, rows, columns, reorder, addLabel, onChange }) 
     focusRow(rows.length - 1);
   });
   draw();
-  return { root, focusRow };
+  return {
+    root,
+    focusRow,
+    setInvalid(/** @type {boolean} */ value) {
+      invalid = value;
+      markInputs();
+    },
+  };
 }

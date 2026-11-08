@@ -48,7 +48,8 @@ export function createStore(modeName) {
     /** @type {import("../../lib/config-doc.js").Doc} */
     baselineDoc: { root: "", default: "", items: [], extras: {} },
     baselineText: "",
-    forceDirty: false, // a new file, or a recovered one: saving is meaningful even if nothing was edited
+    forceDirty: false, // an unreadable file was replaced by defaults: saving is meaningful even if nothing was edited
+    epoch: 0, // bumped when the document is replaced wholesale (load, Revert)
     recovery: "", // what was replaced by defaults when the file was read
     selected: GENERAL,
     view: /** @type {"list" | "detail"} */ ("list"),
@@ -117,7 +118,8 @@ export function createStore(modeName) {
       s.path = path;
       s.exists = exists;
       s.recovery = recovery;
-      s.forceDirty = !exists || !!recovery;
+      s.forceDirty = !!recovery; // a merely missing file is a pristine first run, not an unsaved change
+      s.epoch++;
       s.status = "ready";
       s.selected = doc.items.find((i) => i.id === doc.default)?.key ?? doc.items[0]?.key ?? GENERAL;
       recomputeProblems();
@@ -219,6 +221,7 @@ export function createStore(modeName) {
 
     revert() {
       s.doc = structuredClone(s.baselineDoc);
+      s.epoch++;
       s.notice = "";
       if (s.selected !== GENERAL && !s.doc.items.some((i) => i.key === s.selected)) s.selected = GENERAL;
       structural();
@@ -251,15 +254,22 @@ export function createStore(modeName) {
       s.offline = message;
       emit("meta");
     },
-    /** A save went through: what is on screen is now what is on disk. */
-    markSaved() {
-      s.baselineDoc = structuredClone(s.doc);
-      s.baselineText = text();
+    /**
+     * A save went through: what was SENT is now what is on disk. Edits made while it was in flight
+     * stay unsaved, so the baseline is the sent text and document, never the current ones.
+     * Ids are fixed once saved: they stop following the name.
+     * @param {string} sentText @param {import("../../lib/config-doc.js").Doc} sentDoc
+     */
+    markSaved(sentText, sentDoc) {
+      const sent = new Set(sentDoc.items.map((i) => i.key));
+      for (const item of [...s.doc.items, ...sentDoc.items]) if (sent.has(item.key)) item.idAuto = false;
+      s.baselineDoc = sentDoc;
+      s.baselineText = sentText;
       s.forceDirty = false;
       s.exists = true;
       s.recovery = "";
       s.saving = false;
-      s.justSaved = true;
+      s.justSaved = !dirty();
       emit("meta");
     },
     /** @param {boolean} saving @param {string} [error] */

@@ -19,6 +19,7 @@ export function createDetail(store, { onBack }) {
   const root = el("section", "ce-detail");
   /** The command an item had before it was switched to a login shell, so switching back restores it. */
   const remembered = new Map();
+  let epoch = -1;
   /** @type {Record<string, { setErrors: (messages: string[]) => void }>} */
   let fields = {};
   /** @type {{ root: HTMLElement, setErrors: (messages: string[]) => void } | null} */
@@ -170,8 +171,10 @@ export function createDetail(store, { onBack }) {
     const labelId = uid("ce-env");
     const label = el("span", "ce-label", "Environment variables");
     label.id = labelId;
+    const errors = errorBlock(uid("ce-env-errors"));
     const rows = rowEditor({
       name: "variable",
+      errorsId: errors.root.id,
       rows: item.env,
       columns: [
         { key: "name", suffix: "name", placeholder: "NAME" },
@@ -186,8 +189,12 @@ export function createDetail(store, { onBack }) {
     });
     rows.root.setAttribute("role", "group");
     rows.root.setAttribute("aria-labelledby", labelId);
-    const errors = errorBlock();
-    fields.env = errors;
+    fields.env = {
+      setErrors(messages) {
+        errors.setErrors(messages);
+        rows.setInvalid(messages.length > 0);
+      },
+    };
     group.append(label, el("p", "ce-hint", "Set for this command only."), errors.root, rows.root);
     fields.id = idField;
     repaintItem = () => {
@@ -279,6 +286,11 @@ export function createDetail(store, { onBack }) {
   }
 
   function render() {
+    // A wholesale replacement of the document (load, Revert) forgets what an item used to run.
+    if (epoch !== store.s.epoch) {
+      epoch = store.s.epoch;
+      remembered.clear();
+    }
     advancedEl = null;
     repaintItem = () => {};
     const item = store.selectedItem();

@@ -90,9 +90,10 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   actions. `index.js` builds the dialog and owns closing; `state.js` is the editor state, `createEditorState` (document,
   selection, validation verdict; no DOM or network); `sync.js` talks to `/api/config` and
   `/api/server-config`; `list.js` and `detail.js` draw the two sides; `fields.js` holds the shared
-  form pieces (buttons, labelled fields with errors, the Advanced disclosure, editable rows). The
+  form pieces (buttons, labelled fields with errors, the Advanced disclosure, environment rows). The
   pure parts live in `lib/config-doc.js` (read, write and edit the document), `lib/config-problems.js`
-  (place the server's problem strings on fields) and `lib/command-line.js` (the "Will run:" quoting).
+  (place the server's problem strings on fields) and `lib/command-line.js` (argument tokenization and
+  the "Will run:" quoting).
 - `public/styles/`: `tokens.css` (the only home of raw values), `base.css`, then one
   file per component (`tabs.css`, `panes.css`, `sidebar.css`, `tree.css`, `menu.css`,
   `menubar.css`, `servers.css`, `keys.css`, `responsive.css`, and `controls.css`: the shared glyph button

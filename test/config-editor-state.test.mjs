@@ -48,6 +48,24 @@ test("an edit made while Save is in flight stays unsaved", () => {
   assert.equal(editor.s.doc.items[0]?.label, "First", "Revert goes back to what was actually saved");
 });
 
+test("an unfinished argument draft stays visible, dirty and invalid without changing argv", () => {
+  const editor = loaded();
+  const item = /** @type {any} */ (editor.s.doc.items[0]);
+  editor.setArguments(item, "--name 'unfinished", null, "Close the single quote.");
+  assert.equal(editor.argumentText(item, "fallback"), "--name 'unfinished");
+  assert.deepEqual(item.command, ["alpha"], "invalid text does not replace the last parseable command");
+  assert.equal(editor.dirty(), true);
+  assert.equal(editor.s.problems.items[item.key]?.arguments?.[0], "Close the single quote.");
+  assert.equal(editor.s.problems.count, 1);
+  assert.equal(editor.canSave(), false);
+
+  editor.setArguments(item, "--name finished", ["--name", "finished"]);
+  editor.setVerdict([], true);
+  assert.deepEqual(item.command, ["alpha", "--name", "finished"]);
+  assert.equal(editor.s.problems.count, 0);
+  assert.equal(editor.canSave(), true);
+});
+
 test("a saved item's id stops following its name", () => {
   const editor = loaded();
   const item = editor.add();

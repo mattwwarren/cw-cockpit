@@ -302,7 +302,7 @@ async function handleLauncherApi(req, res, url) {
           id: s.id,
           label: s.label,
           path: s.path,
-          available: await commandAvailable(s.command),
+          available: await commandAvailable(s.command, { cwd: (await resolveInRoot(cfg.root, s.path)).abs }),
         })),
       );
       sendJson(res, 200, { root: cfg.root, servers, warnings: cfg.warnings, shellAccess: SHELL_ACCESS });
@@ -314,8 +314,8 @@ async function handleLauncherApi(req, res, url) {
       const preset = cfg.servers.find((s) => s.id === body.server);
       if (!preset) throw new RequestError(`unknown server command ${JSON.stringify(body.server)}`);
       const { abs } = await resolveInRoot(cfg.root, preset.path);
-      if (!(await commandAvailable(preset.command)))
-        throw new RequestError(`${preset.command?.[0]} was not found on PATH`);
+      if (!(await commandAvailable(preset.command, { cwd: abs })))
+        throw new RequestError(`${preset.command?.[0]} was not found on PATH or in the project directory`);
       sendJson(res, 200, await tmux.launch({ cwd: abs, launcher: preset, purpose: "server" }));
     } else if (path === "/api/server-config" && req.method !== "POST") {
       requireShellAccess();

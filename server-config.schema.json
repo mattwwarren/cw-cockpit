@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "cw-cockpit server commands",
-  "description": "Independent server command presets. Direct argv execution; paths are relative to root and may not escape it, including through symlinks.",
+  "description": "Independent server command presets. Commands use direct argv. Project directories are relative to root and may not escape it, including through symlinks.",
   "type": "object",
   "additionalProperties": false,
   "required": ["servers"],
@@ -40,7 +40,7 @@
           },
           "command": {
             "title": "Command and arguments",
-            "description": "Enter the program followed by its arguments. Each argument is passed directly; no shell is used.",
+            "description": "Enter a program from PATH or a path relative to Project directory, followed by its arguments. Each argument is passed directly; no shell is used.",
             "type": "array",
             "minItems": 1,
             "prefixItems": [

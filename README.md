@@ -122,7 +122,9 @@ it never falls back to agent launchers or a login shell. The initial list is emp
 See `servers.example.json` and `server-config.schema.json` for the JSON Schema.
 Each entry has an `id`, an argv `command`, optional `label` and `env`, and an optional
 `path` relative to its own workspace `root`. Paths must exist within that root,
-including after resolving symlinks. Use entries such as:
+including after resolving symlinks. A program name without a slash is looked up on
+`PATH`; a program path with a slash is resolved from that entry's project directory.
+Use entries such as:
 
 ```json
 {

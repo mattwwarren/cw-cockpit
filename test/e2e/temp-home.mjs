@@ -7,12 +7,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Writes the temp workspace, launcher config, server config and Electron storage dir.
- * Options: workspaceDirs, launchers, servers, cwFixtures. */
+ * Options: workspaceDirs, workspaceFiles, launchers, servers, cwFixtures. */
 export function makeTempHome(/** @type {Record<string, any>} */ opts) {
   const dir = mkdtempSync(join(tmpdir(), "cockpit-e2e-"));
   const workspace = join(dir, "workspace");
   mkdirSync(workspace);
   for (const sub of opts.workspaceDirs ?? []) mkdirSync(join(workspace, sub), { recursive: true });
+  for (const file of opts.workspaceFiles ?? []) {
+    const target = join(workspace, file.path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, file.content, { mode: file.mode ?? 0o644 });
+  }
   const config = join(dir, "config.json");
   const servers = join(dir, "servers.json");
   const userData = join(dir, "userData");

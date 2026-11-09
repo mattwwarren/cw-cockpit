@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, delimiter, isAbsolute, join, sep } from "node:path";
+import { basename, delimiter, isAbsolute, join, resolve, sep } from "node:path";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import { ENV_NAME_RE, ID_RE } from "./public/lib/identifiers.js";
 import { PURPOSE_SERVER, PURPOSE_TERMINAL } from "./public/lib/kinds.js";
@@ -108,14 +108,14 @@ export function expandHome(p, home = homedir()) {
 // the login shell, always available.
 /**
  * @param {string[] | null} command
- * @param {string} [pathEnv]
+ * @param {{pathEnv?: string, cwd?: string}} [opts]
  * @returns {Promise<boolean>}
  */
-export async function commandAvailable(command, pathEnv = process.env.PATH ?? "") {
+export async function commandAvailable(command, { pathEnv = process.env.PATH ?? "", cwd = process.cwd() } = {}) {
   if (command === null) return true;
   const bin = command[0];
   const candidates = bin.includes("/")
-    ? [bin]
+    ? [isAbsolute(bin) ? bin : resolve(cwd, bin)]
     : pathEnv
         .split(delimiter)
         .filter(Boolean)

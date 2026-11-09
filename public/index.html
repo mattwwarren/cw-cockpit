@@ -49,7 +49,7 @@
   </nav>
   <button id="treeopen" type="button" title="open workspace" aria-label="open workspace"><span>workspace</span> ›</button>
   <details id="cockpit">
-    <summary>Cockpit <span id="count" title="cw tickets and Claude sessions"></span></summary>
+    <summary class="panel-summary">Cockpit <span id="count" title="cw tickets and Claude sessions"></span></summary>
     <p class="cockpit-help">Monitor cw queues and Claude sessions. Select an attachable session to open it. Busy states are reported by Claude; usage limits and model progress are not verified.</p>
     <div id="cwstatus">cw: loading…</div>
     <div id="err"></div>
@@ -60,7 +60,7 @@
     <div id="tabbar"><button id="tabs-left" class="iconbtn iconbtn-boxed tabscroll" type="button" aria-label="Scroll tabs left" title="Scroll tabs left" hidden>‹</button><div id="tabs"></div><button id="tabs-right" class="iconbtn iconbtn-boxed tabscroll" type="button" aria-label="Scroll tabs right" title="Scroll tabs right" hidden>›</button><button id="addtab" class="iconbtn iconbtn-boxed" type="button" title="New tab: pick a launcher" aria-label="new tab">+</button></div>
     <div id="panes"><div id="empty">Pick a background session to attach.</div></div>
     <details id="servers">
-      <summary>Servers</summary>
+      <summary class="panel-summary">Servers</summary>
       <div id="servertools">
         <select id="servernew" aria-label="Start server" title="Start a configured server"><option value="">Start server…</option></select>
         <button id="serverconfig" class="iconbtn iconbtn-boxed" type="button" aria-label="Edit server commands" title="Edit server commands">⚙</button>

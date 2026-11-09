@@ -26,8 +26,18 @@ function setup() {
 }
 
 test("a main-scope registry id runs", () => {
-  const { actions, contents } = setup();
+  const { actions, contents, held } = setup();
+  assert.equal(actions.run("devtools"), true);
+  assert.equal(contents.toggleDevTools.mock.callCount(), 1);
+  assert.equal(held.length, 0, "devtools is not a leaving action: nothing to ask");
+});
+
+test("reload waits for the exit guard: unsaved editor changes are asked about before the page reloads", () => {
+  const { actions, contents, held } = setup();
   assert.equal(actions.run("reload"), true);
+  assert.equal(contents.reload.mock.callCount(), 0, "not reloaded until the guard lets go");
+  assert.equal(held.length, 1);
+  held[0]?.();
   assert.equal(contents.reload.mock.callCount(), 1);
 });
 

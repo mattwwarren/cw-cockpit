@@ -286,6 +286,9 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     if (!list.dismiss()) closeOrAsk();
   });
   dialog.addEventListener("close", () => {
+    // A quit or restart still waiting on the question must not hang: the editor is gone, so it
+    // keeps the app open (the same as "Keep editing"). After a Discard there is nobody left to answer.
+    answerExit(false);
     sync.dispose();
     dialog.remove();
     openDialog = null;

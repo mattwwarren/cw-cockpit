@@ -182,11 +182,19 @@ export function rowEditor({ name, rows, columns, reorder, addLabel, onChange, er
         if (reorder) {
           const up = button("↑", { className: "ce-icon", label: `Move ${name} ${n} up`, title: "Move up" });
           up.disabled = i === 0;
+          // After a move the row is redrawn and an arrow at the list's edge is disabled; focus the
+          // preferred arrow of the moved row if it is enabled, else the other one (never a disabled
+          // button, which would drop focus to the body).
+          const focusMoved = (/** @type {number} */ index, /** @type {"up" | "down"} */ preferred) => {
+            const [moveUp, moveDown] = list.querySelectorAll(".ce-row")[index]?.querySelectorAll(".ce-icon") ?? [];
+            const ordered = preferred === "up" ? [moveUp, moveDown] : [moveDown, moveUp];
+            ordered.find((b) => b instanceof HTMLButtonElement && !b.disabled)?.focus();
+          };
           up.addEventListener("click", () => {
             moveRow(i, i - 1);
             draw();
             onChange();
-            (list.querySelectorAll(".ce-row")[i - 1]?.querySelector(".ce-icon") ?? up).focus();
+            focusMoved(i - 1, "up");
           });
           const down = button("↓", { className: "ce-icon", label: `Move ${name} ${n} down`, title: "Move down" });
           down.disabled = i === rows.length - 1;
@@ -194,8 +202,7 @@ export function rowEditor({ name, rows, columns, reorder, addLabel, onChange, er
             moveRow(i, i + 1);
             draw();
             onChange();
-            const next = list.querySelectorAll(".ce-row")[i + 1]?.querySelectorAll(".ce-icon")[1];
-            (next instanceof HTMLElement ? next : down).focus();
+            focusMoved(i + 1, "down");
           });
           tools.append(up, down);
         }

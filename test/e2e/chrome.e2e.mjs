@@ -72,7 +72,9 @@ beforeEach(async () => {
 
 test("window controls are named buttons in the top row, sized, not draggable, with a focus ring", async () => {
   for (const name of ["Minimize", "Maximize", "Close"]) await button(name).waitFor();
-  const row = await c.page.evaluate(() => document.getElementById("desktopmenubar")?.getBoundingClientRect().height);
+  // The buttons fill the row's content box: its 1px bottom border is outside it, so compare with
+  // clientHeight (padding box), not getBoundingClientRect (border box).
+  const row = await c.page.evaluate(() => document.getElementById("desktopmenubar")?.clientHeight);
   for (const name of ["Minimize", "Maximize", "Close"]) {
     const facts = await button(name).evaluate((b) => {
       const rect = b.getBoundingClientRect();

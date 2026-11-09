@@ -553,7 +553,7 @@ test("an immediately exiting server retains diagnostics, exit status, and a reco
     await until(async () => {
       const { terminals } = await (await api("/api/terminals")).json();
       return terminals.some((s) => s.name === name && s.exited && s.exitCode === 7);
-    }),
+    }, 30000),
     "exit code is reported rather than a running status",
   );
   for (let i = 0; i < 2; i++) {

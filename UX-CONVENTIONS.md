@@ -13,7 +13,8 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
 - Ctrl+1…8 — jump to tab N; Ctrl+9 — last tab.
 - Ctrl+Shift+T — new tab (existing). Ctrl+Shift+W — close (detach) tab
   (existing).
-- Ctrl+Q — quit, **always**, including while a terminal is focused.
+- Ctrl+Q — quit, including while a terminal is focused. With unsaved config-editor changes it asks
+  first and waits for the answer (see Config editor below).
 - Ctrl+Alt+R — restart the cockpit (relaunch the app; tmux sessions survive).
 - Ctrl+= / Ctrl+- / Ctrl+0 — zoom in / out / reset.
 - Ctrl+, — edit launchers (existing).
@@ -109,7 +110,9 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
 - Quit (Ctrl+Q), Restart (Ctrl+Alt+R) and closing the window (the Close button, the window manager)
   with unsaved editor changes show the same "Discard changes?" question instead of leaving; Keep editing
   stays (a cancelled restart schedules no relaunch), Discard leaves. A page that does not answer within
-  1.5 s (wedged renderer) is left behind: Ctrl+Q always quits
+  1.5 s (wedged renderer) is left behind, so Ctrl+Q always quits in that case. Once the page has
+  shown the question it waits for the answer, with no timeout. Reload (Ctrl+Shift+R, View > Reload)
+  asks the same question and stays in the window when kept
   (`exit-guard.mjs`, `test/e2e/config-editor-exit.e2e.mjs`).
 - Revert in the stacked (narrow) layout moves focus to the form's heading, because the list is hidden
   there; wide, to the selected list item. The screen-reader status says a result again when it comes

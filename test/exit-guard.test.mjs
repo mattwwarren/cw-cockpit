@@ -173,3 +173,45 @@ test("the window's close event is held until the page agrees, then lets the clos
   guard.onWindowClose({ preventDefault: again });
   assert.equal(again.mock.callCount(), 0, "the approved close is not prevented");
 });
+
+test("a reload is asked about, and leaving the window with it does not switch the guard off for a later quit", () => {
+  const { guard, sent, reply } = setup();
+  const reloaded = mock.fn();
+  guard.guarded(reloaded, { final: false });
+  reply(1, "discard");
+  assert.equal(reloaded.mock.callCount(), 1, "a discarded reload proceeds");
+  const quit = mock.fn();
+  guard.guarded(quit);
+  assert.deepEqual(sent.at(-1), [CLOSE_REQUEST, 2], "the quit is asked about, not waved through");
+  assert.equal(quit.mock.callCount(), 0);
+  reply(2, "keep");
+  assert.equal(quit.mock.callCount(), 0);
+});
+
+test("a reload that times out leaves the app up: only a final action arms the force-exit", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const forceExit = mock.fn();
+    const { guard } = setup({ forceExit, forceExitMs: 2000 });
+    const reloaded = mock.fn();
+    guard.guarded(reloaded, { final: false });
+    mock.timers.tick(REPLY_TIMEOUT_MS);
+    assert.equal(reloaded.mock.callCount(), 1, "a silent page is reloaded after the timeout");
+    mock.timers.tick(10_000);
+    assert.equal(forceExit.mock.callCount(), 0, "the app is not killed by a reload");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a reload does not replace a quit already waiting on the question", () => {
+  const { guard, sent, reply } = setup();
+  const quit = mock.fn();
+  const reloaded = mock.fn();
+  guard.guarded(quit);
+  guard.guarded(reloaded, { final: false });
+  reply(1, "discard");
+  assert.equal(quit.mock.callCount(), 1, "the quit the operator asked for proceeds");
+  assert.equal(reloaded.mock.callCount(), 0);
+  assert.equal(sent.length, 1, "no second question was put for the ignored reload");
+});

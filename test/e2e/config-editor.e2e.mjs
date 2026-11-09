@@ -5,8 +5,11 @@
 //    first, then every launcher showing its name and program; the default launcher is starred and
 //    says "default". Focus lands on the selected item and returns to the gear when the dialog closes.
 //  - The list is a listbox with a roving tabindex: Up/Down move the selection, Alt+Up/Down reorder.
-//    Selecting an item shows only that item's fields: Name, Program and Arguments (or Login shell),
-//    and a live "Will run:" line. ID and environment variables sit under Advanced.
+//    Selecting an item shows only that item's fields: Name, Program and one Arguments field (or
+//    Login shell), and a live "Will run:" line. ID and environment variables sit under Advanced.
+//  - Arguments can be pasted as one string: whitespace separates arguments, quotes keep spaces
+//    inside an argument, and backslash escapes the next character. The editor never runs a shell.
+//    The preview and saved JSON preserve the resulting argv; unfinished quotes block Save.
 //  - Editing marks the title "Unsaved changes" and enables Save once the server has validated it.
 //    Revert returns to the saved state. An empty program is a field error under the field, the
 //    footer counts "1 problem" and Save is disabled.
@@ -82,7 +85,7 @@ test("arrow keys move the selection through a roving tabindex and the form follo
   assert.equal(await option(/Shell/).getAttribute("tabindex"), "-1");
   assert.equal(await field("Name").inputValue(), "Alternate");
   assert.equal(await field("Program").inputValue(), "sh");
-  assert.equal(await field("Argument 1").inputValue(), "-c");
+  assert.equal(await field("Arguments").inputValue(), "-c true");
   assert.match(await textOf(dialog().locator(".ce-willrun")), /Will run:\s*sh -c true/);
   await c.shot("detail");
   // The list is one Tab stop: Tab leaves it instead of walking the other options.
@@ -90,22 +93,60 @@ test("arrow keys move the selection through a roving tabindex and the form follo
   assert.notEqual(await c.page.evaluate(() => document.activeElement?.getAttribute("role")), "option");
 });
 
-test("editing marks the title unsaved; adding an argument updates Will run; Revert goes back", async () => {
+test("a long argument string updates Will run at once; Revert restores the saved arguments", async () => {
   await openEditor();
   await option(/Alternate/).click();
   assert.equal(await dialog().locator(".ce-dirty").isVisible(), false);
   await field("Name").fill("Alternate shell");
   assert.match(await textOf(dialog().locator(".ce-dirty")), /Unsaved changes/);
   await until("Save to enable", saveEnabled);
-  await button("Add argument").click();
-  await field("Argument 3").fill("two words");
-  assert.match(await textOf(dialog().locator(".ce-willrun")), /sh -c true 'two words'/);
+  const args = field("Arguments");
+  await args.focus();
+  await c.page.keyboard.press("Control+A");
+  await c.page.keyboard.type("-c true --append 'two words' --flag=hello --one --two --three --four --five --six");
+  assert.equal(await button("Add argument").count(), 0, "arguments use one field instead of an expanding row list");
+  assert.match(
+    await textOf(dialog().locator(".ce-willrun")),
+    /sh -c true --append 'two words' --flag=hello --one --two --three --four --five --six/,
+  );
+  await c.shot("arguments");
+  await assertAccessible(c.page, "config-editor", { within: "dialog[open]" });
   await button("Revert").click();
   assert.equal(await dialog().locator(".ce-dirty").isVisible(), false);
   assert.equal(await field("Name").inputValue(), "Alternate");
-  assert.equal(await field("Argument 3").count(), 0);
+  assert.equal(await field("Arguments").inputValue(), "-c true");
   assert.equal(await button("Save").isDisabled(), true);
   assert.match(await focusedText(), /Alternate/, "Revert disables itself, so focus moves to the selected item");
+});
+
+test("quoted and escaped argument text saves as individual argv values", async () => {
+  await openEditor();
+  await option(/Alternate/).click();
+  await field("Arguments").fill("-c true --append \"two words\" '' escaped\\ value");
+  assert.match(await textOf(dialog().locator(".ce-willrun")), /sh -c true --append 'two words' '' 'escaped value'/);
+  await until("Save to enable", saveEnabled);
+  await button("Save").click();
+  await until(
+    "the argument array to persist",
+    () =>
+      JSON.stringify(saved().launchers[1].command) ===
+      JSON.stringify(["sh", "-c", "true", "--append", "two words", "", "escaped value"]),
+  );
+  assert.deepEqual(saved().launchers[1].command, ["sh", "-c", "true", "--append", "two words", "", "escaped value"]);
+});
+
+test("unfinished argument quotes show a field error and block Save", async () => {
+  await openEditor();
+  await option(/Alternate/).click();
+  await field("Arguments").fill('--append "two words');
+  const input = field("Arguments");
+  await dialog().locator(".ce-error", { hasText: "Close the double quote" }).waitFor();
+  assert.equal(await input.getAttribute("aria-invalid"), "true");
+  assert.equal(await button("Save").isDisabled(), true);
+  await c.shot("argument-error");
+  await assertAccessible(c.page, "config-editor", { within: "dialog[open]" });
+  await input.fill('--append "two words"');
+  await until("the quote error to clear", async () => (await dialog().locator(".ce-error").count()) === 0);
 });
 
 test("an empty program is an error under the field, counted in the footer, and blocks Save", async () => {

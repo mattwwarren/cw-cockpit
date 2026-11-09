@@ -46,6 +46,10 @@ export function createEditorState(modeName) {
     exists: true,
     /** @type {import("../../lib/config-doc.js").Doc} */
     doc: { root: "", default: "", items: [], extras: {} },
+    /** @type {Map<string, string>} */
+    argumentDrafts: new Map(),
+    /** @type {Map<string, string>} */
+    argumentErrors: new Map(),
     /** @type {import("../../lib/config-doc.js").Doc} */
     baselineDoc: { root: "", default: "", items: [], extras: {} },
     baselineText: "",
@@ -70,12 +74,15 @@ export function createEditorState(modeName) {
   };
 
   const text = () => toText(s.doc, modeName);
-  const dirty = () => s.forceDirty || text() !== s.baselineText;
+  const dirty = () =>
+    s.forceDirty ||
+    s.doc.items.some((item) => item.command !== null && s.argumentErrors.has(item.key)) ||
+    text() !== s.baselineText;
   /** @returns {import("../../lib/config-doc.js").Item | null} */
   const selectedItem = () => s.doc.items.find((i) => i.key === s.selected) ?? null;
   const unsupported = () => unsupportedPaths(s.doc, modeName);
   const recomputeProblems = () => {
-    s.problems = withLocalProblems(placeProblems(s.serverProblems, s.doc, modeName), s.doc);
+    s.problems = withLocalProblems(placeProblems(s.serverProblems, s.doc, modeName), s.doc, s.argumentErrors);
   };
 
   /** The document changed in a way that moves problems between items (add, remove, reorder). */
@@ -115,6 +122,8 @@ export function createEditorState(modeName) {
     /** Starts editing a loaded document. @param {import("../../lib/config-doc.js").Doc} doc */
     load(doc, { path, exists, recovery, hints = FALLBACK_HINTS }) {
       s.doc = doc;
+      s.argumentDrafts.clear();
+      s.argumentErrors.clear();
       s.hints = hints;
       s.baselineDoc = structuredClone(doc);
       s.baselineText = text();
@@ -205,6 +214,21 @@ export function createEditorState(modeName) {
       target[key] = value;
       edited();
     },
+    /** The exact input text, retained if the current selection changes. @param {import("../../lib/config-doc.js").Item} item @param {string} fallback */
+    argumentText(item, fallback) {
+      return s.argumentDrafts.get(item.key) ?? fallback;
+    },
+    /** @param {import("../../lib/config-doc.js").Item} item @param {string} text @param {string[] | null} args null means the text did not parse @param {string} [error] */
+    setArguments(item, text, args, error = "") {
+      s.argumentDrafts.set(item.key, text);
+      if (args === null) {
+        s.argumentErrors.set(item.key, error || "Check the argument quoting.");
+      } else {
+        s.argumentErrors.delete(item.key);
+        if (item.command !== null) item.command = [item.command[0] ?? "", ...args];
+      }
+      edited();
+    },
     /** @param {import("../../lib/config-doc.js").Item} item @param {string} label */
     setLabel(item, label) {
       setItemLabel(s.doc, item, label, modeName);
@@ -224,6 +248,8 @@ export function createEditorState(modeName) {
 
     revert() {
       s.doc = structuredClone(s.baselineDoc);
+      s.argumentDrafts.clear();
+      s.argumentErrors.clear();
       s.epoch++;
       s.notice = "";
       if (s.selected !== GENERAL && !s.doc.items.some((i) => i.key === s.selected)) s.selected = GENERAL;

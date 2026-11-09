@@ -162,6 +162,7 @@ test("at 600 px the list and the form stack, with a Back button", async () => {
   await assertAccessible(c.page, "config-editor", { within: "dialog[open]" });
   await option(/Alternate/).click();
   assert.equal(await field("Name").isVisible(), true);
+  assert.equal(await field("Arguments").isVisible(), true);
   assert.equal(await dialog().getByRole("listbox").isVisible(), false);
   await c.shot("narrow-detail");
   await assertAccessible(c.page, "config-editor", { within: "dialog[open]" });
@@ -187,6 +188,9 @@ test("server commands use the same editor with a project directory and no login 
   await directory.fill("sub/dir");
   await serverButton("Add").click();
   await servers.getByRole("menuitem", { name: "Development server" }).click();
+  const argumentsField = servers.getByLabel("Arguments", { exact: true });
+  assert.equal(await argumentsField.inputValue(), "dev");
+  await argumentsField.fill("dev --port 3000");
   await servers.locator(".ce-problems").waitFor();
   await c.shot("servers");
   await assertAccessible(c.page, "config-editor", { within: "dialog[open]" });
@@ -197,8 +201,11 @@ test("server commands use the same editor with a project directory and no login 
   await directory.fill("");
   await until("Save to enable", () => saveEnabled(servers));
   await serverButton("Save").click();
-  await until("servers.json to change", () => savedServers().servers.length === 2);
-  assert.equal(savedServers().servers[1].command.join(" "), "pnpm dev");
+  await until(
+    "servers.json to change",
+    () => savedServers().servers[1]?.command.join("\u241f") === "pnpm\u241fdev\u241f--port\u241f3000",
+  );
+  assert.deepEqual(savedServers().servers[1]?.command, ["pnpm", "dev", "--port", "3000"]);
   await serverButton("Close").click();
   await servers.waitFor({ state: "hidden" });
   assert.equal(await focusedId(), "serverconfig");

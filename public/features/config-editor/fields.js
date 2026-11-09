@@ -1,5 +1,5 @@
 // The config editor's building blocks: buttons, labelled fields with hint and error text, selects,
-// the Advanced disclosure and editable rows (arguments, environment variables). Styled by
+// the Advanced disclosure and editable environment-variable rows. Styled by
 // styles/config-editor.css; they know nothing about launchers.
 import { el } from "../../core/dom.js";
 

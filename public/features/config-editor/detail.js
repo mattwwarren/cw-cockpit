@@ -2,7 +2,7 @@
 // Only the selected item's fields exist in the page; validation messages are painted onto them in
 // place, so typing is never interrupted by a rebuild.
 import { el } from "../../core/dom.js";
-import { formatCommand } from "../../lib/command-line.js";
+import { formatArguments, formatCommand, parseArguments } from "../../lib/command-line.js";
 import { displayName } from "../../lib/config-doc.js";
 import { plural } from "../../lib/values.js";
 import { advanced, button, errorBlock, field, rowEditor, selectInput, textInput, uid } from "./fields.js";
@@ -68,7 +68,7 @@ export function createDetail(editor, { onBack }) {
   }
 
   /**
-   * The command: a program and argument rows, or (launchers) a login shell, and the "Will run:" line,
+   * The command: a program and one argument string, or (launchers) a login shell, and the "Will run:" line,
    * which the form pins under the scrolling fields so it is always in view.
    * @param {import("../../lib/config-doc.js").Item} item
    */
@@ -86,35 +86,42 @@ export function createDetail(editor, { onBack }) {
 
     const program = el("div", "ce-program");
     const buildProgram = () => {
-      const args = (item.command ?? []).slice(1).map((value) => ({ value }));
-      const sync = () => {
-        item.command = [programInput.value, ...args.map((a) => a.value)];
-        paint();
-        editor.edited();
-      };
       const programField = field({
         label: "Program",
         hint: editor.s.hints.program,
-        control: (id) => textInput({ id, value: item.command?.[0] ?? "", mono: true, onInput: sync }),
+        control: (id) =>
+          textInput({
+            id,
+            value: item.command?.[0] ?? "",
+            mono: true,
+            onInput(value) {
+              item.command = [value, ...(item.command ?? []).slice(1)];
+              paint();
+              editor.edited();
+            },
+          }),
       });
-      const programInput = /** @type {HTMLInputElement} */ (programField.control);
       fields.command = programField;
-      const group = el("div", "ce-field");
-      const labelId = uid("ce-args");
-      const label = el("span", "ce-label", "Arguments");
-      label.id = labelId;
-      const rows = rowEditor({
-        name: "argument",
-        rows: args,
-        columns: [{ key: "value", placeholder: "--flag" }],
-        reorder: true,
-        addLabel: "Add argument",
-        onChange: sync,
+      const argsField = field({
+        label: "Arguments",
+        hint: "Separate with spaces; quote values with spaces. Remove quotes to split a value. Backslash escapes the next character. No shell runs.",
+        control: (id) =>
+          textInput({
+            id,
+            value: editor.argumentText(item, formatArguments((item.command ?? []).slice(1))),
+            mono: true,
+            onInput(value) {
+              try {
+                editor.setArguments(item, value, parseArguments(value));
+              } catch (error) {
+                editor.setArguments(item, value, null, error instanceof Error ? error.message : String(error));
+              }
+              paint();
+            },
+          }),
       });
-      rows.root.setAttribute("role", "group");
-      rows.root.setAttribute("aria-labelledby", labelId);
-      group.append(label, el("p", "ce-hint", "Each row is passed to the program as one argument."), rows.root);
-      program.replaceChildren(programField.root, group);
+      fields.arguments = argsField;
+      program.replaceChildren(programField.root, argsField.root);
     };
 
     if (mode.allowShell) {

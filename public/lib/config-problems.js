@@ -109,11 +109,16 @@ export function envProblems(rows) {
  * @param {Problems} problems
  * @param {import("./config-doc.js").Doc} doc
  */
-export function withLocalProblems(problems, doc) {
+export function withLocalProblems(problems, doc, argumentErrors = new Map()) {
   for (const item of doc.items) {
     for (const message of envProblems(item.env)) {
       problems.items[item.key] ??= {};
       put(problems.items[item.key] ?? {}, "env", message);
+    }
+    const argumentError = item.command === null ? "" : (argumentErrors.get(item.key) ?? "");
+    if (argumentError) {
+      problems.items[item.key] ??= {};
+      put(problems.items[item.key] ?? {}, "arguments", argumentError);
     }
   }
   problems.count = countOf(problems);

@@ -91,9 +91,13 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
   (and the Move up / Move down buttons) reorder, Enter moves into the form. Each entry shows
   its name and program; the default launcher shows "★ default"; an entry with a problem shows
   "Problem".
-- Only the selected item's fields are on screen: Name, Command (a program with argument rows, or
-  "Open a login shell" for launchers) and, for servers, Project directory. The ID and
-  environment variables live under Advanced. The live "Will run:" line is pinned under the form.
+- Only the selected item's fields are on screen: Name, Command (a program and one Arguments field,
+  or "Open a login shell" for launchers) and, for servers, Project directory. The ID and environment
+  variables live under Advanced. The live "Will run:" line is pinned under the form.
+- Arguments are space-separated text; single or double quotes keep spaces inside one argument, and
+  backslash escapes the next character outside single quotes. This only tokenizes the text: no shell
+  expansion or execution occurs. The "Will run:" preview and saved command array use those tokens
+  (`test/e2e/config-editor.e2e.mjs`).
 - Add (blank or a preset), Duplicate and Remove are in the list header. Remove asks inline
   with the safe answer focused; the last launcher cannot be removed; removing the default says
   which launcher is now the default. An ID derived from the name stays unique (`-2`, `-3`...) and,

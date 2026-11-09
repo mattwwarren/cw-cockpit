@@ -10,11 +10,11 @@ import { matchShortcut } from "../lib/shortcuts.js";
 import { wireSplitButton } from "./launch.js";
 import { saveLayout } from "./persistence.js";
 import { invalidateRail } from "./rail.js";
-import { renderServers, saveServers, serverPanes } from "./servers.js";
+import { relaunchServer, renderServers, saveServers, serverPanes } from "./servers.js";
 import { applyRatio } from "./splits.js";
 import { closeTab, refreshTab } from "./tabs.js";
 
-/** Shows `text` on the pane's banner (a button: tap to reattach). */
+/** Shows `text` on the pane's contextual recovery button. */
 export function showBanner(pane, text) {
   pane.banner.textContent = text;
   pane.banner.classList.add("show");
@@ -52,7 +52,11 @@ function connect(pane) {
     if (typeof ev.data === "string") {
       const msg = JSON.parse(ev.data);
       if (msg.type === "exit") {
-        showBanner(pane, `detached (exit ${msg.code}). Tap here to reattach.${msg.stderr ? ` ${msg.stderr}` : ""}`);
+        if (pane.server) {
+          pane.serverExited = true;
+          showBanner(pane, `Server exited (exit ${msg.code}). Relaunch server.`);
+          if (pane.el.contains(document.activeElement)) pane.banner.focus();
+        } else removePane(pane);
       }
       return;
     }
@@ -198,7 +202,12 @@ export function createPane({ kind, id, label, dot, dir }) {
 
   root.addEventListener("pointerdown", () => focusPane(pane), true);
   banner.addEventListener("click", () => {
-    if (!pane.missing) connect(pane);
+    if (pane.missing || pane.serverRelaunching) return;
+    if (pane.server && pane.serverExited) {
+      void relaunchServer(pane).then((restarted) => {
+        if (restarted && !pane.closed) connect(pane);
+      });
+    } else connect(pane);
   });
   closeBtn.addEventListener("click", () => removePane(pane));
   wireSplitButton(splitR, pane, "row");

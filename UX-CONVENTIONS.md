@@ -78,6 +78,11 @@ Panes:
   opens. If the connection closes before it opened, the pane shows "connection closed" and the typed
   text is dropped, not replayed on reattach; input past the limit shows a banner instead of vanishing
   (`test/e2e/terminal-input.e2e.mjs`, `test/input-buffer.test.mjs`).
+- When a non-server terminal pane exits, its pane closes; if it was the tab's last pane, the tab closes. An exited
+  configured server keeps its pane and offers a "Relaunch server" button. The button restarts the
+  configured command in the same tmux session and is available only while the process is exited. If
+  that server pane had focus at exit, focus moves to the button so Enter relaunches it
+  (`test/e2e/terminal-exit.e2e.mjs`).
 
 Workspace tree: a list of rows, each a button with its nesting level (`aria-level`), `aria-expanded`
 and a name that includes its terminal count; the "more" button of a row sits beside it. It is not an

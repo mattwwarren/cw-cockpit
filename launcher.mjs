@@ -16,6 +16,7 @@ import { basename, delimiter, isAbsolute, join, resolve, sep } from "node:path";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import { ENV_NAME_RE, ID_RE } from "./public/lib/identifiers.js";
 import { PURPOSE_SERVER, PURPOSE_TERMINAL } from "./public/lib/kinds.js";
+import { createServerRelauncher } from "./server-relaunch.mjs";
 
 /**
  * An argv-only launch preset. `command: null` means the login shell.
@@ -505,8 +506,7 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
     await tmux(args);
     const label = `${launcher.label} · ${basename(cwd)}`;
     try {
-      // set-option takes a target-PANE: `=name` alone does not resolve there, `=name:` does
-      // (exact session match, current window/pane).
+      // set-option requires the exact pane target `=name:`; `=name` does not resolve there.
       const target = `=${name}:`;
       await tmux(["set-option", "-t", target, "@cockpit_launcher", launcher.id]);
       await tmux(["set-option", "-t", target, "@cockpit_label", label]);
@@ -514,8 +514,7 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       await tmux(["set-option", "-t", target, "@cockpit_purpose", purpose]);
       if (serverCommand) {
         await tmux(["set-option", "-w", "-t", target, "remain-on-exit", "on"]);
-        // The default dead-pane footer moves the cursor to the bottom; resizing then
-        // attaching can push a short failure message out of the visible screen.
+        // Hide the dead-pane footer so resize and attach do not hide short diagnostics.
         await tmux(["set-option", "-w", "-t", target, "remain-on-exit-format", ""]);
         await tmux(["respawn-pane", "-k", "-t", target, "--", "/usr/bin/env", "--", ...serverCommand]);
       }
@@ -558,5 +557,6 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
     }
   }
 
-  return { list, launch, kill, killServer, socket };
+  const relaunchServer = createServerRelauncher(list, tmux, SESSION_RE, PURPOSE_SERVER, RequestError);
+  return { list, launch, relaunchServer, kill, killServer, socket };
 }

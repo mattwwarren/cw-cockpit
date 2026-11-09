@@ -28,10 +28,20 @@ export function updateTabs() {
     if (p.serverTab) p.serverTab.dot.className = p.dot.className;
     if (p.serverTab && state.terminalsOk) {
       const live = state.terminals.find((x) => x.name === p.sid);
+      const wasExited = Boolean(p.serverExited);
       p.missing = !live;
-      p.banner.disabled = !live;
+      p.banner.disabled = !live || Boolean(p.serverRelaunching);
       if (!live) {
+        p.serverExited = false;
         showBanner(p, "Session ended and is no longer available. Start a new server to run the command again.");
+      } else if (live.exited) {
+        p.serverExited = true;
+        const code = live.exitCode === null ? "" : ` (exit ${live.exitCode})`;
+        showBanner(p, `Server exited${code}. Relaunch server.`);
+        if (!wasExited && p.el.contains(document.activeElement)) p.banner.focus();
+      } else {
+        p.serverExited = false;
+        if (wasExited) p.banner.classList.remove("show");
       }
       const status = !live
         ? "Session ended"

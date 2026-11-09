@@ -19,7 +19,7 @@ import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { navigateKey } from "../lib/list-keys.js";
 import { openConfigEditor } from "./config-editor/index.js";
-import { createPane, focusPane, removePane } from "./panes.js";
+import { createPane, focusPane, removePane, showBanner } from "./panes.js";
 import { pollTerminals } from "./polling.js";
 
 let serversRestored = false;
@@ -97,6 +97,25 @@ export function addServer(id, label) {
   serverStatus("");
   renderServers();
   return pane;
+}
+
+export async function relaunchServer(pane) {
+  if (pane.closed || pane.missing || !pane.serverExited || pane.serverRelaunching) return false;
+  pane.serverRelaunching = true;
+  pane.banner.disabled = true;
+  showBanner(pane, "Relaunching server…");
+  try {
+    await postJson("/api/servers/relaunch", { name: pane.sid });
+    pane.serverExited = false;
+    await pollTerminals();
+    return true;
+  } catch (err) {
+    showBanner(pane, `Relaunch failed: ${err.message}. Tap to try again.`);
+    return false;
+  } finally {
+    pane.serverRelaunching = false;
+    pane.banner.disabled = Boolean(pane.missing);
+  }
 }
 
 export function restoreServers() {

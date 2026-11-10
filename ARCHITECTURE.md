@@ -70,6 +70,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `api.js`: token-carrying `getJson` / `postJson` / `ptyUrl`. `store.js`: safe `localStorage` and
     `KEYS`, every storage key the page uses.
   - `workspace.js`: session to workspace-directory mapping.
+  - `launch-inputs.js`: the shared modal that collects typed values for launcher argument templates.
 - `public/features/` one concern per file. May import lib, core and other features.
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),

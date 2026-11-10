@@ -170,6 +170,19 @@ test("roster: clients with tickets plus notable ones; fine and idle clients stay
   for (const c of ["client-a", "client-b", "client-c", "client-d", "client-e"]) assert.ok(shown.includes(c));
 });
 
+test("feed suggestions include every status client, including fine clients hidden from the rail", async () => {
+  const feed = createFeed({ run: fakeRun().run, now: () => 1_000_000 });
+  const snap = await feed.get({ wait: true });
+  assert.ok(!snap.clients.some((client) => client.name === "client-f"));
+  assert.ok(snap.clientNames.includes("client-f"));
+  assert.deepEqual(
+    snap.clientNames,
+    [...snap.clientNames].sort((a, b) => a.localeCompare(b)),
+  );
+  assert.equal(snap.sources.status.ok, true);
+  assert.equal(snap.clientNamesStale, false);
+});
+
 test("view order is attention-first, then name, and deterministic", () => {
   const input = captured();
   input.status["client-f"].skip_reason = "freshness_gate";
@@ -232,6 +245,7 @@ test("feed: losing status keeps the ticket board; losing tasks keeps peek-only t
   assert.equal(a.ready, true);
   assert.equal(a.sources.status.ok, false);
   assert.match(a.sources.status.error, /boom/);
+  assert.equal(a.clientNamesStale, true);
   assert.ok(a.clients.some((r) => r.tickets.length > 0));
 
   const tasksDown = createFeed({ run: fakeRun({ tasks: () => Promise.reject(new Error("nope")) }).run });

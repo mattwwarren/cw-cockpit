@@ -1,0 +1,74 @@
+/* Launch-time values share the config editor's modal treatment and control tokens. */
+.launch-values {
+  width: min(480px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: var(--space-5);
+  border: 2px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-menu);
+}
+.launch-values::backdrop {
+  background: var(--backdrop);
+}
+.launch-values-form {
+  display: grid;
+  gap: var(--space-5);
+}
+.launch-values-title {
+  margin: 0;
+  font:
+    600 var(--font-heading) / 1.25 system-ui,
+    sans-serif;
+}
+.launch-values-hint {
+  margin: calc(-1 * var(--space-4)) 0 0;
+  color: var(--muted);
+}
+.launch-values-fields {
+  display: grid;
+  gap: var(--space-4);
+}
+.launch-values-field {
+  display: grid;
+  gap: var(--space-2);
+}
+.launch-values-label {
+  font-weight: 600;
+}
+.launch-values-value {
+  min-width: 0;
+  min-height: var(--control-lg);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  background: var(--term-bg);
+  color: var(--term-fg);
+  font:
+    var(--font-label) / 1.4 ui-monospace,
+    "DejaVu Sans Mono",
+    monospace;
+}
+.launch-values-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+.launch-values-btn {
+  min-width: var(--target-min);
+  min-height: var(--control-sm);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+.launch-values-btn:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+}
+.launch-values-primary {
+  border: 2px solid var(--accent);
+  font-weight: 600;
+}

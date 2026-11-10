@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { MAX_CONFIG_BYTES } from "./config-editor.mjs";
 import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { expandHome, normalizeConfig, resolveInRoot } from "./launcher.mjs";
+import { templateNames } from "./public/lib/template-values.js";
 
 /** @typedef {import('./launcher.mjs').Launcher & {path: string}} ServerCommand */
 /** @typedef {{root: string, servers: ServerCommand[], warnings: string[]}} ServerConfig */
@@ -110,6 +111,10 @@ async function parseServerConfig(text, { home = homedir() } = {}) {
     const normalized = normalizeConfig({ root: config.root, launchers: [launcher] }, { home });
     if (normalized.warnings.length) {
       problems.push(...normalized.warnings.map((p) => `${where}: ${p}`));
+      continue;
+    }
+    if (templateNames(normalized.launchers[0]?.command ?? null).length) {
+      problems.push(`${where}.command cannot use launch-time {{value}} placeholders`);
       continue;
     }
     if (typeof path !== "string") {

@@ -40,7 +40,7 @@
           },
           "command": {
             "title": "Command and arguments",
-            "description": "Enter a program from PATH or a path relative to Project directory, followed by its arguments. Each argument is passed directly; no shell is used.",
+            "description": "Enter a program from PATH or a path relative to Project directory, followed by its arguments. Each argument is passed directly; no shell is used. Server commands cannot use launch-time {{name}} values.",
             "type": "array",
             "minItems": 1,
             "prefixItems": [

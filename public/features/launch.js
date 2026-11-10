@@ -1,6 +1,7 @@
 // Launching: start a session in a workspace directory, or split a pane with a new one.
 import { getJson, postJson } from "../core/api.js";
-import { reportError, setTreeMsg } from "../core/dom.js";
+import { reportError, setTreeMsg, treeList } from "../core/dom.js";
+import { askLaunchInputs } from "../core/launch-inputs.js";
 import { onLongPress } from "../core/long-press.js";
 import { LAN_TERMINALS_OFF, state } from "../core/state.js";
 import { relDir } from "../core/workspace.js";
@@ -30,25 +31,45 @@ export async function refreshLaunchers() {
   }
 }
 
-const requestLaunch = (path, launcherId) => postJson("/api/launch", { path, launcher: launcherId });
+const requestLaunch = (path, launcherId, values) => postJson("/api/launch", { path, launcher: launcherId, values });
+
+async function valuesFor(launcherId, returnFocus) {
+  const launcher = state.launchInfo.launchers.find((l) => l.id === launcherId);
+  if (!launcher?.inputs?.length) return {};
+  return askLaunchInputs(launcher.label, launcher.inputs, returnFocus, {
+    clientSuggestions: state.cw.clientNames,
+    clientFeedReady: state.cw.sources.status?.ok === true && !state.cw.clientNamesStale,
+    clientFeedStale: state.cw.clientNamesStale,
+  });
+}
 
 // Launch in a workspace directory and open the new session in its own tab.
-export async function launch(path, launcherId) {
+export async function launch(path, launcherId, returnFocus = () => null) {
+  const values = await valuesFor(launcherId, returnFocus);
+  if (values === null) return;
   setTreeMsg(`launching in ${path || state.launchRoot}…`);
   try {
-    const body = await requestLaunch(path, launcherId);
+    const body = await requestLaunch(path, launcherId, values);
     setTreeMsg("");
     await pollTerminals();
     openSession({ kind: KIND_TMUX, id: body.name, label: body.label, dot: "" });
   } catch (e) {
     reportError(e.message);
+    returnFocus();
   }
 }
 
 export function launchDefault(path) {
   if (!state.launchInfo.shellAccess) return setTreeMsg(LAN_TERMINALS_OFF, true);
   if (!state.launchInfo.default) return setTreeMsg("no default launcher configured", true);
-  launch(path, state.launchInfo.default);
+  launch(
+    path,
+    state.launchInfo.default,
+    () =>
+      [...treeList.querySelectorAll(".noderow")]
+        .find((row) => row.getAttribute("data-path") === path)
+        ?.querySelector(".node") ?? null,
+  );
 }
 
 // -- split a pane: new session in the same directory, as a sibling in the layout --
@@ -59,17 +80,19 @@ const quickLauncher = () => {
   return (shells.find((l) => l.id === "terminal") ?? shells[0])?.id ?? null;
 };
 
-export async function splitPane(pane, direction, launcherId) {
+export async function splitPane(pane, direction, launcherId, returnFocus = () => null) {
   if (!state.launchInfo.shellAccess) return reportError(LAN_TERMINALS_OFF);
   const id = launcherId ?? quickLauncher();
   if (!id) return reportError("no plain terminal preset; add one with command null in Edit launchers");
+  const values = await valuesFor(id, returnFocus);
+  if (values === null) return;
   const mapped = relDir(pane.dir);
   const path = mapped ?? "";
   // "Same directory" cannot be honored for a directory outside the root: say so, launch in the root.
   const notice = mapped === null ? `${shortCwd(pane.dir)} is outside the workspace root; opened in the root` : "";
   setTreeMsg(notice || `splitting in ${path || state.launchRoot}…`);
   try {
-    const body = await requestLaunch(path, id);
+    const body = await requestLaunch(path, id, values);
     if (notice) reportError(notice);
     else setTreeMsg("");
     await pollTerminals();
@@ -81,6 +104,7 @@ export async function splitPane(pane, direction, launcherId) {
     saveLayout();
   } catch (e) {
     reportError(e.message);
+    returnFocus();
   }
 }
 
@@ -90,7 +114,8 @@ function chooseLauncherFor(pane, direction, anchor) {
     title: `split ${direction === "row" ? "right" : "down"} · ${relDir(pane.dir) || state.launchRoot}`,
     x: rect.left,
     y: rect.bottom,
-    onPick: (launcherId) => splitPane(pane, direction, launcherId),
+    returnFocus: () => anchor,
+    onPick: (launcherId, returnFocus) => splitPane(pane, direction, launcherId, returnFocus),
   });
 }
 

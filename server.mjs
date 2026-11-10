@@ -33,6 +33,7 @@ import {
   resolveInRoot,
   SESSION_RE,
 } from "./launcher.mjs";
+import { launcherSummaries } from "./launcher-summaries.mjs";
 import {
   defaultServerConfigText,
   loadServerConfig,
@@ -309,15 +310,7 @@ async function handleLauncherApi(req, res, url) {
       sendJson(res, saved ? 200 : 400, { saved, ...validation });
     } else if (path === "/api/launchers") {
       const cfg = await loadConfig(CONFIG_PATH);
-      const launchers = await Promise.all(
-        cfg.launchers.map(async (l) => ({
-          id: l.id,
-          label: l.label,
-          available: await commandAvailable(l.command),
-          // A plain login shell (`command: null`): what a one-click split should open.
-          shell: l.command === null,
-        })),
-      );
+      const launchers = await launcherSummaries(cfg.launchers);
       sendJson(res, 200, {
         root: cfg.root,
         // tmux records each session's directory as a realpath, so a UI that turns a session's
@@ -344,7 +337,7 @@ async function handleLauncherApi(req, res, url) {
       if (!(await commandAvailable(launcher.command)))
         throw new RequestError(`${launcher.command?.[0] ?? launcher.label} was not found on PATH`);
       const { abs } = await resolveInRoot(cfg.root, body.path ?? "");
-      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher }));
+      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher, values: body.values }));
     } else if (path === "/api/config" && req.method !== "POST") {
       // The config defines what the launcher runs (and may hold env secrets): same gate as launching.
       requireShellAccess();

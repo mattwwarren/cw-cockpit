@@ -85,6 +85,13 @@ defaults are Claude, Codex, OpenCode and Terminal, and only the ones installed
 here are enabled). `command` is an **argv array**, never a shell string; `null`
 means your login shell. Edits apply the next time you open a menu. Bad config
 never locks you out: problems become warnings in the sidebar and defaults apply.
+Launcher arguments may use `{{name}}` placeholders (for example,
+`["cw", "orchestrator-start", "--client", "{{client}}"]`). Cockpit asks for
+each value before launching and passes it directly in the existing argument; it
+does not expand shell syntax. A `{{client}}` field suggests every name from the
+existing cw status feed, including idle clients omitted from the status rail;
+the field remains editable if the feed is stale or unavailable. Esc or Cancel
+leaves the session unstarted.
 
 Launched sessions are real interactive terminals (so Monitor and orchestrators
 work), held by a **private tmux server** (`tmux -L cw-cockpit`, config in
@@ -108,8 +115,10 @@ Cockpit shows cw queues and attachable Claude background sessions. Claude's
 busy state is labeled **reported busy**: the feed does not verify model progress
 or usage limits. A running terminal process uses a neutral dot.
 
-Security: the browser sends only `{path, launcher}`; the command comes from
-config. `path` is realpath-resolved and must stay inside `root` (no `..`, no
+Security: the browser sends `{path, launcher}` and, for templated launchers,
+the prompted values; the command still comes from config. Values are bounded
+text substituted in argv and are never interpreted as shell syntax. `path` is
+realpath-resolved and must stay inside `root` (no `..`, no
 symlink escape). Terminals are shell access, so launching and attaching are
 refused when bound to a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.
 

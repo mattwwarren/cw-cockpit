@@ -10,6 +10,7 @@
 //  - Arguments can be pasted as one string: whitespace separates arguments, quotes keep spaces
 //    inside an argument, and backslash escapes the next character. The editor never runs a shell.
 //    The preview and saved JSON preserve the resulting argv; unfinished quotes block Save.
+//  - A launcher may keep a {{name}} placeholder in an argument; its value is requested on launch.
 //  - Editing marks the title "Unsaved changes" and enables Save once the server has validated it.
 //    Revert returns to the saved state. An empty program is a field error under the field, the
 //    footer counts "1 problem" and Save is disabled.
@@ -133,6 +134,20 @@ test("quoted and escaped argument text saves as individual argv values", async (
       JSON.stringify(["sh", "-c", "true", "--append", "two words", "", "escaped value"]),
   );
   assert.deepEqual(saved().launchers[1].command, ["sh", "-c", "true", "--append", "two words", "", "escaped value"]);
+});
+
+test("launcher argument templates remain visible in the preview and save unchanged", async () => {
+  await openEditor();
+  await option(/Alternate/).click();
+  const args = field("Arguments");
+  assert.match(await args.getAttribute("aria-describedby"), /.+/);
+  await args.fill("--client={{client}}");
+  assert.match(await textOf(dialog().locator(".ce-willrun")), /--client=\{\{client\}\}/);
+  assert.match(await textOf(args.locator("xpath=..").locator(".ce-hint")), /ask for a value when launching/);
+  await until("Save to enable", saveEnabled);
+  await button("Save").click();
+  await until("the template argument to persist", () => saved().launchers[1]?.command?.[1] === "--client={{client}}");
+  assert.deepEqual(saved().launchers[1]?.command, ["sh", "--client={{client}}"]);
 });
 
 test("unfinished argument quotes show a field error and block Save", async () => {

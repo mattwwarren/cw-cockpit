@@ -11,7 +11,7 @@ import { launch, refreshLaunchers } from "./launch.js";
 import { openSession } from "./tabs.js";
 import { directoryTerminals, renderTree } from "./tree.js";
 
-let menuCtx = null; // {title, onPick, treePath}
+let menuCtx = null; // {title, onPick, treePath, returnFocus}
 
 export function closeMenu(restoreFocus = false) {
   if (menuEl.hidden) return;
@@ -28,10 +28,10 @@ export function closeMenu(restoreFocus = false) {
 }
 
 /**
- * @param {{ title: string, x: number, y: number, onPick: (launcherId: string) => void, treePath?: string | null }} spec
+ * @param {{ title: string, x: number, y: number, onPick: (launcherId: string, returnFocus: () => HTMLElement | null) => void, treePath?: string | null, returnFocus?: () => HTMLElement | null }} spec
  */
-export async function showLauncherMenu({ title, x, y, onPick, treePath = null }) {
-  const ctx = { title, onPick, treePath };
+export async function showLauncherMenu({ title, x, y, onPick, treePath = null, returnFocus = () => null }) {
+  const ctx = { title, onPick, treePath, returnFocus };
   menuCtx = ctx;
   state.menuPath = treePath;
   const draw = () => {
@@ -92,8 +92,9 @@ export async function showLauncherMenu({ title, x, y, onPick, treePath = null })
           el("span", "hint2", !l.available ? "not installed" : l.id === state.launchInfo.default ? "default" : ""),
         );
         b.addEventListener("click", () => {
+          const restore = ctx.returnFocus;
           closeMenu();
-          onPick(l.id);
+          onPick(l.id, restore);
         });
         menuEl.append(b);
       }
@@ -136,7 +137,11 @@ export function showMenu(path, x, y) {
     x,
     y,
     treePath: path,
-    onPick: (launcherId) => launch(path, launcherId),
+    returnFocus: () =>
+      [...treeList.querySelectorAll(".noderow")]
+        .find((row) => row.getAttribute("data-path") === path)
+        ?.querySelector(".more") ?? null,
+    onPick: (launcherId, returnFocus) => launch(path, launcherId, returnFocus),
   });
 }
 
@@ -149,7 +154,8 @@ function wireAddTab() {
       title: `new tab · ${path || state.launchRoot}`,
       x: rect.left,
       y: rect.bottom,
-      onPick: (launcherId) => launch(path, launcherId),
+      returnFocus: () => addTabBtn,
+      onPick: (launcherId, returnFocus) => launch(path, launcherId, returnFocus),
     });
   });
 }

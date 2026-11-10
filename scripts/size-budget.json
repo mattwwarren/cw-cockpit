@@ -1,7 +1,7 @@
 {
   "cw_feed.mjs": 500,
   "launcher.mjs": 562,
-  "server.mjs": 500,
+  "server.mjs": 493,
   "test/launcher.integration.test.mjs": 570,
   "test/launcher.test.mjs": 413
 }

@@ -104,7 +104,9 @@ export function createDetail(editor, { onBack }) {
       fields.command = programField;
       const argsField = field({
         label: "Arguments",
-        hint: "Separate with spaces; quote values with spaces. Remove quotes to split a value. Backslash escapes the next character. No shell runs.",
+        hint: mode.allowShell
+          ? "Separate with spaces; quote values with spaces. Backslash escapes the next character. Use {{name}} to ask for a value when launching. No shell runs."
+          : "Separate with spaces; quote values with spaces. Backslash escapes the next character. No shell runs.",
         control: (id) =>
           textInput({
             id,

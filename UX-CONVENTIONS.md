@@ -84,6 +84,16 @@ Panes:
   that server pane had focus at exit, focus moves to the button so Enter relaunches it
   (`test/e2e/terminal-exit.e2e.mjs`).
 
+Launchers:
+- An argument containing `{{name}}` asks for that value before launch. Each distinct name appears
+  once, in first-use order, as a labelled text field. Submitted values stay inside the argv element
+  that contained the placeholder; no shell expansion or command substitution occurs. Cancel or Esc
+  launches nothing and returns focus to the control that opened the launcher menu
+  (`test/e2e/template-arguments.e2e.mjs`). Server commands cannot use templates because they start
+  without an operator prompt. A `{{client}}` field suggests names from the cw status feed; stale,
+  empty or unavailable suggestions are described in the form, and the value remains editable. This
+  list includes fine and idle clients that the status rail filters out.
+
 Workspace tree: a list of rows, each a button with its nesting level (`aria-level`), `aria-expanded`
 and a name that includes its terminal count; the "more" button of a row sits beside it. It is not an
 ARIA tree (no arrow-key navigation), so it is not marked up as one.

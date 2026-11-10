@@ -230,8 +230,7 @@ function clientFromStatus(name, row) {
  */
 const isObjEntry = (entry) => isJsonObject(entry[1]);
 
-// Pure projection from the three payloads. Reads only the keys it needs, so
-// fields cw grows later are ignored rather than rejected.
+// Pure projection reads only needed keys; new cw fields are ignored.
 /**
  * @param {Payloads} [payloads]
  * @returns {{ tickets: Ticket[], clients: ClientStatus[] }}
@@ -384,18 +383,15 @@ const SOURCES = {
   sessions: { args: ["session", "list", "--json"], valid: Array.isArray },
 };
 
-// Sources only store data that passed `valid`, so a non-array here is the
-// not-yet-fetched null.
+// Sources store only valid data, so a non-array is the not-yet-fetched null.
 /**
  * @param {unknown} data
  * @returns {unknown[]}
  */
 const arrayOrEmpty = (data) => (Array.isArray(data) ? data : []);
 
-// Demand-driven shared cache. `get()` never blocks on cw: it returns what is
-// cached and, if a source is older than intervalMs and not already in flight,
-// starts one refresh. Last good data is kept when a refresh fails; the failure
-// shows up in `sources`, and `stale` once data is older than 3 intervals.
+// Demand-driven shared cache: get() returns cached data and starts one refresh
+// per stale source; failures retain the last good data and appear in `sources`.
 /**
  * @param {object} deps
  * @param {(args: string[]) => Promise<unknown>} deps.run
@@ -472,12 +468,16 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000 }) {
       };
     }
     const ages = Object.values(state).map((s) => (s.okAt === null ? Infinity : t - s.okAt));
+    const clientNames = Object.keys(isJsonObject(state.status.data) ? state.status.data : {}).sort();
     return {
       ready: ticketSourcesUp,
       stale: !ticketSourcesUp || Math.max(...ages.slice(0, 2)) > intervalMs * 3,
+      clientNamesStale:
+        state.status.okAt === null || state.status.error !== null || t - state.status.okAt > intervalMs * 3,
       generatedAt: new Date(t).toISOString(),
       sources,
       clients: memo.view,
+      clientNames,
     };
   }
 

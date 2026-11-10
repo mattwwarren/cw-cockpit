@@ -16,6 +16,7 @@ import { basename, delimiter, isAbsolute, join, resolve, sep } from "node:path";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import { ENV_NAME_RE, ID_RE } from "./public/lib/identifiers.js";
 import { PURPOSE_SERVER, PURPOSE_TERMINAL } from "./public/lib/kinds.js";
+import { fillTemplate, templateIssue } from "./public/lib/template-values.js";
 import { createServerRelauncher } from "./server-relaunch.mjs";
 
 /**
@@ -232,6 +233,9 @@ export function normalizeConfig(raw, { home = homedir() } = {}) {
         );
         continue;
       }
+      const issue = templateIssue(command);
+      if (issue) warnings.push(`${where}.command ${issue}; "${l.id}" skipped`);
+      if (issue) continue;
       /** @type {Record<string, string>} */
       const env = {};
       if (l.env !== undefined) {
@@ -480,10 +484,9 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       }));
   }
 
-  /**
-   * @param {{ cwd: string, launcher: Launcher, purpose?: typeof PURPOSE_SERVER | typeof PURPOSE_TERMINAL }} target
-   */
-  async function launch({ cwd, launcher, purpose = PURPOSE_TERMINAL }) {
+  /** @param {{cwd:string,launcher:Launcher,purpose?:typeof PURPOSE_SERVER|typeof PURPOSE_TERMINAL,values?:unknown}} target */
+  async function launch({ cwd, launcher, purpose = PURPOSE_TERMINAL, values }) {
+    const command = fillTemplate(launcher.command, values, RequestError);
     const name = `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
     const args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "32", "-e", "COLORTERM=truecolor"];
     for (const [k, v] of Object.entries(launcher.env ?? {})) args.push("-e", `${k}=${v}`);
@@ -493,15 +496,12 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
     // path as a cheap guard: a reviewer worried that tmux applies the preset's environment before
     // looking `env` up, so a PATH without /usr/bin would make it unfindable. That could NOT be
     // reproduced (tmux 3.7 resolves it with its own PATH), so this is defensive, not a proven fix.
-    const serverCommand = purpose === PURPOSE_SERVER ? launcher.command : null;
+    const serverCommand = purpose === PURPOSE_SERVER ? command : null;
     if (serverCommand) {
       // Hold the pane until retention and metadata are installed, even for an immediate failure.
       args.push("--", "/usr/bin/env", "--", "sleep", "86400");
-    } else if (launcher.command !== null) {
-      args.push(
-        "--",
-        ...(launcher.command.length === 1 ? ["/usr/bin/env", "--", ...launcher.command] : launcher.command),
-      );
+    } else if (command !== null) {
+      args.push("--", ...(command.length === 1 ? ["/usr/bin/env", "--", ...command] : command));
     }
     await tmux(args);
     const label = `${launcher.label} · ${basename(cwd)}`;

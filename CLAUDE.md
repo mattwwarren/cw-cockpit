@@ -70,6 +70,8 @@ the source of truth and the workflow is a thin wrapper.
   gives a fresh origin). Browser storage is keyed by origin, so without them a
   test or smoke run reads and overwrites the operator's saved layout. The e2e
   harness sets both; set them for any ad-hoc desktop run.
-- **Launcher security**: the browser sends only `{path, launcher}`; commands come
-  from config as argv arrays; paths are realpath-contained in the workspace root;
-  terminals are refused on a non-loopback bind unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.
+- **Launcher security**: the browser sends `{path, launcher}` and prompted values
+  for configured argument placeholders; commands still come from config as argv
+  arrays, and values stay inside those argv elements without shell expansion.
+  Paths are realpath-contained in the workspace root; terminals are refused on a
+  non-loopback bind unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.

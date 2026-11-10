@@ -56,6 +56,12 @@ test("server validation rejects shells, typo keys, invalid argv and duplicate ID
   assert.equal((await validateServerConfigText(text([preset]))).ok, true);
 });
 
+test("server commands cannot use launch-time template values", async () => {
+  const result = await validateServerConfigText(text([{ ...preset, command: ["node", "server.js", "{{client}}"] }]));
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join(" "), /cannot use launch-time/);
+});
+
 test("server command directories reject traversal and symlink escapes", async () => {
   await symlink(home, join(root, "escape"));
   for (const path of ["../", "/tmp", "~/workspace/project", "escape", "missing", 5]) {

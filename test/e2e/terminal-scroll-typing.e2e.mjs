@@ -29,6 +29,13 @@ const lastLine = (/** @type {Cockpit} */ c) =>
     .filter(Boolean)
     .at(-1) ?? "";
 
+/** Every line tmux draws in the pane. */
+const screenLines = (/** @type {Cockpit} */ c) => c.tmux(["capture-pane", "-p", "-t", sessionOf(c)]).split("\n");
+
+/** The pane's foreground program, as tmux reports it. */
+const paneCommand = (/** @type {Cockpit} */ c) =>
+  c.tmux(["display", "-p", "-t", sessionOf(c), "#{pane_current_command}"]).trim();
+
 /** Wheels the focused pane up until tmux reports copy-mode. */
 async function scrollUp(/** @type {Cockpit} */ c) {
   const box = await c.page.locator(".tabview.active .pane.focused .xterm-screen").first().boundingBox();
@@ -87,27 +94,35 @@ test("Arrow, Backspace and Enter typed while scrolled up reach the shell", async
   try {
     await openShell(c, "alpha");
     await focusTerminal(c.page);
-    await c.page.keyboard.type("echo FIRST-CMD\n");
-    await c.waitForTerminal(/^FIRST-CMD\s*$/m);
+    // `cat -v` reads through the tty's canonical line discipline, which behaves the same under any
+    // shell (the e2e shell is /bin/sh: bash on a laptop, dash on Ubuntu, which has no history to
+    // recall). The bytes each key sends are visible in the echo and in what cat prints back.
+    await c.page.keyboard.type("cat -v\n");
+    await until("cat to be running", () => paneCommand(c) === "cat");
+    await c.page.keyboard.type("ab");
+    await until("the typed text to echo", () => lastLine(c).endsWith("ab"));
 
-    // ArrowUp recalls the previous command into the live prompt.
+    // ArrowUp reaches the program: the tty echoes its escape sequence as ^[[A.
     await scrollUp(c);
     await c.page.keyboard.press("ArrowUp");
     assert.equal(inMode(c), "0");
-    await until("the recalled command on the prompt line", () => lastLine(c).endsWith("echo FIRST-CMD"));
+    await until("the arrow's bytes in the echo", () => lastLine(c).endsWith("ab^[[A"));
 
-    // Backspace removes its last character.
-    const beforeBackspace = lastLine(c);
+    // Backspace reaches the tty: it erases the last byte typed (the A).
     await scrollUp(c);
     await c.page.keyboard.press("Backspace");
     assert.equal(inMode(c), "0");
-    await until("the prompt line to lose one character", () => lastLine(c) === beforeBackspace.slice(0, -1));
+    await until("Backspace to erase one character", () => lastLine(c).endsWith("ab^[["));
 
-    // Enter runs the edited line: "echo FIRST-CM" prints FIRST-CM.
+    // Enter ends the line: cat prints it back, so it appears twice (echo, then output).
     await scrollUp(c);
     await c.page.keyboard.press("Enter");
     assert.equal(inMode(c), "0");
-    await c.waitForTerminal(/^FIRST-CM\s*$/m);
+    await until(
+      "cat to print the edited line",
+      () => screenLines(c).filter((l) => l.trimEnd() === "ab^[[").length >= 2,
+    );
+    await c.page.keyboard.press("Control+D");
   } finally {
     await c.close();
   }

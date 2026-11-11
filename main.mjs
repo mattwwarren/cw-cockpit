@@ -18,6 +18,8 @@ import { parsePreferredPort, pickPort } from "./ports.mjs";
 import { DESKTOP_ACTION_EVENT } from "./public/lib/events.js";
 import { registerWindowControls } from "./window-controls.mjs";
 
+const ICON = fileURLToPath(new URL("./assets/icon.png", import.meta.url));
+
 // Not a top-level await: Electron holds 'ready' until an ESM entry finishes evaluating, so
 // awaiting whenReady() at the top level never resolves.
 async function main() {
@@ -25,6 +27,9 @@ async function main() {
   // clobber the operator's. Must run before 'ready': the path is fixed once the app is ready.
   if (process.env.COCKPIT_USER_DATA) app.setPath("userData", process.env.COCKPIT_USER_DATA);
   await app.whenReady();
+  // Started from a terminal the Dock would otherwise show Electron's own icon; the installed
+  // launcher (launcher-install.mjs) carries ours already.
+  app.dock?.setIcon(ICON);
 
   // A stable port keeps the window's origin, and so its saved pane layout, across launches
   // (see ports.mjs). COCKPIT_DESKTOP_PORT overrides it; a taken port falls back to any free one.
@@ -46,6 +51,7 @@ async function main() {
     minWidth: 520,
     minHeight: 400,
     title: "cw cockpit",
+    icon: ICON,
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
     autoHideMenuBar: false,
     webPreferences: {

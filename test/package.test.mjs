@@ -42,7 +42,15 @@ before(() => {
 
 test("package: every root module, and everything those modules import, is shipped", () => {
   const rootModules = readdirSync(ROOT).filter((f) => f.endsWith(".mjs"));
-  for (const required of ["server.mjs", "main.mjs", "launcher.mjs", "preflight.mjs", "ports.mjs"]) {
+  for (const required of [
+    "server.mjs",
+    "main.mjs",
+    "launcher.mjs",
+    "preflight.mjs",
+    "ports.mjs",
+    "shell-env.mjs",
+    "launcher-install.mjs",
+  ]) {
     assert.ok(rootModules.includes(required), `expected ${required} in the repo root, found ${rootModules.join(", ")}`);
   }
   // Follow the real relative imports of every shipped module rather than trusting a glob: a new
@@ -62,6 +70,9 @@ test("package: the PTY bridge, tmux config, UI and launcher entry point are ship
     "pty_bridge.py",
     "tmux.conf",
     "bin/cw-cockpit.mjs",
+    // The launcher icon: main.mjs and launcher-install.mjs read these by path.
+    "assets/icon.png",
+    "assets/icon.icns",
     // The desktop shell: main.mjs imports these, and the preload is loaded by path (so the import
     // follower above cannot see it).
     "desktop-preload.cjs",

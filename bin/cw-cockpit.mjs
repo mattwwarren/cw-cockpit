@@ -11,7 +11,9 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installLauncher, uninstallLauncher } from "../launcher-install.mjs";
 import { checkElectron, checkEnvironment, formatFindings, hasFatal } from "../preflight.mjs";
+import { applyLoginPath } from "../shell-env.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -21,6 +23,9 @@ const USAGE = `cw-cockpit: a cockpit over Claude Code sessions, the cw queue, an
 Usage:
   cw-cockpit             check the environment, then open the window
   cw-cockpit --check     print every environment check and exit
+  cw-cockpit --install-launcher    add an app with the cockpit icon you can pin to the Dock
+                                   (macOS: ~/Applications/CW Cockpit.app; Linux: application menu)
+  cw-cockpit --uninstall-launcher  remove it again
   cw-cockpit --version
 
 Needs: tmux 3.2+, python3 3.9+, and (optionally) claude. Presets live in
@@ -36,11 +41,38 @@ if (args.includes("--version") || args.includes("-v")) {
   process.exit(0);
 }
 
+// Started from the Dock or a launcher there is no shell PATH; a terminal already has one.
+applyLoginPath();
+
+if (args.includes("--uninstall-launcher")) {
+  try {
+    const { path, removed } = uninstallLauncher();
+    console.log(removed ? `removed ${path}` : `nothing to remove at ${path}`);
+    process.exit(0);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+}
+
 const electron = checkElectron();
 const findings = [...checkEnvironment(), electron];
 if (args.includes("--check")) {
   for (const line of formatFindings(findings, { all: true })) console.log(line);
   process.exit(hasFatal(findings) ? 1 : 0);
+}
+// Installing the launcher needs only Electron itself: the app reports a missing tmux or python3
+// in a dialog when it opens.
+if (args.includes("--install-launcher")) {
+  try {
+    if (electron.path === undefined) throw new Error(electron.message);
+    const { path, note } = installLauncher({ root, electronExe: electron.path });
+    console.log(`installed ${path}\n${note}`);
+    process.exit(0);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
 }
 for (const line of formatFindings(findings)) console.error(line);
 if (hasFatal(findings) || electron.path === undefined) process.exit(1);

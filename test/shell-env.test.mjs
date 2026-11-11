@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { applyLoginPath, mergePaths, parseLoginPath, readLoginPath } from "../shell-env.mjs";
+
+const START = "__CW_COCKPIT_PATH_START__";
+const END = "__CW_COCKPIT_PATH_END__";
+
+/** @param {string} stdout @param {number} [status] */
+const shell = (stdout, status = 0) => {
+  /** @type {{ command: string, args: string[] }[]} */
+  const calls = [];
+  return {
+    calls,
+    run: (/** @type {string} */ command, /** @type {string[]} */ args) => {
+      calls.push({ command, args });
+      return { status, stdout };
+    },
+  };
+};
+
+test("parseLoginPath: reads the PATH between the markers and ignores rc-file noise around them", () => {
+  assert.equal(
+    parseLoginPath(`Welcome back\n${START}/opt/homebrew/bin:/usr/bin${END}\nbye\n`),
+    "/opt/homebrew/bin:/usr/bin",
+  );
+});
+
+test("parseLoginPath: the last pair wins when an rc file echoes the markers itself", () => {
+  assert.equal(parseLoginPath(`${START}/wrong${END}${START}/right${END}`), "/right");
+});
+
+test("parseLoginPath: no markers, reversed markers and an empty PATH are all null", () => {
+  assert.equal(parseLoginPath("/usr/bin"), null);
+  assert.equal(parseLoginPath(`${END}/usr/bin${START}`), null);
+  assert.equal(parseLoginPath(`${START}  ${END}`), null);
+});
+
+test("mergePaths: the login shell's entries come first, then the rest, without repeats or empties", () => {
+  assert.equal(mergePaths("/opt/homebrew/bin:/usr/bin", "/usr/bin:/bin::/usr/bin"), "/opt/homebrew/bin:/usr/bin:/bin");
+  assert.equal(mergePaths("/a", undefined), "/a");
+});
+
+test("readLoginPath: starts the shell as an interactive login shell with the marker command", () => {
+  const { calls, run } = shell(`${START}/a${END}`);
+  assert.equal(readLoginPath({ shell: "/bin/zsh", run }), "/a");
+  assert.equal(calls[0]?.command, "/bin/zsh");
+  assert.equal(calls[0]?.args[0], "-ilc");
+  assert.match(calls[0]?.args[1] ?? "", /\$PATH/);
+});
+
+test("readLoginPath: a failing shell, or a SHELL that is not an absolute path, gives null without running anything", () => {
+  assert.equal(readLoginPath({ shell: "/bin/zsh", run: shell("", 1).run }), null);
+  const { calls, run } = shell(`${START}/a${END}`);
+  assert.equal(readLoginPath({ shell: "zsh", run }), null);
+  assert.equal(calls.length, 0);
+});
+
+test("applyLoginPath: macOS launched without a terminal merges the login PATH into env", () => {
+  const env = { PATH: "/usr/bin:/bin", SHELL: "/bin/bash" };
+  const { calls, run } = shell(`${START}/opt/homebrew/bin:/usr/bin${END}`);
+  assert.equal(applyLoginPath({ env, platform: "darwin", interactive: false, run }), true);
+  assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/bin");
+  assert.equal(calls[0]?.command, "/bin/bash");
+});
+
+test("applyLoginPath: uses /bin/zsh when SHELL is unset", () => {
+  const { calls, run } = shell(`${START}/a${END}`);
+  applyLoginPath({ env: { PATH: "/usr/bin" }, platform: "darwin", interactive: false, run });
+  assert.equal(calls[0]?.command, "/bin/zsh");
+});
+
+test("applyLoginPath: a terminal launch is left alone unless forced", () => {
+  const env = { PATH: "/usr/bin", SHELL: "/bin/zsh" };
+  const { calls, run } = shell(`${START}/opt/bin${END}`);
+  assert.equal(applyLoginPath({ env, platform: "darwin", interactive: true, run }), false);
+  assert.equal(calls.length, 0);
+  assert.equal(applyLoginPath({ env, platform: "darwin", interactive: true, force: true, run }), true);
+  assert.equal(env.PATH, "/opt/bin:/usr/bin");
+});
+
+test("applyLoginPath: other platforms never start a shell", () => {
+  const { calls, run } = shell(`${START}/a${END}`);
+  assert.equal(applyLoginPath({ env: { PATH: "/usr/bin" }, platform: "linux", interactive: false, run }), false);
+  assert.equal(calls.length, 0);
+});
+
+test("applyLoginPath: an unreadable login PATH, or one that adds nothing, leaves PATH as it was", () => {
+  const env = { PATH: "/usr/bin", SHELL: "/bin/zsh" };
+  assert.equal(applyLoginPath({ env, platform: "darwin", interactive: false, run: shell("", 1).run }), false);
+  assert.equal(
+    applyLoginPath({ env, platform: "darwin", interactive: false, run: shell(`${START}/usr/bin${END}`).run }),
+    false,
+  );
+  assert.equal(env.PATH, "/usr/bin");
+});

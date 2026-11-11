@@ -36,6 +36,33 @@ stripped `PATH`; the PTY bridge on Python 3.9 (the macOS system version) in a co
 unavailable" while sessions and the launcher keep working (the feed's failure handling is
 tested; running the app without cw is not).
 
+## A Dock / application-menu launcher
+
+`npm install -g` gives you a terminal command only. To get an app with the cockpit icon that you can
+pin to the Dock:
+
+    cw-cockpit --install-launcher      # remove with: cw-cockpit --uninstall-launcher
+
+- **macOS**: creates `~/Applications/CW Cockpit.app`, a copy of this install's own `Electron.app`
+  with the cockpit icon and a stub that loads the cockpit from the installed package (the code is
+  not copied, so upgrading the package in place needs nothing more; if the package moves, run the
+  command again). Open it from Spotlight or Finder, then right-click its Dock icon, Options, Keep
+  in Dock. It is made on your machine, so it carries no quarantine flag and Gatekeeper never
+  judges it; it is re-signed ad hoc, which Apple silicon requires after the edit. An app opened from
+  the Dock has no shell `PATH`, so it asks your login shell for one (an interactive login shell,
+  5-second limit) and merges it in; `tmux`, `claude` and `cw` from Homebrew are then found. If
+  `tmux` or `python3` is missing it says so in a dialog.
+- **Linux**: writes `~/.local/share/applications/cw-cockpit.desktop`. Paths with spaces or shell
+  characters are refused rather than written wrong.
+
+The icon is characters, not a drawing: a terminal prompt as the nose of a jet. Edit
+`assets/icon-art.txt` and run `scripts/make-icon.py` (needs `uv` and DejaVu Sans Mono; the outputs
+are committed, so installing needs neither).
+
+Verified against the real macOS release of Electron 45 (its `Info.plist` keys and its fuses, read
+from the zip; see `test/fixtures/README.md`) and by tests on a fake bundle. **Not yet run on a
+real Mac**: the copy, the ad-hoc signature and the first launch are the parts to watch.
+
 ## Run from a clone
 
     pnpm install

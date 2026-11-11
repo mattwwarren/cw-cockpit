@@ -250,3 +250,26 @@ test("uninstall: also removes our set-aside app when a crash left nothing at the
   assert.deepEqual(uninstallLauncher({ platform: "darwin", home: f.home }), { path, removed: true });
   assert.equal(existsSync(macPreviousPath(f.home)), false);
 });
+
+test("a hidden leftover without its marker is refused with how to clear it, and the app's own path is not given that advice", () => {
+  const f = fixture();
+  mkdirSync(macStagingPath(f.home), { recursive: true }); // cut short before the marker, say
+  assert.throws(
+    () => mac(f),
+    (err) => {
+      assert.match(String(err), /not made by cw-cockpit/);
+      assert.ok(String(err).includes(`rm -rf "${macStagingPath(f.home)}"`));
+      return true;
+    },
+  );
+  rmSync(macStagingPath(f.home), { recursive: true });
+  mkdirSync(macAppPath(f.home), { recursive: true }); // the user's own app of that name
+  assert.throws(
+    () => mac(f),
+    (err) => {
+      assert.match(String(err), /move it away first/);
+      assert.ok(!String(err).includes("rm -rf"), "never advise deleting the app's own path");
+      return true;
+    },
+  );
+});

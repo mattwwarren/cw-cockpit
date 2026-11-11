@@ -167,13 +167,27 @@ function buildBundle({ source, staging, root, version, run }) {
 }
 
 /**
+ * Why `path` is refused. The two hidden folders are ours by name, so one that lost its marker was
+ * most likely cut short by an interrupted delete: say so, and how to clear it.
+ * @param {string} path
+ * @param {string} action  What was refused, e.g. "move it away first".
+ * @param {string} home
+ * @returns {string}
+ */
+function notOursMessage(path, action, home) {
+  const hidden = path === macStagingPath(home) || path === macPreviousPath(home);
+  return hidden
+    ? `${path} was not made by cw-cockpit, or an interrupted cleanup left it incomplete. It is a hidden folder this command uses; if you did not put it there, delete it (rm -rf "${path}") and run this again`
+    : `${path} exists and was not made by cw-cockpit; ${action}`;
+}
+
+/**
  * Throws if `path` exists and is not ours.
  * @param {string} path
+ * @param {string} home
  */
-function assertOursOrAbsent(path) {
-  if (existsSync(path) && !isOurs(path)) {
-    throw new Error(`${path} exists and was not made by cw-cockpit; move it away first`);
-  }
+function assertOursOrAbsent(path, home) {
+  if (existsSync(path) && !isOurs(path)) throw new Error(notOursMessage(path, "move it away first", home));
 }
 
 /**
@@ -195,7 +209,7 @@ function installMac({ root, home = homedir(), electronExe, run = defaultRun }) {
   // A run that died between the swap's two renames left the working app at `previous` and nothing
   // at `dest`: put it back before anything else, so a failure below cannot cost the user the app.
   if (!existsSync(dest) && existsSync(previous) && isOurs(previous)) renameSync(previous, dest);
-  for (const path of [dest, previous, staging]) assertOursOrAbsent(path);
+  for (const path of [dest, previous, staging]) assertOursOrAbsent(path, home);
 
   rmSync(staging, { recursive: true, force: true }); // ours (checked above): an interrupted build
   rmSync(previous, { recursive: true, force: true });
@@ -296,7 +310,7 @@ export function uninstallLauncher({ platform = process.platform, home = homedir(
     const ours = [dest, macPreviousPath(home), macStagingPath(home)];
     // Nothing is deleted until every candidate is known to be ours.
     for (const path of ours) {
-      if (existsSync(path) && !isOurs(path)) throw new Error(`${path} was not made by cw-cockpit; not removing it`);
+      if (existsSync(path) && !isOurs(path)) throw new Error(notOursMessage(path, "not removing it", home));
     }
     const present = ours.filter((path) => existsSync(path));
     for (const path of present) rmSync(path, { recursive: true, force: true });

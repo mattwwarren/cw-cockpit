@@ -15,6 +15,9 @@
   --font-group: 15px; /* group legends in the config editor */
   --font-heading: 18px; /* the selected item's heading in the config editor */
   --font-term: 15px; /* terminal text; read from JS by panes.js */
+  /* monospace text and the terminal (read from JS by panes.js): the bundled face (fonts.css), then
+     what the system has if it did not load */
+  --font-mono: "Monaspace Neon", ui-monospace, "DejaVu Sans Mono", monospace;
   /* glyph buttons (x, +, gear, more, collapse) */
   --font-icon-sm: 16px;
   --font-icon: 18px;

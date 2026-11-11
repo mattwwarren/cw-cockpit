@@ -44,5 +44,5 @@ button {
   border: 0;
 }
 .mono {
-  font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+  font-family: var(--font-mono);
 }

@@ -89,6 +89,10 @@ test("package: the PTY bridge, tmux config, UI and launcher entry point are ship
     "public/styles/config-editor.css",
     "public/styles/config-editor-list.css",
     "public/styles/config-editor-form.css",
+    // The bundled font, its stylesheet, and its license: the OFL requires the license to travel with it.
+    "public/styles/fonts.css",
+    "public/fonts/monaspace-neon-var.woff2",
+    "public/fonts/LICENSE-Monaspace.txt",
     "config.example.json",
     "package.json",
   ]) {

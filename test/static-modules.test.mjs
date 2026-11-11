@@ -6,7 +6,17 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -118,6 +128,21 @@ test("static modules: a module and a stylesheet are served with the right type a
   assert.equal(css.status, 200);
   assert.match(css.headers.get("content-type") ?? "", /text\/css/);
   assert.match(await css.text(), /--on-accent/);
+});
+
+test("static modules: the bundled font is served as font/woff2, byte for byte, behind the same token", async () => {
+  const font = await get(`/m/${TOKEN}/fonts/monaspace-neon-var.woff2`);
+  assert.equal(font.status, 200);
+  assert.equal(font.headers.get("content-type"), "font/woff2");
+  assert.equal(font.headers.get("x-content-type-options"), "nosniff");
+  const served = Buffer.from(await font.arrayBuffer());
+  // woff2's magic number, and exactly the file in the repo (served unmodified: the OFL's reserved
+  // font name forbids shipping a changed copy under the same name).
+  assert.equal(served.subarray(0, 4).toString("latin1"), "wOF2");
+  assert.ok(served.equals(readFileSync(join(ROOT, "public", "fonts", "monaspace-neon-var.woff2"))));
+  assert.equal((await get(`/m/nope/fonts/monaspace-neon-var.woff2`)).status, 403);
+  // Only the types in the allowlist: the license text beside it is not a module.
+  assert.equal((await get(`/m/${TOKEN}/fonts/LICENSE-Monaspace.txt`)).status, 404);
 });
 
 test("static modules: the token must be right, and is checked before anything is read", async () => {

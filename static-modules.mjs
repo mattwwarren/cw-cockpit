@@ -7,10 +7,11 @@ export const MODULE_ROUTE = /^\/m\/([^/]+)\/(.+)$/;
 const MODULE_TYPES = new Map([
   [".js", "text/javascript; charset=utf-8"],
   [".css", "text/css; charset=utf-8"],
+  [".woff2", "font/woff2"], // the bundled font (public/fonts/), loaded by styles/fonts.css
 ]);
 
 /**
- * Serves tokenized, realpath-contained JS and CSS from `public/`; relative imports inherit the token.
+ * Serves tokenized, realpath-contained JS, CSS and the bundled font from `public/`; relative imports inherit the token.
  * @param {ServerResponse} res
  * @param {string} token
  * @param {string} rawRel

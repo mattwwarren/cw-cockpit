@@ -39,10 +39,7 @@
   align-items: baseline;
   gap: var(--space-3) var(--space-5);
   margin: 0;
-  font:
-    600 var(--font-label) / 1.2 ui-monospace,
-    "DejaVu Sans Mono",
-    monospace;
+  font: 600 var(--font-label) / 1.2 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--muted);
@@ -151,10 +148,7 @@
 .ce-status {
   flex: 1 1 200px;
   min-width: 0;
-  font:
-    var(--font-meta) / 1.4 ui-monospace,
-    "DejaVu Sans Mono",
-    monospace;
+  font: var(--font-meta) / 1.4 var(--font-mono);
   color: var(--muted);
   overflow-wrap: anywhere;
 }

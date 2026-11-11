@@ -68,6 +68,11 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     here, not feature logic), the tree-collapsed body class, `el()`, `icon()`, `tabBox()` (one tab: dot, label and close button), `ownTabs()` (attach tab
     buttons to a tablist with aria-owns), `reportError()`. Feature-specific lookups of elements a
     feature creates itself stay in that feature.
+  - `fonts.js`: `loadMonoFont()`, awaited once in `app.js` before any pane exists, so xterm measures
+    its cell from the bundled monospace face and not the fallback. The face is
+    `public/fonts/monaspace-neon-var.woff2` (OFL 1.1, unmodified: its license sits beside it),
+    declared in `styles/fonts.css` and named in the `--font-mono` token. Fonts are served like
+    modules (token-gated, realpath-contained, `.woff2` in the allowlist in `static-modules.mjs`).
   - `long-press.js`: `onLongPress(target, handler)`, the touch stand-in for right-click, with one
     delay (`LONG_PRESS_MS`) for the tree and the split buttons.
   - `api.js`: token-carrying `getJson` / `postJson` / `ptyUrl`. `store.js`: safe `localStorage` and

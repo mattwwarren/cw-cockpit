@@ -10,10 +10,7 @@ html.native-traffic-lights {
   --traffic-lights-inset: var(--traffic-lights-width);
 }
 #tree h1 {
-  font:
-    600 var(--font-label) / 1 ui-monospace,
-    "DejaVu Sans Mono",
-    monospace;
+  font: 600 var(--font-label) / 1 var(--font-mono);
   margin: 0;
   padding: 0 0 0 calc(12px + var(--traffic-lights-inset));
   -webkit-app-region: drag;
@@ -51,10 +48,7 @@ html.native-traffic-lights {
 }
 #treeopen span {
   writing-mode: vertical-rl;
-  font:
-    600 var(--font-meta) / 1 ui-monospace,
-    "DejaVu Sans Mono",
-    monospace;
+  font: 600 var(--font-meta) / 1 var(--font-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--muted);
@@ -160,10 +154,7 @@ body.tree-collapsed #treeopen span {
   white-space: nowrap;
 }
 .node.isroot .nname {
-  font:
-    600 var(--font-body) / 1.2 ui-monospace,
-    "DejaVu Sans Mono",
-    monospace;
+  font: 600 var(--font-body) / 1.2 var(--font-mono);
 }
 .more {
   flex: none;

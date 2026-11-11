@@ -174,10 +174,7 @@
   color: var(--term-fg);
   border: 1px solid var(--line);
   border-left: 4px solid var(--accent);
-  font:
-    var(--font-label) / 1.5 ui-monospace,
-    "DejaVu Sans Mono",
-    monospace;
+  font: var(--font-label) / 1.5 var(--font-mono);
 }
 .ce-detail > .ce-willrun {
   flex: none;

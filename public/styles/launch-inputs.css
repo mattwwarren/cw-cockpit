@@ -45,10 +45,7 @@
   border: 1px solid var(--line);
   background: var(--term-bg);
   color: var(--term-fg);
-  font:
-    var(--font-label) / 1.4 ui-monospace,
-    "DejaVu Sans Mono",
-    monospace;
+  font: var(--font-label) / 1.4 var(--font-mono);
 }
 .launch-values-actions {
   display: flex;

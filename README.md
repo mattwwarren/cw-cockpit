@@ -76,6 +76,28 @@ real Mac**: the copy, the ad-hoc signature and the first launch are the parts to
     pnpm desktop      # the Electron window (same as `cw-cockpit`)
     pnpm start        # server only: prints http://127.0.0.1:4777/?t=<token> for a browser
 
+## Font
+
+The terminal and the monospace text (tree, tab labels, menus, the config editor) use
+**Monaspace Neon**, bundled with the app (`public/fonts/monaspace-neon-var.woff2`, the official
+variable web font from release v1.400, unmodified), so they look the same on every machine whether
+or not the font is installed. `--font-mono` in `public/styles/tokens.css` is the one place the stack
+is named: the bundled face first, then the system's (`ui-monospace`, DejaVu Sans Mono, `monospace`),
+which is what shows if the file cannot load. The face is loaded before the first pane exists
+(`public/core/fonts.js`), because xterm measures its cell from whatever font it finds when a pane
+opens. Boot waits for it for at most 3 seconds; if it lands later (a phone on a slow link: the file
+is about 500 KB, and it is not cached, because the URL carries the session token), the terminals
+already open measure again.
+
+Monaspace is licensed under the SIL Open Font License 1.1 (`public/fonts/LICENSE-Monaspace.txt`
+ships with the font). The license reserves the name "Monaspace", so the file must stay unmodified:
+no subsetting or editing it. To change families (Argon, Xenon, Radon and Krypton share its metrics
+and axes), replace the file and the `font-family` name in `public/styles/fonts.css`.
+
+Not covered: Monaspace's ligatures and "texture healing" come from the `calt` feature, which xterm
+does not apply across cells, so they show in the page's own text (the tree, the "Will run:" line)
+but not in the terminal. The font has no braille glyphs; those come from the fallback stack.
+
 ## The desktop window
 
 An Electron window that runs its own loopback server on a **stable port** (24821; `COCKPIT_DESKTOP_PORT` overrides it, and a taken port falls back to any free one). The port matters: browser storage is keyed by origin, so a random port per launch would lose the saved pane layout on every restart. Same code on Linux and macOS. The window can only show its own origin; external

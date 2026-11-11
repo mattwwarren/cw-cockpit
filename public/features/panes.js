@@ -1,6 +1,7 @@
 // One terminal pane: its DOM, its xterm, its WebSocket, and how it is focused and removed.
 import { ptyUrl } from "../core/api.js";
 import { el, icon, serverDrawer, serverStart } from "../core/dom.js";
+import { onMonoFontLate } from "../core/fonts.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
 import { createInputBuffer } from "../lib/input-buffer.js";
@@ -70,6 +71,19 @@ function connect(pane) {
     }
   });
 }
+
+// The bundled face arrived after boot gave up waiting for it: terminals already open measured their
+// cell against the fallback. xterm measures again only when the option changes, so change it and
+// change it back, then fit to the new cell.
+onMonoFontLate(() => {
+  for (const pane of state.panes.values()) {
+    if (!pane.mounted) continue;
+    const family = pane.term.options.fontFamily;
+    pane.term.options.fontFamily = "sans-serif"; // any other value: only a change makes xterm measure
+    pane.term.options.fontFamily = family;
+    pane.fit.fit();
+  }
+});
 
 // Open xterm + attach once the pane has a real size (a pane in a background
 // tab has none until that tab is shown, so its terminal is created lazily).
@@ -141,7 +155,7 @@ export function createPane({ kind, id, label, dot, dir }) {
 
   const cs = getComputedStyle(document.documentElement);
   const term = new Terminal({
-    fontFamily: "ui-monospace, 'DejaVu Sans Mono', monospace",
+    fontFamily: cs.getPropertyValue("--font-mono").trim(),
     fontSize: Number.parseFloat(cs.getPropertyValue("--font-term")),
     cursorBlink: true,
     scrollback: 5000,

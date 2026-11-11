@@ -100,10 +100,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font:
-    600 var(--font-label) / 1 ui-monospace,
-    "DejaVu Sans Mono",
-    monospace;
+  font: 600 var(--font-label) / 1 var(--font-mono);
 }
 .pbtn {
   flex: none;

@@ -1,0 +1,12 @@
+/* Monaspace Neon (variable), bundled so the terminal and the monospace text look the same on every
+   machine, installed font or not. Unmodified from the official release (v1.400); SIL Open Font
+   License 1.1, see ../fonts/LICENSE-Monaspace.txt. Its axes: wght 200-800, wdth 100-125, slnt 0 to -11
+   (the oblique range below is the same slant, written the way CSS spells it). */
+@font-face {
+  font-family: "Monaspace Neon";
+  src: url("../fonts/monaspace-neon-var.woff2") format("woff2");
+  font-weight: 200 800;
+  font-stretch: 100% 125%;
+  font-style: oblique 0deg 11deg;
+  font-display: swap;
+}

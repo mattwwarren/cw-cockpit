@@ -5,6 +5,7 @@
 // This file only wires the feature modules together. Layering: lib/ <- core/ <- features/ <- app.js.
 import { q } from "./core/api.js";
 import { xtermCssLink } from "./core/dom.js";
+import { loadMonoFont } from "./core/fonts.js";
 import { initDesktopActions } from "./features/desktop-actions.js";
 import { initDesktopChrome } from "./features/desktop-chrome.js";
 import { initExitRequest } from "./features/exit-request.js";
@@ -18,6 +19,9 @@ import { initTabOverflow } from "./features/tab-overflow.js";
 import { initTree } from "./features/tree.js";
 
 initDesktopChrome();
+
+// Before any pane exists: xterm measures its cell from the font it finds at that moment.
+await loadMonoFont();
 
 // xterm stylesheet is token-gated like everything else, so link it with the token.
 if (xtermCssLink instanceof HTMLLinkElement) xtermCssLink.href = `/vendor/xterm.css?${q}`;

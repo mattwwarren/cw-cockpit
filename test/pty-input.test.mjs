@@ -266,31 +266,16 @@ test("a binary frame is written as the same bytes", async () => {
   assert.deepEqual(log, ["write:ls\n"]);
 });
 
-const CHAIN = [
-  "-u",
-  "-L",
-  "cw-cockpit",
-  "send-keys",
-  "-X",
-  "-t",
-  "=cockpit-x:",
-  "cancel",
-  ";",
-  "display-message",
-  "-p",
-  "-t",
-  "=cockpit-x:",
-  "#{pane_in_mode}",
-];
+const CHAIN = ["-u", "-L", "cw-cockpit", "send-keys", "-X", "-t", "=cockpit-x:", "cancel"];
 
-test("tmuxCancelScroll: exact argv and client env; a pane left out of a mode is cancelled", async () => {
-  /** @type {{ args: string[], env: NodeJS.ProcessEnv, timeout: number }[]} */
+test("tmuxCancelScroll: exact argv and client env; a successful cancel is cancelled", async () => {
+  /** @type {{ args: string[], env: NodeJS.ProcessEnv, timeout: number, signal: AbortSignal }[]} */
   const seen = [];
   const outcome = await tmuxCancelScroll({
     socket: "cw-cockpit",
     session: "cockpit-x",
     run: async (args, opts) => {
-      seen.push({ args, env: opts.env, timeout: opts.timeout });
+      seen.push({ args, env: opts.env, timeout: opts.timeout, signal: opts.signal });
       return "0\n";
     },
   });
@@ -298,50 +283,7 @@ test("tmuxCancelScroll: exact argv and client env; a pane left out of a mode is 
   assert.equal(seen.length, 1);
   assert.deepEqual(seen[0]?.args, CHAIN);
   assert.deepEqual(seen[0]?.env, tmuxClientEnv(process.env));
-});
-
-test("tmuxCancelScroll: a stacked mode (tmux 3.3a) takes a second layer, then is cancelled", async () => {
-  const replies = ["1\n", "0\n"];
-  let calls = 0;
-  const outcome = await tmuxCancelScroll({
-    socket: "cw-cockpit",
-    session: "cockpit-x",
-    run: async () => {
-      calls += 1;
-      return replies.shift() ?? "0\n";
-    },
-  });
-  assert.equal(outcome, "cancelled");
-  assert.equal(calls, 2);
-});
-
-test("tmuxCancelScroll: the layer loop is capped; a pane still stacked after the cap is cancelled", async () => {
-  let calls = 0;
-  const outcome = await tmuxCancelScroll({
-    socket: "cw-cockpit",
-    session: "cockpit-x",
-    run: async () => {
-      calls += 1;
-      return "1\n";
-    },
-  });
-  assert.equal(outcome, "cancelled");
-  assert.equal(calls, 3);
-});
-
-test("tmuxCancelScroll: a later layer answered 'not in a mode' means the stack is clear", async () => {
-  let calls = 0;
-  const outcome = await tmuxCancelScroll({
-    socket: "cw-cockpit",
-    session: "cockpit-x",
-    run: async () => {
-      calls += 1;
-      if (calls === 1) return "1\n";
-      throw Object.assign(new Error("not in a mode"), { code: 1 });
-    },
-  });
-  assert.equal(outcome, "cancelled");
-  assert.equal(calls, 2);
+  assert.equal(seen[0]?.signal.aborted, false);
 });
 
 test("tmuxCancelScroll: exit status on the first layer is not-in-mode, any other error is failed", async () => {

@@ -10,8 +10,6 @@ import { SESSION_RE, SOCKET_RE, tmuxClientEnv } from "./launcher.mjs";
 /** @typedef {import("ws").RawData} RawData */
 /** @typedef {{ socket: string, session: string }} TmuxScroll */
 /**
- * "cancelled": the pane was in a mode and is out of it now. "not-in-mode": tmux refused, which is
- * expected when nothing scrolled. "failed": spawn error, timeout or an invalid name.
  * @typedef {"cancelled" | "not-in-mode" | "failed"} CancelOutcome
  */
 /**
@@ -29,6 +27,11 @@ const WHEEL_RACE_MS = 150;
 const WHEEL_RETRIES = 2;
 const WHEEL_RETRY_GAP_MS = 30;
 const CANCEL_TIMEOUT_MS = 1000;
+const CANCEL_OUTCOME = Object.freeze({
+  CANCELLED: "cancelled",
+  NOT_IN_MODE: "not-in-mode",
+  FAILED: "failed",
+});
 
 // The control characters are built at run time: a regex literal carrying one fails the lint gate.
 const ESC = String.fromCharCode(27);
@@ -69,7 +72,7 @@ export function classifyInput(text) {
 /**
  * The default runner: one tmux client. Resolves its stdout; rejects with the exit status.
  * @param {string[]} args
- * @param {{ env: NodeJS.ProcessEnv, timeout: number }} opts
+ * @param {{ env: NodeJS.ProcessEnv, timeout: number, signal: AbortSignal }} opts
  * @returns {Promise<string>}
  */
 function execTmux(args, opts) {
@@ -77,10 +80,6 @@ function execTmux(args, opts) {
     execFile("tmux", args, opts, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
   });
 }
-
-// tmux 3.3a can stack modes (copy-mode over a base view-mode), and one cancel peels one layer.
-// 3.4 and 3.8 clear in one; the cap only bounds the 3.3a case.
-const MAX_MODE_LAYERS = 3;
 
 /**
  * @param {unknown} err
@@ -91,55 +90,31 @@ function exitCodeOf(err) {
 }
 
 /**
- * Leaves copy-mode on the session's active pane, one client call per mode layer: `cancel`, then
- * `display-message` prints whether the pane is still in a mode (tmux runs the second command only
- * if the first succeeded). Fails open: a timeout, spawn error or invalid name resolves "failed",
- * and the caller still delivers the key.
+ * Leaves copy-mode on the session's active pane with one client call. Fails open: a timeout, spawn
+ * error or invalid name resolves "failed", and the caller still delivers the key.
  * @param {{ socket: string, session: string, run?: typeof execTmux, timeoutMs?: number }} opts
  * @returns {Promise<CancelOutcome>}
  */
 export async function tmuxCancelScroll({ socket, session, run = execTmux, timeoutMs = CANCEL_TIMEOUT_MS }) {
-  if (!SOCKET_RE.test(socket) || !SESSION_RE.test(session)) return "failed";
-  const target = `=${session}:`;
-  const args = [
-    "-u",
-    "-L",
-    socket,
-    "send-keys",
-    "-X",
-    "-t",
-    target,
-    "cancel",
-    ";",
-    "display-message",
-    "-p",
-    "-t",
-    target,
-    "#{pane_in_mode}",
-  ];
+  if (!SOCKET_RE.test(socket) || !SESSION_RE.test(session)) return CANCEL_OUTCOME.FAILED;
+  const args = ["-u", "-L", socket, "send-keys", "-X", "-t", `=${session}:`, "cancel"];
   const env = tmuxClientEnv(process.env);
+  const controller = new AbortController();
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   const deadline = new Promise((resolve) => {
-    timer = setTimeout(() => resolve("failed"), timeoutMs);
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(CANCEL_OUTCOME.FAILED);
+    }, timeoutMs);
     timer.unref();
   });
-  const layers = (async () => {
-    for (let layer = 0; layer < MAX_MODE_LAYERS; layer += 1) {
-      let stdout;
-      try {
-        stdout = String((await run(args, { env, timeout: timeoutMs })) ?? "");
-      } catch (err) {
-        if (typeof exitCodeOf(err) !== "number") return /** @type {CancelOutcome} */ ("failed");
-        // "not in a mode" on the first layer; on a later one it means the stack is already clear.
-        return layer === 0 ? "not-in-mode" : "cancelled";
-      }
-      if (stdout.trim() !== "1") return "cancelled";
-    }
-    return "cancelled";
-  })();
+  const cancellation = Promise.resolve()
+    .then(() => run(args, { env, timeout: timeoutMs, signal: controller.signal }))
+    .then(() => CANCEL_OUTCOME.CANCELLED)
+    .catch((err) => (typeof exitCodeOf(err) === "number" ? CANCEL_OUTCOME.NOT_IN_MODE : CANCEL_OUTCOME.FAILED));
   try {
-    return await Promise.race([layers, deadline]);
+    return await Promise.race([cancellation, deadline]);
   } finally {
     clearTimeout(timer);
   }
@@ -200,7 +175,11 @@ export function createPtyInput({
     state.maybeScrolled = false;
     let outcome = await cancel(target);
     let retries = 0;
-    while (outcome === "not-in-mode" && retries < WHEEL_RETRIES && now() - state.lastWheelAt < WHEEL_RACE_MS) {
+    while (
+      outcome === CANCEL_OUTCOME.NOT_IN_MODE &&
+      retries < WHEEL_RETRIES &&
+      now() - state.lastWheelAt < WHEEL_RACE_MS
+    ) {
       retries += 1;
       await sleep(WHEEL_RETRY_GAP_MS);
       outcome = await cancel(target);

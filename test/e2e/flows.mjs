@@ -1,8 +1,20 @@
 // Small user-level flows shared by e2e suites: waiting, and opening a shell tab in a workspace.
 
+import assert from "node:assert/strict";
+
 export const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** @typedef {Awaited<ReturnType<typeof import("./harness.mjs").launchCockpit>>} Cockpit */
+
+/**
+ * The one tmux session's target (`=name:`). Each test opens exactly one shell, so there is one session.
+ * @param {Cockpit} c
+ */
+export function sessionOf(c) {
+  const names = c.tmux(["list-sessions", "-F", "#{session_name}"]).split("\n").filter(Boolean);
+  assert.equal(names.length, 1, `expected one tmux session, got ${names.join(", ")}`);
+  return `=${names[0]}:`;
+}
 
 /** Polls until `check` returns a truthy value (or throws on timeout with `what`). */
 export async function until(

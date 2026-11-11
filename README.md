@@ -132,6 +132,7 @@ Mouse in a terminal (the hidden tmux holds the mouse so the wheel scrolls its hi
 - `Shift`-drag (`Option`-drag on macOS): a selection that stays until `Ctrl+Shift+C` (`Cmd+C`)
 - `Ctrl`-click (`Cmd`-click) a URL: opens it in your browser
 - a program that takes the mouse (claude, vim, less) does its own selection and copy
+- typing while a shell is scrolled up returns it to the live bottom, and the key reaches the shell
 
 ## Launcher
 

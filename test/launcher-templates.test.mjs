@@ -23,11 +23,9 @@ test("tmux.launch substitutes dynamic values as argv text and refuses missing va
     launcher: { id: "orchestrator", label: "Orchestrator", command },
     values: { client: "client with spaces; $(touch nope)" },
   });
-  assert.deepEqual(calls[0].slice(calls[0].indexOf("--") + 1), [
-    "cw",
-    "orchestrator-start",
-    "--client=client with spaces; $(touch nope)",
-  ]);
+  const wrapped = calls[0].slice(calls[0].indexOf("--") + 1);
+  assert.deepEqual(wrapped.slice(5), ["cw", "orchestrator-start", "--client=client with spaces; $(touch nope)"]);
+  assert.match(wrapped[2], /"\$@"/);
 
   const invalid = fakeTmux();
   await assert.rejects(

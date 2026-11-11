@@ -1,25 +1,62 @@
 // Acceptance criteria:
-// - When a terminal shell exits cleanly, its pane closes instead of offering a dead reattach action.
+// - When a configured terminal command exits, the terminal stays attached and opens a login shell.
+// - The operator can use that shell, then Ctrl+D closes the pane and its tab.
+// - Closing the tab also closes its view without waiting for the login shell to exit.
 // - When a configured server exits, its pane stays open and offers a keyboard-operable relaunch action.
 // - Relaunch runs the configured server command again in the same server session.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
-import { openShell, until } from "./flows.mjs";
+import { until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 
-test("a cleanly exited terminal closes its tab", async () => {
-  const c = await launchCockpit({ workspaceDirs: ["alpha"] });
+const commandLauncher = {
+  id: "quick-command",
+  label: "Quick command",
+  command: ["node", "-e", "console.log('command-finished'); process.exit(23)"],
+};
+
+async function openCommandTerminal(c) {
+  const row = c.page.locator('#treelist .noderow[data-path="alpha"]');
+  await row.locator(".node").dblclick();
+  await until("the command terminal tab", async () => (await c.page.locator("#tabs .tab").count()) === 1);
+  await c.waitForTerminal(/command-finished[\s\S]*command exited with status 23/);
+}
+
+test("a completed terminal command leaves a login shell until Ctrl+D", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha"], launchers: [commandLauncher] });
   try {
-    await openShell(c, "alpha");
+    await openCommandTerminal(c);
+    await until("the command's login shell to be active", () =>
+      c.tmux(["list-panes", "-F", "#{pane_current_command}|#{pane_dead}"]).includes("|0"),
+    );
+    assert.equal(await c.page.locator("#tabs .tab").count(), 1, "the completed command keeps its tab");
     await c.page.locator(".tabview.active .pane.focused .xterm").click();
-    await c.page.keyboard.type("exit");
+    await c.page.keyboard.type("printf 'shell-ready\\n'");
     await c.page.keyboard.press("Enter");
-    await until("the exited shell tab to close", async () => (await c.page.locator("#tabs .tab").count()) === 0);
+    await c.waitForTerminal(/shell-ready/);
+    await c.shot("command-returned-to-shell");
+    await c.page.keyboard.press("Control+D");
+    await until("Ctrl+D to close the shell tab", async () => (await c.page.locator("#tabs .tab").count()) === 0);
     assert.equal(await c.page.locator("#empty").isVisible(), true);
-    assert.equal(await c.page.locator(".banner.show").count(), 0, "there is no useless reattach action");
-    await c.shot("terminal-closed");
+    assert.equal(await c.page.locator(".banner.show").count(), 0);
+  } finally {
+    await c.close();
+  }
+});
+
+test("closing the tab remains an immediate way to close the terminal view", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha"], launchers: [commandLauncher] });
+  try {
+    await openCommandTerminal(c);
+    await c.page.locator("#tabs .tab .x").click();
+    await until(
+      "the closed terminal tab to leave the tab strip",
+      async () => (await c.page.locator("#tabs .tab").count()) === 0,
+    );
+    assert.equal(await c.page.locator("#empty").isVisible(), true);
+    assert.equal(c.tmux(["list-sessions", "-F", "#{session_name}"]).trim().split("\n").length, 1);
   } finally {
     await c.close();
   }

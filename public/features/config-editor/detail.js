@@ -105,8 +105,8 @@ export function createDetail(editor, { onBack }) {
       const argsField = field({
         label: "Arguments",
         hint: mode.allowShell
-          ? "Separate with spaces; quote values with spaces. Backslash escapes the next character. Use {{name}} to ask for a value when launching. No shell runs."
-          : "Separate with spaces; quote values with spaces. Backslash escapes the next character. No shell runs.",
+          ? "Separate with spaces; quote values with spaces. Backslash escapes the next character. Use {{name}} to ask for a value when launching. The command runs directly; a login shell opens after it exits."
+          : "Separate with spaces; quote values with spaces. Backslash escapes the next character. The server command runs directly and does not open a login shell.",
         control: (id) =>
           textInput({
             id,

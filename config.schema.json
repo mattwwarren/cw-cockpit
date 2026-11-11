@@ -45,7 +45,7 @@
           },
           "command": {
             "title": "Command",
-            "description": "Enter the program followed by its arguments. Each argument is passed directly; no shell is used. Use {{name}} in an argument to ask for a value when launching.",
+            "description": "Enter the program followed by its arguments. The configured argv runs directly, without shell expansion. After it exits, a login shell stays open. Use {{name}} in an argument to ask for a value when launching.",
             "oneOf": [
               {
                 "title": "Command and arguments",

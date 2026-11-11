@@ -78,7 +78,9 @@ Panes:
   opens. If the connection closes before it opened, the pane shows "connection closed" and the typed
   text is dropped, not replayed on reattach; input past the limit shows a banner instead of vanishing
   (`test/e2e/terminal-input.e2e.mjs`, `test/input-buffer.test.mjs`).
-- When a non-server terminal pane exits, its pane closes; if it was the tab's last pane, the tab closes. An exited
+- When a configured non-server terminal command exits, the same pane prints its exit status and
+  starts a login shell. The terminal stays usable until that shell exits (for example, with Ctrl+D);
+  if it was the tab's last pane, the tab closes. Closing a tab still detaches its session. An exited
   configured server keeps its pane and offers a "Relaunch server" button. The button restarts the
   configured command in the same tmux session and is available only while the process is exited. If
   that server pane had focus at exit, focus moves to the button so Enter relaunches it

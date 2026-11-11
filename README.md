@@ -167,11 +167,13 @@ dotfiles repo) is written through to the real file instead of being replaced by 
 in them: if that directory is a git repo, ignore `config.json.bak` and `config.json.orig` there. The
 menu picks the change up immediately.
 
-A `command` is an argv array and is executed directly, never by a shell (tmux would otherwise
-hand a one-element command to `sh`, so those go through `env --`). Arguments that contain a
-NUL, or are exactly `;` or end with `;` (tmux reads that as the end of the command and would
-parse what follows as a tmux command), are rejected, as is a program name containing `=`. The
-editor surfaces these validation errors before the config is saved. Starter examples are
+A `command` is an argv array: the program and each argument are passed directly, without shell
+expansion. After a configured terminal command exits, the same terminal opens a login shell so it
+stays available until you exit that shell. Closing the tab detaches the session. `command: null`
+starts directly in the login shell. Arguments that contain a NUL, or are exactly `;` or end with `;`
+(tmux reads that as the end of the command and would parse what follows as a tmux command), are
+rejected, as is a program name containing `=`. The editor surfaces these validation errors before
+the config is saved. Starter examples are
 available for Claude worktrees, Claude via Bedrock, and a development server.
 
 Worktrees: Claude has a flag, so `{"id": "claude-worktree", "label": "Claude (worktree)",

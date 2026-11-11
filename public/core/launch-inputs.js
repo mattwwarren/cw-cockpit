@@ -28,7 +28,11 @@ export function askLaunchInputs(launcherLabel, names, returnFocus = () => null, 
           ? "cw has no client names to suggest. Type a client name."
           : "cw client suggestions are unavailable. Type a client name."
       : "Enter each value.";
-    const hint = el("p", "launch-values-hint", `${message} Values are passed directly to the program; no shell runs.`);
+    const hint = el(
+      "p",
+      "launch-values-hint",
+      `${message} Values are passed directly to the program without shell expansion.`,
+    );
     hint.id = `launch-values-hint-${serial}`;
     form.append(title, hint);
 

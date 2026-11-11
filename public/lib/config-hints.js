@@ -13,7 +13,7 @@ export const FALLBACK_HINTS = {
   default: "Used when you open a directory directly.",
   id: "The short name used in the config file and for the default launcher. Lowercase letters, digits, “-” and “_”.",
   label: "Shown in menus. Leave blank to use the ID.",
-  program: "Run directly, not through a shell.",
+  program: "The configured argv runs directly, without shell expansion.",
   path: "Relative to the workspace root. Leave blank to use the root itself.",
 };
 

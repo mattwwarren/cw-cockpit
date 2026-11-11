@@ -468,9 +468,9 @@ test("a symlinked root: the server reports the resolved root, and a session's di
   });
 });
 
-test("a single-element command runs by direct exec, never through a shell", { skip }, async () => {
-  // tmux hands a command given as ONE argument to a shell, which would split "my tool" into
-  // `my` with argument `tool`. Direct exec runs the program actually named "my tool".
+test("a one-element program path with spaces remains a single argv value", { skip }, async () => {
+  // The fixed shell wrapper invokes the configured argv as `"$@"`, preserving a program name
+  // with spaces as one value instead of parsing it as shell text.
   const binDir = join(tmp, "bin-with-space");
   mkdirSync(binDir, { recursive: true });
   const exe = join(binDir, "my tool");
@@ -493,7 +493,7 @@ test("a single-element command runs by direct exec, never through a shell", { sk
     });
     assert.ok(
       seen,
-      `the program named "my tool" should have run directly; pane shows: ${JSON.stringify(screen.trim())}`,
+      `the program named "my tool" should have run as one argv value; pane shows: ${JSON.stringify(screen.trim())}`,
     );
     await api("/api/terminals/kill", { method: "POST", body: { name } });
   });

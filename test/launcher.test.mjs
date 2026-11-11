@@ -229,7 +229,7 @@ test("slugOf: lowercase, safe, bounded, never empty", () => {
   assert.ok(slugOf("x".repeat(100)).length <= 24);
 });
 
-test("tmux.launch: argv goes after `--` as separate args, with -c cwd, on the private socket", async () => {
+test("tmux.launch: command argv stays intact and returns to a login shell", async () => {
   const { calls, tmux } = fakeTmux();
   const out = await tmux.launch({
     cwd: "/w/My Repo",
@@ -245,10 +245,15 @@ test("tmux.launch: argv goes after `--` as separate args, with -c cwd, on the pr
   assert.equal(after[after.indexOf("-c") + 1], "/w/My Repo");
   assert.ok(after.includes("COLORTERM=truecolor") && after.includes("FOO=1"));
   const dd = after.indexOf("--");
-  assert.deepEqual(after.slice(dd + 1), ["claude", "--permission-mode", "auto"]);
-  // metadata is set in separate invocations, never chained with ';'
+  const command = after.slice(dd + 1);
+  assert.deepEqual(command.slice(0, 2), ["/bin/sh", "-c"]);
+  assert.match(command[2], /login_shell=\$1; shift; trap ":" INT; "\$@"/);
+  assert.equal(command[3], "cockpit-terminal");
+  assert.equal(command[4], process.env.SHELL || "/bin/sh");
+  assert.deepEqual(command.slice(5), ["claude", "--permission-mode", "auto"]);
+  // metadata is set in separate invocations, never chained as tmux commands
   assert.ok(calls.slice(1).every((c) => c.includes("set-option")));
-  assert.ok(calls.every((c) => !c.includes(";")));
+  assert.ok(calls.slice(1).every((c) => !c.includes(";")));
 });
 
 test("tmux.launch: a null command runs the login shell (no `--`, no command)", async () => {
@@ -301,16 +306,14 @@ test("tmux.launch: a failure while the session is still alive surfaces the real 
   );
 });
 
-test("tmux.launch: a command that dies instantly is reported, not returned as a ghost session", async () => {
-  const { tmux } = fakeTmux((args) => {
-    if (args.includes("set-option") || args.includes("has-session"))
-      throw Object.assign(new Error("can't find session"), { stderr: "can't find session" });
+test("tmux.launch: a command that exits immediately still leaves the wrapper shell", async () => {
+  const { calls, tmux } = fakeTmux((args) => {
+    assert.ok(!args.includes("has-session"));
     return { stdout: "", stderr: "" };
   });
-  await assert.rejects(
-    tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["nope"], env: {} } }),
-    (err) => err instanceof RequestError && err.status === 502 && /exited immediately/.test(err.message),
-  );
+  await tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["nope"], env: {} } });
+  const args = calls[0];
+  assert.deepEqual(args.slice(args.indexOf("--") + 1).slice(5), ["nope"]);
 });
 
 test("the list separator is printable: tmux 3.4 renders control characters as literal \\037", () => {
@@ -363,15 +366,12 @@ test("createTmux refuses a socket name that could escape the socket directory", 
   assert.throws(() => createTmux({ socket: "a b", conf: "/c" }));
 });
 
-test("a single-element command goes through `/usr/bin/env --` so tmux never hands it to a shell", async () => {
+test("a single-element command stays one argv value inside the fixed terminal wrapper", async () => {
   const { calls, tmux } = fakeTmux();
   await tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["claude"], env: {} } });
-  const args = calls[0];
-  assert.deepEqual(args.slice(args.indexOf("--")), ["--", "/usr/bin/env", "--", "claude"]);
-  // several elements are already executed directly by tmux and are passed through untouched
-  const multi = fakeTmux();
-  await multi.tmux.launch({ cwd: "/w/x", launcher: { id: "a", label: "A", command: ["claude", "--x"], env: {} } });
-  assert.deepEqual(multi.calls[0].slice(multi.calls[0].indexOf("--")), ["--", "claude", "--x"]);
+  const args = calls[0].slice(calls[0].indexOf("--") + 1);
+  assert.deepEqual(args.slice(5), ["claude"]);
+  assert.match(args[2], /"\$@"/);
 });
 
 test("config key lists: every key normalizeConfig reads is in CONFIG_KEYS, and vice versa", () => {

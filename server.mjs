@@ -33,6 +33,7 @@ import {
   SESSION_RE,
 } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
+import { createPtyInput } from "./pty-input.mjs";
 import {
   defaultServerConfigText,
   loadServerConfig,
@@ -45,16 +46,6 @@ import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
 /** @typedef {import("ws").WebSocket} PtySocket */
-
-/**
- * The fields attach() reads from a client's JSON text frame. The frame is
- * untrusted: every field may be absent or of any type.
- * @typedef {object} ClientMessage
- * @property {unknown} [type]
- * @property {unknown} [data]
- * @property {unknown} [rows]
- * @property {unknown} [cols]
- */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 4777);
@@ -442,25 +433,20 @@ function attach(ws, kind, id, url) {
       ws.close();
     }
   });
-  ws.on("message", (raw, isBinary) => {
-    if (isBinary) {
-      child.stdin.write(raw);
-      return;
-    }
-    /** @type {ClientMessage} */
-    let msg;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      return;
-    }
-    if (msg.type === "input" && typeof msg.data === "string") child.stdin.write(msg.data);
-    if (msg.type === "resize" && Number.isInteger(msg.rows) && Number.isInteger(msg.cols)) {
-      writeControl(`R ${msg.rows} ${msg.cols}\n`);
-    }
+  // Input from the page: tmux panes leave copy-mode before a typed key (pty-input.mjs).
+  const input = createPtyInput({
+    scroll: kind === "tmux" ? { socket: TMUX_SOCKET, session: id } : null,
+    write: (data) => {
+      if (child.stdin.writable) child.stdin.write(data);
+    },
+    resize: (rows, cols) => writeControl(`R ${rows} ${cols}\n`),
   });
+  ws.on("message", input.onMessage);
   // Closing the socket detaches; the Claude daemon (or tmux) keeps the session running.
-  const stop = () => child.kill("SIGTERM");
+  const stop = () => {
+    input.dispose();
+    child.kill("SIGTERM");
+  };
   ws.on("close", stop);
   ws.on("error", stop);
 }

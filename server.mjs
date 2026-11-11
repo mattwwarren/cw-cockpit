@@ -16,7 +16,6 @@ import { execFile, spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import { createServer } from "node:http";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +40,7 @@ import {
   validateServerConfigText,
 } from "./server-config.mjs";
 import { createServerRelaunchHandler } from "./server-relaunch-api.mjs";
-import { MODULE_ROUTE, serveModule } from "./static-modules.mjs";
+import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -80,29 +79,8 @@ const SHELL_ACCESS = IS_LOOPBACK || process.env.COCKPIT_ALLOW_LAN_LAUNCH === "1"
 const CONFIG_BODY_MAX = 256 * 1024;
 const tmux = createTmux({ socket: TMUX_SOCKET, conf: join(HERE, "tmux.conf") });
 
-const require = createRequire(import.meta.url);
-/**
- * A file inside an installed dependency, found through Node's own resolution so it works
- * wherever the package manager put it: pnpm nests dependencies under this directory, but
- * an npm/npx/global install hoists them NEXT TO this package, where a fixed
- * `node_modules/...` path would 404.
- * @param {string} pkg
- * @param {string} rel
- */
-const vendorFile = (pkg, rel) => join(dirname(require.resolve(`${pkg}/package.json`)), rel);
-/** @param {string} rel */
-const appFile = (rel) => join(HERE, rel);
-
-const JS = "text/javascript; charset=utf-8";
 /** Absolute paths, resolved once at startup: a missing dependency fails loudly here, not as a 404 later. */
-/** @type {Record<string, [path: string, contentType: string] | undefined>} */
-const STATIC = {
-  "/": [appFile("public/index.html"), "text/html; charset=utf-8"],
-  "/vendor/xterm.js": [vendorFile("@xterm/xterm", "lib/xterm.js"), JS],
-  "/vendor/xterm.css": [vendorFile("@xterm/xterm", "css/xterm.css"), "text/css; charset=utf-8"],
-  "/vendor/addon-fit.js": [vendorFile("@xterm/addon-fit", "lib/addon-fit.js"), JS],
-  "/vendor/addon-webgl.js": [vendorFile("@xterm/addon-webgl", "lib/addon-webgl.js"), JS],
-};
+const STATIC = staticFiles(HERE);
 
 /** @param {unknown} candidate */
 function tokenOk(candidate) {
@@ -373,7 +351,7 @@ const server = createServer(async (req, res) => {
   // Matched on the raw request path: URL parsing would already have collapsed "/../".
   const moduleMatch = MODULE_ROUTE.exec((req.url ?? "").split(/[?#]/, 1)[0] ?? "");
   if (moduleMatch && req.method === "GET" && ALLOWED_HOSTS.has(req.headers.host ?? "")) {
-    await serveModule(res, moduleMatch[1] ?? "", moduleMatch[2] ?? "", appFile("public"), tokenOk);
+    await serveModule(res, moduleMatch[1] ?? "", moduleMatch[2] ?? "", join(HERE, "public"), tokenOk);
     return;
   }
   if (!ALLOWED_HOSTS.has(req.headers.host ?? "") || !tokenOk(url.searchParams.get("t"))) {

@@ -1,11 +1,12 @@
 // One terminal pane: its DOM, its xterm, its WebSocket, and how it is focused and removed.
 import { ptyUrl } from "../core/api.js";
-import { el, icon, serverDrawer, serverStart } from "../core/dom.js";
+import { el, icon, reportError, serverDrawer, serverStart } from "../core/dom.js";
 import { onMonoFontLate } from "../core/fonts.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
 import { createInputBuffer } from "../lib/input-buffer.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
+import { clipboardWrite } from "../lib/osc52.js";
 import { shortCwd } from "../lib/sessions.js";
 import { matchShortcut } from "../lib/shortcuts.js";
 import { wireSplitButton } from "./launch.js";
@@ -159,17 +160,39 @@ export function createPane({ kind, id, label, dot, dir }) {
     fontSize: Number.parseFloat(cs.getPropertyValue("--font-term")),
     cursorBlink: true,
     scrollback: 5000,
+    // tmux owns the mouse, so a plain drag is tmux's selection (copied on release, see
+    // registerOscHandler below). Option-drag on a Mac (Shift-drag elsewhere) bypasses it for a
+    // selection that stays highlighted until Cmd+C, as in iTerm.
+    macOptionClickForcesSelection: true,
     theme: {
       background: cs.getPropertyValue("--term-bg").trim(),
       foreground: cs.getPropertyValue("--term-fg").trim(),
+      selectionBackground: cs.getPropertyValue("--term-selection").trim(),
     },
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
+  // Cmd-click (Ctrl-click off a Mac) opens a URL; a plain click stays the program's (tmux, claude).
+  // In the desktop app window.open reaches main.mjs, which hands web URLs to the system browser.
+  term.loadAddon(
+    new WebLinksAddon.WebLinksAddon((event, uri) => {
+      if (event.metaKey || event.ctrlKey) window.open(uri, "_blank", "noopener");
+    }),
+  );
   // A registered shortcut is never terminal input: xterm must neither consume nor cancel it, so
   // the page dispatcher (keyboard.js) and the Electron main process see it (the old handler
   // swallowed Ctrl+Q and Ctrl+Tab here). Everything else goes to the terminal.
   term.attachCustomKeyEventHandler((event) => matchShortcut(event, navigator.platform) === null);
+  // tmux sends a mouse copy (drag, double or triple click) out as OSC 52: put it on the clipboard.
+  // Reads and clears are refused (lib/osc52.js). Returning true marks every OSC 52 handled.
+  term.parser.registerOscHandler(52, (data) => {
+    const text = clipboardWrite(data);
+    if (text === null) return true;
+    const clipboard = navigator.clipboard;
+    if (!clipboard) reportError("Copy failed: the clipboard needs https or localhost");
+    else void clipboard.writeText(text).catch((err) => reportError(`Copy failed: ${err.message}`));
+    return true;
+  });
 
   const pane = {
     key,

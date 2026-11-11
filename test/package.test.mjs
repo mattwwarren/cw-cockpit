@@ -189,7 +189,7 @@ test("package: a hoisted install (dependencies BESIDE the package, not inside it
       copyFileSync(join(ROOT, f), join(pkgDir, f));
     }
     const req = createRequire(join(ROOT, "package.json"));
-    for (const dep of ["ws", "@xterm/xterm", "@xterm/addon-fit", "@xterm/addon-webgl"]) {
+    for (const dep of ["ws", "@xterm/xterm", "@xterm/addon-fit", "@xterm/addon-webgl", "@xterm/addon-web-links"]) {
       const dest = join(base, "node_modules", dep);
       mkdirSync(dirname(dest), { recursive: true });
       symlinkSync(dirname(req.resolve(`${dep}/package.json`)), dest);

@@ -26,6 +26,18 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
 - Rule: a registered app shortcut always wins over the terminal; anything not
   registered always reaches the terminal.
 
+Mouse in a terminal (`test/e2e/terminal-mouse.e2e.mjs`):
+- Drag across text in a shell selects it and copies it to the system clipboard on release, as
+  tmux and X terminals do; the highlight clears on release. Double-click copies a word,
+  triple-click a line.
+- Shift-drag (Option-drag on macOS) makes a selection that stays highlighted until the next click;
+  Ctrl+Shift+C (Cmd+C) copies it.
+- A program that asked for the mouse (claude, vim, less) gets clicks and drags instead and does its
+  own selection and copy.
+- Ctrl-click (Cmd-click on macOS) on a URL opens it in the system browser; a plain click does not.
+- The mouse never manages the hidden tmux: no right-click menu, and no Ctrl- or Alt-drag that
+  splits, moves or kills panes.
+
 Tabs:
 - Overflow: no visible scrollbar; left/right arrow buttons appear only when
   tabs overflow and disable at the ends; mouse wheel scrolls the strip; the
@@ -177,6 +189,8 @@ not listed here is expected to hold today.
   terminal right after a Ctrl+Tab never arrived (`keyboard.e2e.mjs`). Not reproducible in 24 isolated and
   CPU-loaded runs, so not fixed; the test resends and prints `E2E-INPUT-RESEND test=... count=N` on stderr
   each time it does. Input typed while a socket was still connecting is a different, fixed cause.
+- macOS mouse: Option-drag selection and Cmd-click on links are unverified (no Mac in the loop);
+  `test/e2e/terminal-mouse.e2e.mjs` covers the Shift-drag and Ctrl-click equivalents.
 - Work tabs are marked up as a tablist but do not yet have arrow-key navigation (the Servers drawer does);
   each tab is a normal Tab stop.
 - Window chrome: drag-resizing a frameless window from its edges is unverified on GNOME/KDE

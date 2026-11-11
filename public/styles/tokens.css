@@ -38,6 +38,7 @@
   --bad: #b0301f;
   --term-bg: #ffffff;
   --term-fg: #1b1b1d;
+  --term-selection: #2a5ac84d; /* accent at 30%: xterm's default (white at 30%) vanishes on --term-bg */
   --on-accent: #fff; /* text on accent, warn and bad fills */
 
   --shadow-menu: 4px 4px 0 rgba(0, 0, 0, 0.25);
@@ -78,6 +79,7 @@
     --bad: #ff6b5e;
     --term-bg: #0a0a0c;
     --term-fg: #e8e8ec;
+    --term-selection: #6c93f066;
     --on-accent: #0f0f11; /* dark text: white fails on the light dark-theme fills */
   }
 }

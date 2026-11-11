@@ -126,6 +126,13 @@ Linux/Windows keys (macOS uses Cmd where noted in the menus; it is unverified):
 bound. Quit, restart, zoom, reload and developer tools are handled in the Electron
 main process, so they work even if the page hangs.
 
+Mouse in a terminal (the hidden tmux holds the mouse so the wheel scrolls its history):
+- drag, double-click (word) or triple-click (line) in a shell: copied to the clipboard on
+  release; the highlight clears then, as in tmux
+- `Shift`-drag (`Option`-drag on macOS): a selection that stays until `Ctrl+Shift+C` (`Cmd+C`)
+- `Ctrl`-click (`Cmd`-click) a URL: opens it in your browser
+- a program that takes the mouse (claude, vim, less) does its own selection and copy
+
 ## Launcher
 
 A collapsible **workspace** sidebar shows the directory tree under `root`

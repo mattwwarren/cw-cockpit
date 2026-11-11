@@ -1,7 +1,34 @@
 import { readFile, realpath } from "node:fs/promises";
-import { extname, join, sep } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, extname, join, sep } from "node:path";
 
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
+
+const require = createRequire(import.meta.url);
+const JS = "text/javascript; charset=utf-8";
+
+/**
+ * The fixed, untokenized routes: the page and the xterm.js UMD bundles (index.html loads them as
+ * script tags). Each value is [absolute path, content type].
+ *
+ * A dependency file is found through Node's own resolution so it works wherever the package
+ * manager put it: pnpm nests dependencies under this directory, but an npm/npx/global install
+ * hoists them NEXT TO this package, where a fixed `node_modules/...` path would 404.
+ * @param {string} appDir  the directory holding public/
+ * @returns {Record<string, [path: string, contentType: string] | undefined>}
+ */
+export function staticFiles(appDir) {
+  /** @param {string} pkg @param {string} rel */
+  const vendorFile = (pkg, rel) => join(dirname(require.resolve(`${pkg}/package.json`)), rel);
+  return {
+    "/": [join(appDir, "public/index.html"), "text/html; charset=utf-8"],
+    "/vendor/xterm.js": [vendorFile("@xterm/xterm", "lib/xterm.js"), JS],
+    "/vendor/xterm.css": [vendorFile("@xterm/xterm", "css/xterm.css"), "text/css; charset=utf-8"],
+    "/vendor/addon-fit.js": [vendorFile("@xterm/addon-fit", "lib/addon-fit.js"), JS],
+    "/vendor/addon-webgl.js": [vendorFile("@xterm/addon-webgl", "lib/addon-webgl.js"), JS],
+    "/vendor/addon-web-links.js": [vendorFile("@xterm/addon-web-links", "lib/addon-web-links.js"), JS],
+  };
+}
 
 export const MODULE_ROUTE = /^\/m\/([^/]+)\/(.+)$/;
 const MODULE_TYPES = new Map([

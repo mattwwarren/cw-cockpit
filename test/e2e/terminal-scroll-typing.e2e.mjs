@@ -67,7 +67,10 @@ test("Ctrl+C typed while scrolled up interrupts the program and leaves copy-mode
     await focusTerminal(c.page);
     await fillHistory(c);
     await c.page.keyboard.type("sleep 30\n");
-    await until("sleep to start", () => lastLine(c).includes("sleep 30") || inMode(c) === "0");
+    await until(
+      "sleep to be the foreground command",
+      () => c.tmux(["display", "-p", "-t", sessionOf(c), "#{pane_current_command}"]).trim() === "sleep",
+    );
     await scrollUp(c);
     await c.page.keyboard.press("Control+C");
     await c.waitForTerminal(/\^C/);

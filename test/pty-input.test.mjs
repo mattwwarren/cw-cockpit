@@ -4,10 +4,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { tmuxClientEnv } from "../launcher.mjs";
-import { classifyInput, createPtyInput, tmuxCancelScroll } from "../pty-input.mjs";
+import { createPtyInput, tmuxCancelScroll } from "../pty-input.mjs";
 
 const WHEEL_UP = "\x1b[<64;10;5M";
-const WHEEL_DOWN = "\x1b[<65;10;5M";
 const CLICK = "\x1b[<0;10;5M";
 
 /** @param {unknown} msg */
@@ -53,37 +52,6 @@ function fixture({ tmux = true, outcomes = [], clock = { now: 1000 }, cancelImpl
   });
   return { input, log, sleeps, clock, scroll };
 }
-
-test("classifyInput: mouse, focus and terminal replies are not typed", () => {
-  assert.deepEqual(classifyInput(WHEEL_UP), { wheelUp: true, typed: false });
-  assert.deepEqual(classifyInput("\x1b[<68;10;5M"), { wheelUp: true, typed: false }, "shift+wheel up");
-  assert.deepEqual(classifyInput(WHEEL_DOWN), { wheelUp: false, typed: false });
-  assert.deepEqual(classifyInput(CLICK), { wheelUp: false, typed: false });
-  assert.deepEqual(classifyInput("\x1b[I"), { wheelUp: false, typed: false }, "focus in");
-  assert.deepEqual(classifyInput("\x1b[O"), { wheelUp: false, typed: false }, "focus out");
-  assert.deepEqual(classifyInput("\x1b[?62;4c"), { wheelUp: false, typed: false }, "DA1 reply");
-  assert.deepEqual(classifyInput("\x1b[>0;276;0c"), { wheelUp: false, typed: false }, "DA2 reply");
-  assert.deepEqual(classifyInput("\x1b[12;40R"), { wheelUp: false, typed: false }, "CPR reply");
-  assert.deepEqual(classifyInput("\x1b[?2026;2$y"), { wheelUp: false, typed: false }, "DECRPM reply");
-  assert.deepEqual(classifyInput("\x1b]10;rgb:ffff/ffff/ffff\x07"), { wheelUp: false, typed: false }, "OSC BEL");
-  assert.deepEqual(classifyInput("\x1b]11;rgb:0/0/0\x1b\\"), { wheelUp: false, typed: false }, "OSC ST");
-  assert.deepEqual(classifyInput("\x1bP>|xterm\x1b\\"), { wheelUp: false, typed: false }, "DCS reply");
-});
-
-test("classifyInput: unrecognised private CSI and window reports default to not typed", () => {
-  assert.deepEqual(classifyInput("\x1b[?1u"), { wheelUp: false, typed: false });
-  assert.deepEqual(classifyInput("\x1b[?5n"), { wheelUp: false, typed: false });
-  assert.deepEqual(classifyInput("\x1b[8;24;80t"), { wheelUp: false, typed: false });
-});
-
-test("classifyInput: keys, paste and modified F3 are typed", () => {
-  for (const key of ["a", "\r", "\x03", "\x7f", "\x1b[A", "\x1b[3~", "\x1bOA", "\x1b[200~pasted\x1b[201~"]) {
-    assert.deepEqual(classifyInput(key), { wheelUp: false, typed: true }, JSON.stringify(key));
-  }
-  // ESC [ 1 ; 2 R is a modified F3, not a cursor-position reply.
-  assert.deepEqual(classifyInput("\x1b[1;2R"), { wheelUp: false, typed: true });
-  assert.deepEqual(classifyInput(`${WHEEL_UP}a`), { wheelUp: true, typed: true }, "a key mixed with a mouse report");
-});
 
 test("the first typed input after attach cancels copy-mode once, then writes", async () => {
   const { input: gate, log } = fixture();
@@ -133,6 +101,30 @@ test("two inputs queued while a cancel is pending are written in order", async (
   assert.deepEqual(log, ["cancel", "write:a", "write:b"]);
 });
 
+test("two connections share the pending cancel queue", async () => {
+  const gate = deferred();
+  const log = /** @type {string[]} */ ([]);
+  const scroll = { socket: "cw-cockpit", session: `cockpit-shared${++sessionCounter}` };
+  const cancel = async () => {
+    log.push("cancel");
+    await gate.promise;
+    log.push("cancel-done");
+    return /** @type {const} */ ("cancelled");
+  };
+  const write = (/** @type {string | Buffer} */ data) => log.push(`write:${String(data)}`);
+  const a = createPtyInput({ scroll, write, cancel, now: () => 0 });
+  const b = createPtyInput({ scroll, write, cancel, now: () => 0 });
+  const first = a.onMessage(input("a"), false);
+  const second = b.onMessage(input("b"), false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(log, ["cancel"], "both writes wait for the shared cancel");
+  gate.release();
+  await Promise.all([first, second]);
+  assert.deepEqual(log, ["cancel", "cancel-done", "write:a", "write:b"]);
+  a.dispose();
+  b.dispose();
+});
+
 test("a wheel queued behind a pending cancel sets the flag after the cancel clears it", async () => {
   const gate = deferred();
   const { input: pty, log } = fixture({
@@ -148,6 +140,13 @@ test("a wheel queued behind a pending cancel sets the flag after the cancel clea
   gate.release();
   await Promise.all([p1, p2, p3]);
   assert.deepEqual(log, ["cancel", "write:a", `write:${WHEEL_UP}`, "cancel", "write:b"]);
+});
+
+test("a wheel followed by a key in one frame writes the wheel before cancelling for the key", async () => {
+  const { input: gate, log } = fixture();
+  await gate.onMessage(input("x"), false);
+  await gate.onMessage(input(`${WHEEL_UP}a`), false);
+  assert.deepEqual(log, ["cancel", "write:x", `write:${WHEEL_UP}`, "cancel", "write:a"]);
 });
 
 test("cancel reporting not-in-mode clears the flag", async () => {

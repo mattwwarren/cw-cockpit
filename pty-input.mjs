@@ -148,7 +148,7 @@ export async function tmuxCancelScroll({ socket, session, run = execTmux, timeou
 /**
  * Copy-mode state shared by every connection to one tmux session (a phone and a desktop can be
  * attached at once). `refs` counts the open connections; the entry is dropped with the last one.
- * @typedef {{ maybeScrolled: boolean, lastWheelAt: number, refs: number }} SessionScroll
+ * @typedef {{ maybeScrolled: boolean, lastWheelAt: number, refs: number, chain: Promise<void> }} SessionScroll
  */
 /** @type {Map<string, SessionScroll>} */
 const sessionScroll = new Map();
@@ -160,7 +160,12 @@ const sessionScroll = new Map();
 function acquireScroll(scroll) {
   const key = `${scroll.socket}\0${scroll.session}`;
   // A fresh attach may find the pane in copy-mode (a reload while scrolled), so start by assuming so.
-  const state = sessionScroll.get(key) ?? { maybeScrolled: true, lastWheelAt: Number.NEGATIVE_INFINITY, refs: 0 };
+  const state = sessionScroll.get(key) ?? {
+    maybeScrolled: true,
+    lastWheelAt: Number.NEGATIVE_INFINITY,
+    refs: 0,
+    chain: Promise.resolve(),
+  };
   state.refs += 1;
   sessionScroll.set(key, state);
   return { key, state };
@@ -206,9 +211,9 @@ export function createPtyInput({
    * @param {string | Buffer} data
    * @param {string} text  the same bytes as text, for classification
    */
-  async function deliver(data, text) {
+  async function deliverPart(data, text) {
     if (scroll !== null && shared !== null) {
-      const { wheelUp, typed } = classifyInput(text);
+      const { typed } = classifyInput(text);
       if (typed && shared.state.maybeScrolled) {
         try {
           await leaveScroll(scroll, shared.state);
@@ -216,12 +221,49 @@ export function createPtyInput({
           // Fail open: the key is still delivered below.
         }
       }
-      if (wheelUp) {
+    }
+    if (!disposed) write(data);
+  }
+
+  /**
+   * Delivers a frame in byte order. A wheel report must reach tmux before a following key can
+   * trigger cancellation; otherwise the wheel would enter copy-mode after the cancel and swallow
+   * that key.
+   * @param {string | Buffer} data
+   * @param {string} text
+   */
+  async function deliver(data, text) {
+    if (scroll === null || shared === null) {
+      if (!disposed) write(data);
+      return;
+    }
+    const wheelReports = [];
+    SGR_MOUSE.lastIndex = 0;
+    let match;
+    for (;;) {
+      match = SGR_MOUSE.exec(text);
+      if (match === null) break;
+      wheelReports.push({ index: match.index, text: match[0], button: match[1] });
+    }
+    let offset = 0;
+    for (const report of wheelReports) {
+      if (report.index > offset) {
+        const part = typeof data === "string" ? data.slice(offset, report.index) : data.subarray(offset, report.index);
+        await deliverPart(part, text.slice(offset, report.index));
+      }
+      const end = report.index + report.text.length;
+      const mouse = typeof data === "string" ? data.slice(report.index, end) : data.subarray(report.index, end);
+      if (!disposed) write(mouse);
+      if ((Number(report.button) & 67) === 64) {
         shared.state.maybeScrolled = true;
         shared.state.lastWheelAt = now();
       }
+      offset = end;
     }
-    if (!disposed) write(data);
+    if (offset < text.length) {
+      const part = typeof data === "string" ? data.slice(offset) : data.subarray(offset);
+      await deliverPart(part, text.slice(offset));
+    }
   }
 
   /**
@@ -257,6 +299,10 @@ export function createPtyInput({
    */
   function onMessage(raw, isBinary) {
     const buf = Buffer.isBuffer(raw) ? raw : Array.isArray(raw) ? Buffer.concat(raw) : Buffer.from(raw);
+    if (shared !== null) {
+      shared.state.chain = shared.state.chain.then(() => handle(buf, isBinary)).catch(() => {});
+      return shared.state.chain;
+    }
     chain = chain.then(() => handle(buf, isBinary)).catch(() => {});
     return chain;
   }

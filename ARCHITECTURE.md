@@ -18,7 +18,7 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     python3 and claude before the window opens; `shell-env.mjs` merges the login shell's PATH in
     when started from the Dock (macOS gives GUI apps a bare PATH); `launcher-install.mjs` is
     `cw-cockpit --install-launcher` (a renamed copy of Electron.app on macOS, a .desktop entry on
-    Linux). `assets/` holds the icon; `scripts/make-icon.py` rebuilds it from `assets/icon-art.txt`.
+    Linux); `launcher-boot.mjs` is what that app's generated stub asks before opening the window. `assets/` holds the icon; `scripts/make-icon.py` rebuilds it from `assets/icon-art.txt`.
   - Electron: `main.mjs` (window, wiring), `main-actions.mjs` (the table of
     `scope:"main"` shortcut actions: quit, restart, zoom, paste...), `desktop-menu.mjs`
     (the native menu), `window-controls.mjs` (the app-drawn minimize / maximize / close

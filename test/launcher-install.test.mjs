@@ -1,80 +1,48 @@
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
-import { Script } from "node:vm";
-import { appBundleOf, installLauncher, launchScript, uninstallLauncher } from "../launcher-install.mjs";
+import { test } from "node:test";
+import { appBundleOf, installLauncher, macAppPath, uninstallLauncher } from "../launcher-install.mjs";
+import { launcherFixture, useTempDir } from "./launcher-fixture.mjs";
 
-/** @type {string} */
-let tmp;
-before(() => {
-  tmp = mkdtempSync(join(tmpdir(), "cw-cockpit-install-"));
-});
-after(() => rmSync(tmp, { recursive: true, force: true }));
+const temp = useTempDir();
+/** @param {Parameters<typeof launcherFixture>[1]} [opts] */
+const fixture = (opts) => launcherFixture(temp.fresh(), opts);
+const mac = (/** @type {ReturnType<typeof launcherFixture>} */ f) => installLauncher({ ...f, platform: "darwin" });
 
-let n = 0;
-/** A package root and a fake Electron.app, in their own directory. */
-function fixture() {
-  const base = join(tmp, `case-${n++}`);
-  const root = join(base, "pkg");
-  mkdirSync(join(root, "assets"), { recursive: true });
-  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "cw-cockpit", version: "9.8.7" }));
-  writeFileSync(join(root, "assets", "icon.icns"), "OUR-ICON");
-  writeFileSync(join(root, "assets", "icon.png"), "PNG");
-  const app = join(base, "electron", "Electron.app");
-  mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
-  mkdirSync(join(app, "Contents", "Resources"), { recursive: true });
-  mkdirSync(join(app, "Contents", "Frameworks", "F.framework", "Versions", "A"), { recursive: true });
-  writeFileSync(join(app, "Contents", "MacOS", "Electron"), "#!binary");
-  writeFileSync(join(app, "Contents", "Info.plist"), "<plist/>");
-  writeFileSync(join(app, "Contents", "Resources", "electron.icns"), "ELECTRON-ICON");
-  symlinkSync("A", join(app, "Contents", "Frameworks", "F.framework", "Versions", "Current"));
-  const home = join(base, "home");
-  mkdirSync(home);
-  /** @type {{ command: string, args: string[] }[]} */
-  const calls = [];
-  const run = (/** @type {string} */ command, /** @type {string[]} */ args) => {
-    calls.push({ command, args });
-    return { status: 0, stdout: "" };
-  };
-  return { root, home, calls, run, electronExe: join(app, "Contents", "MacOS", "Electron") };
-}
-
-test("appBundleOf: the .app that contains the binary, or null", () => {
+test("appBundleOf: the Electron.app that holds the binary, or null", () => {
   assert.equal(appBundleOf("/x/dist/Electron.app/Contents/MacOS/Electron"), "/x/dist/Electron.app");
   assert.equal(appBundleOf("/x/dist/electron"), null);
 });
 
-test("launchScript: valid JavaScript that loads the cockpit from the given package", () => {
-  const src = launchScript('/opt/my "pkg"');
-  assert.doesNotThrow(() => new Script(src));
-  assert.ok(src.includes(JSON.stringify('/opt/my "pkg"')));
-  assert.match(src, /applyLoginPath\(\{ force: true \}\)/);
-  assert.match(src, /load\("main\.mjs"\)/);
+test("appBundleOf: a package that lives under a folder named Something.app still finds Electron's own", () => {
+  const exe = "/Users/x/Tools.app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron";
+  assert.equal(appBundleOf(exe), "/Users/x/Tools.app/node_modules/electron/dist/Electron.app");
 });
 
-test("macOS: builds the app from a copy of Electron.app with our icon, names, stub and ad-hoc signature", () => {
+test("macOS: builds the app from a copy of Electron.app: the binary, links and source bundle", () => {
   const f = fixture();
-  const { path } = installLauncher({ ...f, platform: "darwin" });
-  assert.equal(path, join(f.home, "Applications", "CW Cockpit.app"));
-  const resources = join(path, "Contents", "Resources");
-  assert.equal(readFileSync(join(resources, "electron.icns"), "utf8"), "OUR-ICON");
+  const { path } = mac(f);
+  assert.equal(path, macAppPath(f.home));
   assert.equal(readFileSync(join(path, "Contents", "MacOS", "Electron"), "utf8"), "#!binary");
+  assert.ok(lstatSync(join(path, "Contents", "Frameworks", "F.framework", "Versions", "Current")).isSymbolicLink());
+  assert.equal(readFileSync(join(f.electronExe, "..", "..", "Resources", "electron.icns"), "utf8"), "ELECTRON-ICON");
+});
+
+test("macOS: our icon replaces Electron's, and the stub names the cockpit package", () => {
+  const f = fixture();
+  const resources = join(mac(f).path, "Contents", "Resources");
+  assert.equal(readFileSync(join(resources, "electron.icns"), "utf8"), "OUR-ICON");
   const pkg = JSON.parse(readFileSync(join(resources, "app", "package.json"), "utf8"));
   assert.deepEqual(pkg, { name: "cw-cockpit", version: "9.8.7", main: "launch.cjs" });
-  assert.ok(readFileSync(join(resources, "app", "launch.cjs"), "utf8").includes(JSON.stringify(f.root)));
-  assert.ok(lstatSync(join(path, "Contents", "Frameworks", "F.framework", "Versions", "Current")).isSymbolicLink());
-  const plist = join(path, "Contents", "Info.plist");
+  assert.ok(readFileSync(join(resources, "app", pkg.main), "utf8").includes(JSON.stringify(f.root)));
+  assert.deepEqual(JSON.parse(readFileSync(join(resources, "cw-cockpit-launcher.json"), "utf8")), { root: f.root });
+});
+
+test("macOS: the plist is edited and the bundle signed in the staging copy, in that order, then swapped in", () => {
+  const f = fixture();
+  const { path } = mac(f);
+  const staging = `${path}.installing`;
   assert.deepEqual(
     f.calls.map((c) => [c.command, c.args[1]]),
     [
@@ -84,75 +52,92 @@ test("macOS: builds the app from a copy of Electron.app with our icon, names, st
       ["codesign", "--deep"],
     ],
   );
-  assert.deepEqual(f.calls[0]?.args, ["-replace", "CFBundleName", "-string", "CW Cockpit", plist]);
-  assert.deepEqual(f.calls[3]?.args, ["--force", "--deep", "--sign", "-", path]);
-  // The source bundle is untouched.
-  assert.equal(readFileSync(join(f.electronExe, "..", "..", "Resources", "electron.icns"), "utf8"), "ELECTRON-ICON");
+  assert.deepEqual(f.calls[0]?.args, [
+    "-replace",
+    "CFBundleName",
+    "-string",
+    "CW Cockpit",
+    join(staging, "Contents", "Info.plist"),
+  ]);
+  assert.deepEqual(f.calls[3]?.args, ["--force", "--deep", "--sign", "-", staging]);
+  assert.equal(existsSync(staging), false);
 });
 
 // test/fixtures/electron-darwin-Info.plist is the unmodified Info.plist from the official
 // electron-v45.0.0-darwin-arm64 release. Our belief about Electron's bundle is a hypothesis about a
-// system we do not own, so it is checked against that capture, not against our fake bundle.
+// system we do not own, so it is checked against that capture, not against our fake bundle. The
+// capture covers the plist's keys and icon file name only; the rest of the layout (Frameworks,
+// Resources/app loading) was read from the same release by hand and is not asserted here.
 test("macOS: every plist key we replace, and the icon file we overwrite, exist in Electron's real Info.plist", () => {
   const real = readFileSync(new URL("./fixtures/electron-darwin-Info.plist", import.meta.url), "utf8");
   const f = fixture();
-  const { path } = installLauncher({ ...f, platform: "darwin" });
+  const { path } = mac(f);
   const replaced = f.calls.filter((c) => c.command === "plutil").map((c) => c.args[1] ?? "");
   assert.equal(replaced.length, 3);
   for (const key of replaced) assert.ok(real.includes(`<key>${key}</key>`), `${key} is not in Electron's Info.plist`);
   const icon = /<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/.exec(real)?.[1];
   assert.equal(icon, "electron.icns");
   assert.equal(readFileSync(join(path, "Contents", "Resources", icon ?? ""), "utf8"), "OUR-ICON");
-  const exe = /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(real)?.[1];
-  assert.equal(exe, "Electron");
-  assert.ok(existsSync(join(path, "Contents", "MacOS", exe ?? "")));
+  assert.equal(/<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(real)?.[1], "Electron");
 });
 
 test("macOS: running it again replaces the app it made, dropping stale files", () => {
   const f = fixture();
-  const { path } = installLauncher({ ...f, platform: "darwin" });
+  const { path } = mac(f);
   const stale = join(path, "Contents", "Resources", "stale.txt");
   writeFileSync(stale, "x");
-  installLauncher({ ...f, platform: "darwin" });
+  mac(f);
   assert.equal(existsSync(stale), false);
+  assert.equal(existsSync(`${path}.previous`), false);
   assert.ok(existsSync(join(path, "Contents", "Resources", "app", "launch.cjs")));
+});
+
+test("macOS: a failing codesign leaves the working app in place and nothing half-built behind", () => {
+  const f = fixture();
+  const { path } = mac(f);
+  const working = join(path, "Contents", "Resources", "keep.txt");
+  writeFileSync(working, "still here");
+  const failing = launcherFixture(temp.fresh(), { failOn: "codesign" });
+  assert.throws(() => mac({ ...failing, home: f.home }), /codesign \(ad hoc\) failed: boom/);
+  assert.equal(readFileSync(working, "utf8"), "still here");
+  assert.equal(existsSync(`${path}.installing`), false);
+  assert.equal(existsSync(`${path}.previous`), false);
+  assert.doesNotThrow(() => mac(f)); // and a retry is not blocked
+});
+
+test("macOS: a tool that cannot be started (no exit status) is reported, not swallowed", () => {
+  assert.throws(
+    () => mac(fixture({ failOn: "plutil", status: null })),
+    /plutil -replace CFBundleName failed: exit null/,
+  );
+  assert.throws(() => mac(fixture({ failOn: "plutil" })), /plutil -replace CFBundleName failed: boom/);
+});
+
+test("macOS: a missing icon fails before anything is deleted", () => {
+  const f = fixture();
+  const { path } = mac(f);
+  const keep = join(path, "Contents", "Resources", "keep.txt");
+  writeFileSync(keep, "still here");
+  const broken = launcherFixture(temp.fresh());
+  rmSync(join(broken.root, "assets", "icon.icns"));
+  assert.throws(() => mac({ ...broken, home: f.home }), /icon is missing/);
+  assert.equal(readFileSync(keep, "utf8"), "still here");
 });
 
 test("macOS: refuses to replace an app it did not make, and leaves it alone", () => {
   const f = fixture();
-  const dest = join(f.home, "Applications", "CW Cockpit.app");
+  const dest = macAppPath(f.home);
   mkdirSync(join(dest, "Contents"), { recursive: true });
   writeFileSync(join(dest, "Contents", "mine.txt"), "keep");
-  assert.throws(() => installLauncher({ ...f, platform: "darwin" }), /not made by cw-cockpit/);
+  assert.throws(() => mac(f), /not made by cw-cockpit/);
   assert.equal(readFileSync(join(dest, "Contents", "mine.txt"), "utf8"), "keep");
   assert.equal(f.calls.length, 0);
 });
 
-test("macOS: no Electron.app to copy, or a failing plutil, is a clear error", () => {
+test("macOS: no Electron.app to copy is a clear error", () => {
   const f = fixture();
   assert.throws(() => installLauncher({ ...f, platform: "darwin", electronExe: "/x/dist/electron" }), /Electron\.app/);
   assert.throws(() => installLauncher({ ...f, platform: "darwin", electronExe: null }), /Electron\.app/);
-  const failing = () => ({ status: 1, stdout: "boom" });
-  assert.throws(
-    () => installLauncher({ ...f, platform: "darwin", run: failing }),
-    /plutil -replace CFBundleName failed: boom/,
-  );
-});
-
-test("Linux: writes a .desktop entry that starts the CLI through a login shell, with the icon", () => {
-  const f = fixture();
-  const { path } = installLauncher({ ...f, platform: "linux", nodeExe: "/usr/bin/node" });
-  assert.equal(path, join(f.home, ".local", "share", "applications", "cw-cockpit.desktop"));
-  const text = readFileSync(path, "utf8");
-  assert.match(text, /^\[Desktop Entry\]$/m);
-  assert.ok(text.includes(`Exec=/bin/sh -lc 'exec /usr/bin/node ${join(f.root, "bin", "cw-cockpit.mjs")}'`));
-  assert.ok(text.includes(`Icon=${join(f.root, "assets", "icon.png")}`));
-  assert.match(text, /^Terminal=false$/m);
-});
-
-test("Linux: a path that would need .desktop quoting is refused instead of written wrong", () => {
-  const f = fixture();
-  assert.throws(() => installLauncher({ ...f, platform: "linux", nodeExe: "/opt/my node/bin/node" }), /without spaces/);
 });
 
 test("other platforms have no launcher", () => {
@@ -161,25 +146,20 @@ test("other platforms have no launcher", () => {
   assert.throws(() => uninstallLauncher({ platform: "win32", home: f.home }), /no launcher for win32/);
 });
 
-test("uninstall: removes the app it made on macOS and reports nothing to do the second time", () => {
+test("uninstall: removes the macOS app it made, and any half-built copy, then reports nothing to do", () => {
   const f = fixture();
-  const { path } = installLauncher({ ...f, platform: "darwin" });
+  const { path } = mac(f);
+  mkdirSync(`${path}.installing`);
   assert.deepEqual(uninstallLauncher({ platform: "darwin", home: f.home }), { path, removed: true });
   assert.equal(existsSync(path), false);
+  assert.equal(existsSync(`${path}.installing`), false);
   assert.deepEqual(uninstallLauncher({ platform: "darwin", home: f.home }), { path, removed: false });
 });
 
 test("uninstall: will not delete a macOS app it did not make", () => {
   const f = fixture();
-  const dest = join(f.home, "Applications", "CW Cockpit.app");
+  const dest = macAppPath(f.home);
   mkdirSync(dest, { recursive: true });
   assert.throws(() => uninstallLauncher({ platform: "darwin", home: f.home }), /not made by cw-cockpit/);
   assert.ok(existsSync(dest));
-});
-
-test("uninstall: removes the Linux .desktop entry", () => {
-  const f = fixture();
-  const { path } = installLauncher({ ...f, platform: "linux", nodeExe: "/usr/bin/node" });
-  assert.deepEqual(uninstallLauncher({ platform: "linux", home: f.home }), { path, removed: true });
-  assert.equal(existsSync(path), false);
 });

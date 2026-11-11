@@ -44,16 +44,23 @@ pin to the Dock:
     cw-cockpit --install-launcher      # remove with: cw-cockpit --uninstall-launcher
 
 - **macOS**: creates `~/Applications/CW Cockpit.app`, a copy of this install's own `Electron.app`
-  with the cockpit icon and a stub that loads the cockpit from the installed package (the code is
-  not copied, so upgrading the package in place needs nothing more; if the package moves, run the
-  command again). Open it from Spotlight or Finder, then right-click its Dock icon, Options, Keep
-  in Dock. It is made on your machine, so it carries no quarantine flag and Gatekeeper never
-  judges it; it is re-signed ad hoc, which Apple silicon requires after the edit. An app opened from
-  the Dock has no shell `PATH`, so it asks your login shell for one (an interactive login shell,
-  5-second limit) and merges it in; `tmux`, `claude` and `cw` from Homebrew are then found. If
-  `tmux` or `python3` is missing it says so in a dialog.
-- **Linux**: writes `~/.local/share/applications/cw-cockpit.desktop`. Paths with spaces or shell
-  characters are refused rather than written wrong.
+  with the cockpit icon and a stub that loads the cockpit from the installed package. The cockpit's
+  code is not copied, so upgrading the package in place needs nothing more, except when the upgrade
+  bumps Electron: the app notices and says to run the command again. Moving the package needs the
+  same. Open it from Spotlight or Finder, then right-click its Dock icon, Options, Keep in Dock. It
+  is made on your machine, so it carries no quarantine flag and Gatekeeper never judges it; it is
+  re-signed ad hoc, which Apple silicon requires after the edit. The new bundle is built and signed
+  beside the old one and swapped in last, so a failed install leaves a working app alone, and the
+  command refuses to touch an app of that name it did not make.
+  An app opened from the Dock has no shell `PATH`, so it asks your login shell for one (an
+  interactive login shell, 5-second limit, so what your `.zshrc` does runs once at launch) and
+  merges it in; `tmux`, `claude` and `cw` from Homebrew are then found. If `tmux` or `python3` is
+  still missing it says so in a dialog. The terminal command does the same only when it is not
+  attached to a terminal, and never for `--install-launcher` or `--uninstall-launcher`.
+- **Linux**: writes `~/.local/share/applications/cw-cockpit.desktop`, marked as ours (a file of
+  that name that is not is left alone). Paths with spaces or shell characters are refused rather
+  than written wrong. It bakes in the Node and package paths: run the command again after
+  switching Node versions or moving the package.
 
 The icon is characters, not a drawing: a terminal prompt as the nose of a jet. Edit
 `assets/icon-art.txt` and run `scripts/make-icon.py` (needs `uv` and DejaVu Sans Mono; the outputs

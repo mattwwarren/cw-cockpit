@@ -1,21 +1,41 @@
 import assert from "node:assert/strict";
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { applyLoginPath, mergePaths, parseLoginPath, readLoginPath } from "../shell-env.mjs";
+import {
+  applyLoginPath,
+  LOGIN_SHELL_TIMEOUT_MS,
+  loginPathCommand,
+  mergePaths,
+  parseLoginPath,
+  readLoginPath,
+} from "../shell-env.mjs";
+import { useTempDir } from "./launcher-fixture.mjs";
+
+const temp = useTempDir();
 
 const START = "__CW_COCKPIT_PATH_START__";
 const END = "__CW_COCKPIT_PATH_END__";
 
-/** @param {string} stdout @param {number} [status] */
+/** @param {string} stdout @param {number | null} [status] */
 const shell = (stdout, status = 0) => {
-  /** @type {{ command: string, args: string[] }[]} */
+  /** @type {{ command: string, args: string[], timeout: number }[]} */
   const calls = [];
   return {
     calls,
-    run: (/** @type {string} */ command, /** @type {string[]} */ args) => {
-      calls.push({ command, args });
+    run: (/** @type {string} */ command, /** @type {string[]} */ args, /** @type {{ timeout: number }} */ o) => {
+      calls.push({ command, args, timeout: o.timeout });
       return { status, stdout };
     },
   };
+};
+
+/** An executable that stands in for the login shell: it ignores -ilc and runs the command in sh. */
+const fakeShell = (/** @type {string} */ body) => {
+  const file = join(temp.fresh(), "fake-shell");
+  writeFileSync(file, `#!/bin/sh\n${body}\n`);
+  chmodSync(file, 0o755);
+  return file;
 };
 
 test("parseLoginPath: reads the PATH between the markers and ignores rc-file noise around them", () => {
@@ -40,12 +60,43 @@ test("mergePaths: the login shell's entries come first, then the rest, without r
   assert.equal(mergePaths("/a", undefined), "/a");
 });
 
-test("readLoginPath: starts the shell as an interactive login shell with the marker command", () => {
+test("readLoginPath: starts an interactive login shell with the marker command and a 5s limit", () => {
   const { calls, run } = shell(`${START}/a${END}`);
   assert.equal(readLoginPath({ shell: "/bin/zsh", run }), "/a");
   assert.equal(calls[0]?.command, "/bin/zsh");
-  assert.equal(calls[0]?.args[0], "-ilc");
-  assert.match(calls[0]?.args[1] ?? "", /\$PATH/);
+  assert.deepEqual(calls[0]?.args, ["-ilc", loginPathCommand()]);
+  assert.equal(calls[0]?.timeout, 5000);
+  assert.equal(LOGIN_SHELL_TIMEOUT_MS, 5000);
+});
+
+test("readLoginPath: output from a shell that was killed (no exit status) is not trusted", () => {
+  assert.equal(readLoginPath({ shell: "/bin/zsh", run: shell(`${START}/partial${END}`, null).run }), null);
+});
+
+test("readLoginPath: a run that throws (no temp dir, say) leaves PATH alone instead of crashing the app", () => {
+  const run = () => {
+    throw new Error("ENOSPC");
+  };
+  assert.equal(readLoginPath({ shell: "/bin/zsh", run }), null);
+});
+
+// These run the real command through a real shell. The first version of loginPathCommand glued the
+// end marker to $PATH, which the shell read as one variable name: it printed nothing, and every
+// test above (which fakes the shell) still passed.
+test("loginPathCommand: a real shell prints the PATH between the markers, and the parser reads it back", () => {
+  const found = readLoginPath({ shell: fakeShell('exec /bin/sh -c "$2"') });
+  assert.equal(found, process.env.PATH);
+});
+
+test("loginPathCommand: braces PATH, so the end marker cannot extend the variable name", () => {
+  assert.ok(loginPathCommand().includes(`\${PATH}`));
+});
+
+test("readLoginPath: a background process an rc file started does not hold up the read", () => {
+  const started = Date.now();
+  const found = readLoginPath({ shell: fakeShell('sleep 3 &\nexec /bin/sh -c "$2"') });
+  assert.equal(found, process.env.PATH);
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started}ms; the read waited for the background process`);
 });
 
 test("readLoginPath: a failing shell, or a SHELL that is not an absolute path, gives null without running anything", () => {

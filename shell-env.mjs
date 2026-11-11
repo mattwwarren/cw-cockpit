@@ -8,28 +8,51 @@
 //
 // The shell is started interactive (-i) because many people set PATH in .zshrc, not .zprofile. A
 // shell whose rc files hang (an auto-attaching tmux, a prompt that waits for input) is killed
-// after the timeout and the PATH is left as it was.
+// after the timeout and the PATH is left as it was. Its output goes to a temp file, not a pipe: a
+// background process an rc file starts (an ssh-agent, say) keeps a pipe open after the shell is
+// done, and the read would wait for it.
 
 import { spawnSync } from "node:child_process";
-import { isAbsolute } from "node:path";
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
 
 const START = "__CW_COCKPIT_PATH_START__";
 const END = "__CW_COCKPIT_PATH_END__";
-const TIMEOUT_MS = 5000;
+export const LOGIN_SHELL_TIMEOUT_MS = 5000;
 
 /**
- * @typedef {(command: string, args: string[], options: { timeout: number }) => { status: number | null, stdout: string }} Run
+ * Runs the login shell. (A separate type from the installer's tool runner and preflight's: this
+ * one reads output through a file and has one job. Merging the three is filed as debt.)
+ * @typedef {(command: string, args: string[], options: { timeout: number }) => { status: number | null, stdout: string }} RunShell
  */
 
-/** @type {Run} */
+/** @type {RunShell} */
 const defaultRun = (command, args, { timeout }) => {
-  const result = spawnSync(command, args, {
-    encoding: "utf8",
-    timeout,
-    stdio: ["ignore", "pipe", "ignore"], // rc files may print noise to stderr; the markers handle stdout
-  });
-  return { status: result.status, stdout: result.stdout ?? "" };
+  const dir = mkdtempSync(join(tmpdir(), "cw-cockpit-path-"));
+  try {
+    const file = join(dir, "out");
+    const fd = openSync(file, "w");
+    let status;
+    try {
+      // stderr is dropped: rc files print noise there, and the markers handle stdout.
+      status = spawnSync(command, args, { timeout, killSignal: "SIGKILL", stdio: ["ignore", fd, "ignore"] }).status;
+    } finally {
+      closeSync(fd);
+    }
+    return { status, stdout: readFileSync(file, "utf8") };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 };
+
+/**
+ * The shell command that prints PATH between the markers. `${PATH}` is braced on purpose: the end
+ * marker starts with identifier characters, so a bare `$PATH` followed by it would be read as one
+ * variable name (`$PATH__CW_COCKPIT_PATH_END__`) and print nothing.
+ * @returns {string}
+ */
+export const loginPathCommand = () => `printf '%s' "${START}\${PATH}${END}"`;
 
 /**
  * The PATH printed between the markers, or null when they are missing (a shell that did not run
@@ -46,14 +69,19 @@ export function parseLoginPath(output) {
 }
 
 /**
- * The login shell's PATH, or null when it could not be read.
- * @param {{ shell: string, run?: Run }} opts
+ * The login shell's PATH, or null when it could not be read: not an absolute path, a non-zero
+ * exit or a kill (a shell that hit the timeout has no trustworthy output), or no markers.
+ * @param {{ shell: string, run?: RunShell }} opts
  * @returns {string | null}
  */
 export function readLoginPath({ shell, run = defaultRun }) {
   if (!isAbsolute(shell)) return null;
-  const result = run(shell, ["-ilc", `printf '%s' "${START}$PATH${END}"`], { timeout: TIMEOUT_MS });
-  return result.status === 0 ? parseLoginPath(result.stdout) : null;
+  try {
+    const result = run(shell, ["-ilc", loginPathCommand()], { timeout: LOGIN_SHELL_TIMEOUT_MS });
+    return result.status === 0 ? parseLoginPath(result.stdout) : null;
+  } catch {
+    return null; // no temp dir to write to, say: the PATH stays as it was
+  }
 }
 
 /**
@@ -74,15 +102,17 @@ export function mergePaths(loginPath, current) {
 }
 
 /**
- * Merges the login shell's PATH into `env` when this process was not started from a terminal.
- * Only macOS needs this. `force` skips the terminal check (the .app launcher always needs it).
- * @param {{ env?: NodeJS.ProcessEnv, platform?: string, interactive?: boolean, force?: boolean, run?: Run }} [opts]
+ * Merges the login shell's PATH into `env` when this process was not started from a terminal
+ * (neither stdin nor stdout is one: a terminal run whose output is piped still counts as a
+ * terminal). Only macOS needs this. `force` skips the terminal check (the .app launcher always
+ * needs it).
+ * @param {{ env?: NodeJS.ProcessEnv, platform?: string, interactive?: boolean, force?: boolean, run?: RunShell }} [opts]
  * @returns {boolean} whether PATH was changed
  */
 export function applyLoginPath({
   env = process.env,
   platform = process.platform,
-  interactive = Boolean(process.stdout.isTTY),
+  interactive = Boolean(process.stdout.isTTY || process.stdin.isTTY),
   force = false,
   run = defaultRun,
 } = {}) {

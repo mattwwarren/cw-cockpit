@@ -41,23 +41,38 @@ test("Linux: a .desktop file it did not write is never overwritten or deleted", 
   assert.match(readFileSync(dest, "utf8"), /Exec=custom --flags/);
 });
 
-// SAFE_PATH is the only defence against .desktop and shell injection through the install path.
-const UNSAFE = [" ", "'", '"', "$", "`", "%", ";", "&", "|", "\\", "\n", "(", ")", "*", "?", "#", "<", ">", "!"];
+test("Linux: a file that only mentions the marker in another key is not ours", () => {
+  const f = fixture();
+  const dest = desktopFilePath(f.home);
+  mkdirSync(dirname(dest), { recursive: true });
+  writeFileSync(dest, "[Desktop Entry]\nName=Mine\nComment=X-CW-Cockpit-Launcher=true\n");
+  assert.throws(() => linux(f), /not made by cw-cockpit/);
+  assert.throws(() => uninstallLauncher({ platform: "linux", home: f.home }), /not made by cw-cockpit/);
+});
 
-for (const ch of UNSAFE) {
-  test(`Linux: a path containing ${JSON.stringify(ch)} is refused and nothing is written`, () => {
+// The allowlist is the only defence against .desktop and shell injection through the install
+// path, so every printable ASCII character, a tab and a non-ASCII one are tried, and the refused
+// set is exactly the complement of the allowed class.
+const ALLOWED = /[A-Za-z0-9_@+=:,./-]/;
+const TRIED = [...Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)), "\t", "\n", "\u00e9"];
+
+test("Linux: exactly the characters outside the allowed class are refused, in the node path and the package path", () => {
+  for (const ch of TRIED) {
     for (const where of ["node", "root"]) {
       const f = fixture();
       const bad = `/opt/a${ch}b`;
       const opts = where === "node" ? { nodeExe: `${bad}/node` } : { root: `${bad}/pkg` };
-      assert.throws(
-        () => installLauncher({ ...f, platform: "linux", nodeExe: "/usr/bin/node", ...opts }),
-        /cannot write a launcher/,
-      );
-      assert.equal(existsSync(desktopFilePath(f.home)), false);
+      const attempt = () => installLauncher({ ...f, platform: "linux", nodeExe: "/usr/bin/node", ...opts });
+      if (ALLOWED.test(ch)) {
+        // Safe characters pass the allowlist (the icon file need not exist for the entry to be written).
+        assert.doesNotThrow(attempt, `${JSON.stringify(ch)} in the ${where} path should be allowed`);
+      } else {
+        assert.throws(attempt, /cannot write a launcher/, `${JSON.stringify(ch)} in the ${where} path must be refused`);
+        assert.equal(existsSync(desktopFilePath(f.home)), false);
+      }
     }
-  });
-}
+  }
+});
 
 test("uninstall: removes the Linux .desktop entry it wrote, then reports nothing to do", () => {
   const f = fixture();

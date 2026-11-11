@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { launcherProblem } from "../launcher-boot.mjs";
+import { installedElectronVersion, launcherProblem } from "../launcher-boot.mjs";
 import { launchScript } from "../launcher-install.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
 
@@ -94,16 +94,30 @@ test("stub: an error thrown while loading the cockpit is shown in a dialog", () 
   assert.deepEqual(r.calls[1], ["exit", 1]);
 });
 
+const START = "__CW_COCKPIT_PATH_START__";
+const END = "__CW_COCKPIT_PATH_END__";
+
 /** @param {Partial<Parameters<typeof launcherProblem>[0]>} over */
 const problem = (over) => {
   /** @type {string[]} */
   const order = [];
+  const env = { PATH: "/usr/bin", SHELL: "/bin/zsh" };
   const result = launcherProblem({
     running: "45.0.0",
     installed: "45.0.0",
-    applyPath: () => order.push("path"),
+    // The real default wiring, on a pretend Mac, with a fake login shell. `interactive: true` is the
+    // case force exists for: without `force: true` this would be left alone and PATH would not change.
+    login: {
+      env,
+      platform: "darwin",
+      interactive: true,
+      run: () => {
+        order.push("path");
+        return { status: 0, stdout: `${START}/opt/homebrew/bin:/usr/bin${END}` };
+      },
+    },
     check: () => {
-      order.push("check");
+      order.push(`check(PATH=${env.PATH})`);
       return [];
     },
     ...over,
@@ -111,8 +125,16 @@ const problem = (over) => {
   return { result, order };
 };
 
-test("launcherProblem: fixes PATH first, then checks the environment, and is fine when all is well", () => {
-  assert.deepEqual(problem({}), { result: null, order: ["path", "check"] });
+test("launcherProblem: forces the login PATH in before checking the environment, and is fine when all is well", () => {
+  assert.deepEqual(problem({}), {
+    result: null,
+    order: ["path", "check(PATH=/opt/homebrew/bin:/usr/bin)"],
+  });
+});
+
+test("installedElectronVersion: is the version of the electron package installed beside the cockpit", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../node_modules/electron/package.json", import.meta.url), "utf8"));
+  assert.equal(installedElectronVersion(), pkg.version);
 });
 
 test("launcherProblem: a fatal environment finding is the message", () => {

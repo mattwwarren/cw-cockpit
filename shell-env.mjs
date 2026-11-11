@@ -71,13 +71,13 @@ export function parseLoginPath(output) {
 /**
  * The login shell's PATH, or null when it could not be read: not an absolute path, a non-zero
  * exit or a kill (a shell that hit the timeout has no trustworthy output), or no markers.
- * @param {{ shell: string, run?: RunShell }} opts
+ * @param {{ shell: string, run?: RunShell, timeout?: number }} opts
  * @returns {string | null}
  */
-export function readLoginPath({ shell, run = defaultRun }) {
+export function readLoginPath({ shell, run = defaultRun, timeout = LOGIN_SHELL_TIMEOUT_MS }) {
   if (!isAbsolute(shell)) return null;
   try {
-    const result = run(shell, ["-ilc", loginPathCommand()], { timeout: LOGIN_SHELL_TIMEOUT_MS });
+    const result = run(shell, ["-ilc", loginPathCommand()], { timeout });
     return result.status === 0 ? parseLoginPath(result.stdout) : null;
   } catch {
     return null; // no temp dir to write to, say: the PATH stays as it was
@@ -102,6 +102,15 @@ export function mergePaths(loginPath, current) {
 }
 
 /**
+ * Whether this process was started from a terminal: stdin or stdout is one (a run whose output
+ * is piped still counts).
+ * @param {{ isTTY?: boolean }[]} [streams]
+ * @returns {boolean}
+ */
+export const startedFromTerminal = (streams = [process.stdin, process.stdout]) =>
+  streams.some((stream) => Boolean(stream.isTTY));
+
+/**
  * Merges the login shell's PATH into `env` when this process was not started from a terminal
  * (neither stdin nor stdout is one: a terminal run whose output is piped still counts as a
  * terminal). Only macOS needs this. `force` skips the terminal check (the .app launcher always
@@ -112,7 +121,7 @@ export function mergePaths(loginPath, current) {
 export function applyLoginPath({
   env = process.env,
   platform = process.platform,
-  interactive = Boolean(process.stdout.isTTY || process.stdin.isTTY),
+  interactive = startedFromTerminal(),
   force = false,
   run = defaultRun,
 } = {}) {

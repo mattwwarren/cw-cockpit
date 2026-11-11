@@ -25,7 +25,7 @@ export function installedElectronVersion() {
  * @param {{
  *   running?: string | undefined,
  *   installed?: string | null,
- *   applyPath?: () => unknown,
+ *   login?: Parameters<typeof applyLoginPath>[0],
  *   check?: typeof checkEnvironment,
  * }} [opts]
  * @returns {string | null}
@@ -33,10 +33,11 @@ export function installedElectronVersion() {
 export function launcherProblem({
   running = process.versions.electron,
   installed = installedElectronVersion(),
-  applyPath = () => applyLoginPath({ force: true }),
+  login = {},
   check = checkEnvironment,
 } = {}) {
-  applyPath();
+  // `force`: this app is never started from a terminal, whatever its stdin looks like.
+  applyLoginPath({ ...login, force: true });
   const findings = check();
   if (hasFatal(findings)) return formatFindings(findings).join("\n");
   if (running && installed && running !== installed) {

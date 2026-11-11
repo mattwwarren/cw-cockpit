@@ -43,6 +43,12 @@ const SAFE_PATH = /^[A-Za-z0-9_@+=:,./-]+$/;
 
 /** @param {string} home */
 export const macAppPath = (home) => join(home, "Applications", `${APP_NAME}.app`);
+// Where a new bundle is built, and where the running one waits during the swap. Hidden, same
+// folder (so a rename never crosses a filesystem), and named *.app: codesign wants a bundle.
+/** @param {string} home */
+export const macStagingPath = (home) => join(home, "Applications", `.${APP_NAME}.installing.app`);
+/** @param {string} home */
+export const macPreviousPath = (home) => join(home, "Applications", `.${APP_NAME}.previous.app`);
 /** @param {string} home */
 export const desktopFilePath = (home) => join(home, ".local", "share", "applications", "cw-cockpit.desktop");
 
@@ -130,11 +136,14 @@ function step(result, what) {
  * @param {{ source: string, staging: string, root: string, version: string, run: Run }} args
  */
 function buildBundle({ source, staging, root, version, run }) {
+  const resources = join(staging, "Contents", "Resources");
+  // The marker goes in before the copy, so debris from an interrupted copy is still recognizably
+  // ours (the copy merges into this directory).
+  mkdirSync(resources, { recursive: true });
+  writeFileSync(join(resources, MARKER), `${JSON.stringify({ root })}\n`);
   // Clone when the volume supports it (APFS), otherwise copy; symlinks inside frameworks stay links.
   cpSync(source, staging, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
-  const resources = join(staging, "Contents", "Resources");
   mkdirSync(join(resources, "app"), { recursive: true });
-  writeFileSync(join(resources, MARKER), `${JSON.stringify({ root })}\n`); // first: debris stays recognizable
   // The name matches the cockpit's own package.json so Electron's per-app storage (the saved pane
   // layout) is the same directory whether you start it from the terminal or from this app.
   writeFileSync(
@@ -158,6 +167,16 @@ function buildBundle({ source, staging, root, version, run }) {
 }
 
 /**
+ * Throws if `path` exists and is not ours.
+ * @param {string} path
+ */
+function assertOursOrAbsent(path) {
+  if (existsSync(path) && !isOurs(path)) {
+    throw new Error(`${path} exists and was not made by cw-cockpit; move it away first`);
+  }
+}
+
+/**
  * @param {InstallOptions} opts
  * @returns {{ path: string, note: string }}
  */
@@ -167,17 +186,18 @@ function installMac({ root, home = homedir(), electronExe, run = defaultRun }) {
     throw new Error("could not find Electron.app inside the installed electron package");
   }
   const dest = macAppPath(home);
-  const staging = `${dest}.installing`;
-  const previous = `${dest}.previous`;
+  const staging = macStagingPath(home);
+  const previous = macPreviousPath(home);
   // Every precondition is checked before anything is touched.
   const icon = join(root, "assets", "icon.icns");
   if (!existsSync(icon)) throw new Error(`the icon is missing from the package: ${icon}`);
   const version = packageVersion(root);
-  if (existsSync(dest) && !isOurs(dest)) {
-    throw new Error(`${dest} exists and was not made by cw-cockpit; move it away first`);
-  }
+  // A run that died between the swap's two renames left the working app at `previous` and nothing
+  // at `dest`: put it back before anything else, so a failure below cannot cost the user the app.
+  if (!existsSync(dest) && existsSync(previous) && isOurs(previous)) renameSync(previous, dest);
+  for (const path of [dest, previous, staging]) assertOursOrAbsent(path);
 
-  rmSync(staging, { recursive: true, force: true }); // left by an interrupted run
+  rmSync(staging, { recursive: true, force: true }); // ours (checked above): an interrupted build
   rmSync(previous, { recursive: true, force: true });
   mkdirSync(dirname(dest), { recursive: true });
   try {
@@ -190,10 +210,14 @@ function installMac({ root, home = homedir(), electronExe, run = defaultRun }) {
       if (existsSync(previous)) renameSync(previous, dest);
       throw err;
     }
-    rmSync(previous, { recursive: true, force: true });
   } catch (err) {
     rmSync(staging, { recursive: true, force: true });
     throw err;
+  }
+  try {
+    rmSync(previous, { recursive: true, force: true });
+  } catch {
+    // The new app is in place; the old copy is cleared by the next install or uninstall.
   }
   return {
     path: dest,
@@ -261,21 +285,22 @@ export function installLauncher(opts) {
 }
 
 /**
- * Removes what `installLauncher` made, and any half-built copy it left. Refuses to delete a
- * bundle or file it did not create.
+ * Removes what `installLauncher` made, and any half-built or set-aside copy it left (a marked
+ * copy only). Refuses, deleting nothing, if any of them is not ours.
  * @param {{ platform?: string, home?: string }} [opts]
  * @returns {{ path: string, removed: boolean }}
  */
 export function uninstallLauncher({ platform = process.platform, home = homedir() } = {}) {
   if (platform === "darwin") {
     const dest = macAppPath(home);
-    for (const leftover of [`${dest}.installing`, `${dest}.previous`]) {
-      rmSync(leftover, { recursive: true, force: true });
+    const ours = [dest, macPreviousPath(home), macStagingPath(home)];
+    // Nothing is deleted until every candidate is known to be ours.
+    for (const path of ours) {
+      if (existsSync(path) && !isOurs(path)) throw new Error(`${path} was not made by cw-cockpit; not removing it`);
     }
-    if (!existsSync(dest)) return { path: dest, removed: false };
-    if (!isOurs(dest)) throw new Error(`${dest} was not made by cw-cockpit; not removing it`);
-    rmSync(dest, { recursive: true, force: true });
-    return { path: dest, removed: true };
+    const present = ours.filter((path) => existsSync(path));
+    for (const path of present) rmSync(path, { recursive: true, force: true });
+    return { path: dest, removed: present.length > 0 };
   }
   if (platform === "linux") {
     const dest = desktopFilePath(home);

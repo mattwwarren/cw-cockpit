@@ -1,13 +1,25 @@
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { appBundleOf, installLauncher, macAppPath, uninstallLauncher } from "../launcher-install.mjs";
+import {
+  appBundleOf,
+  installLauncher,
+  macAppPath,
+  macPreviousPath,
+  macStagingPath,
+  uninstallLauncher,
+} from "../launcher-install.mjs";
 import { launcherFixture, useTempDir } from "./launcher-fixture.mjs";
 
 const temp = useTempDir();
 /** @param {Parameters<typeof launcherFixture>[1]} [opts] */
 const fixture = (opts) => launcherFixture(temp.fresh(), opts);
+/** A directory that carries the ownership marker, like a bundle this command made. */
+const markedDir = (/** @type {string} */ path) => {
+  mkdirSync(join(path, "Contents", "Resources"), { recursive: true });
+  writeFileSync(join(path, "Contents", "Resources", "cw-cockpit-launcher.json"), "{}");
+};
 const mac = (/** @type {ReturnType<typeof launcherFixture>} */ f) => installLauncher({ ...f, platform: "darwin" });
 
 test("appBundleOf: the Electron.app that holds the binary, or null", () => {
@@ -41,8 +53,8 @@ test("macOS: our icon replaces Electron's, and the stub names the cockpit packag
 
 test("macOS: the plist is edited and the bundle signed in the staging copy, in that order, then swapped in", () => {
   const f = fixture();
-  const { path } = mac(f);
-  const staging = `${path}.installing`;
+  mac(f);
+  const staging = macStagingPath(f.home);
   assert.deepEqual(
     f.calls.map((c) => [c.command, c.args[1]]),
     [
@@ -88,7 +100,7 @@ test("macOS: running it again replaces the app it made, dropping stale files", (
   writeFileSync(stale, "x");
   mac(f);
   assert.equal(existsSync(stale), false);
-  assert.equal(existsSync(`${path}.previous`), false);
+  assert.equal(existsSync(macPreviousPath(f.home)), false);
   assert.ok(existsSync(join(path, "Contents", "Resources", "app", "launch.cjs")));
 });
 
@@ -100,8 +112,8 @@ test("macOS: a failing codesign leaves the working app in place and nothing half
   const failing = launcherFixture(temp.fresh(), { failOn: "codesign" });
   assert.throws(() => mac({ ...failing, home: f.home }), /codesign \(ad hoc\) failed: boom/);
   assert.equal(readFileSync(working, "utf8"), "still here");
-  assert.equal(existsSync(`${path}.installing`), false);
-  assert.equal(existsSync(`${path}.previous`), false);
+  assert.equal(existsSync(macStagingPath(f.home)), false);
+  assert.equal(existsSync(macPreviousPath(f.home)), false);
   assert.doesNotThrow(() => mac(f)); // and a retry is not blocked
 });
 
@@ -149,10 +161,10 @@ test("other platforms have no launcher", () => {
 test("uninstall: removes the macOS app it made, and any half-built copy, then reports nothing to do", () => {
   const f = fixture();
   const { path } = mac(f);
-  mkdirSync(`${path}.installing`);
+  markedDir(macStagingPath(f.home));
   assert.deepEqual(uninstallLauncher({ platform: "darwin", home: f.home }), { path, removed: true });
   assert.equal(existsSync(path), false);
-  assert.equal(existsSync(`${path}.installing`), false);
+  assert.equal(existsSync(macStagingPath(f.home)), false);
   assert.deepEqual(uninstallLauncher({ platform: "darwin", home: f.home }), { path, removed: false });
 });
 
@@ -162,4 +174,79 @@ test("uninstall: will not delete a macOS app it did not make", () => {
   mkdirSync(dest, { recursive: true });
   assert.throws(() => uninstallLauncher({ platform: "darwin", home: f.home }), /not made by cw-cockpit/);
   assert.ok(existsSync(dest));
+});
+
+test("macOS: if the final rename fails, the old app is put back and nothing is left behind", () => {
+  const f = fixture();
+  const { path } = mac(f);
+  const keep = join(path, "Contents", "Resources", "keep.txt");
+  writeFileSync(keep, "old app");
+  // The last call before the swap removes the staging bundle, so renaming it into place fails.
+  const sabotage = launcherFixture(temp.fresh());
+  const run = (/** @type {string} */ command, /** @type {string[]} */ args) => {
+    if (command === "codesign") rmSync(args.at(-1) ?? "", { recursive: true, force: true });
+    return { status: 0, stdout: "" };
+  };
+  assert.throws(() => mac({ ...sabotage, home: f.home, run }), /ENOENT/);
+  assert.equal(readFileSync(keep, "utf8"), "old app");
+  assert.equal(existsSync(macPreviousPath(f.home)), false);
+  assert.equal(existsSync(macStagingPath(f.home)), false);
+});
+
+test("macOS: a run that died between the swap's two renames is repaired, so a failing retry still leaves the app", () => {
+  const f = fixture();
+  const { path } = mac(f);
+  const keep = join(path, "Contents", "Resources", "keep.txt");
+  writeFileSync(keep, "old app");
+  renameSync(path, macPreviousPath(f.home)); // the state after the first rename and a crash
+  const failing = launcherFixture(temp.fresh(), { failOn: "codesign" });
+  assert.throws(() => mac({ ...failing, home: f.home }), /codesign/);
+  assert.equal(readFileSync(keep, "utf8"), "old app"); // restored to dest, then the failed build left it alone
+  assert.equal(existsSync(macPreviousPath(f.home)), false);
+});
+
+test("macOS: a stale half-built copy of ours is cleared by the next install", () => {
+  const f = fixture();
+  markedDir(macStagingPath(f.home));
+  writeFileSync(join(macStagingPath(f.home), "debris.txt"), "x");
+  const { path } = mac(f);
+  assert.equal(existsSync(macStagingPath(f.home)), false);
+  assert.ok(existsSync(join(path, "Contents", "Resources", "app", "launch.cjs")));
+});
+
+test("macOS: a folder with the set-aside name that is not ours is never deleted", () => {
+  const f = fixture();
+  const theirs = macPreviousPath(f.home);
+  mkdirSync(join(theirs, "Contents"), { recursive: true });
+  writeFileSync(join(theirs, "Contents", "mine.txt"), "keep");
+  assert.throws(() => mac(f), /not made by cw-cockpit/);
+  assert.equal(readFileSync(join(theirs, "Contents", "mine.txt"), "utf8"), "keep");
+  assert.equal(f.calls.length, 0);
+});
+
+test("uninstall: a foreign app next to our leftovers is refused and NOTHING is deleted", () => {
+  const f = fixture();
+  const dest = macAppPath(f.home);
+  mkdirSync(dest, { recursive: true });
+  markedDir(macStagingPath(f.home));
+  assert.throws(() => uninstallLauncher({ platform: "darwin", home: f.home }), /not made by cw-cockpit/);
+  assert.ok(existsSync(dest));
+  assert.ok(existsSync(macStagingPath(f.home)));
+});
+
+test("uninstall: a foreign folder with the set-aside name is refused and left alone", () => {
+  const f = fixture();
+  const { path } = mac(f);
+  mkdirSync(macPreviousPath(f.home), { recursive: true });
+  assert.throws(() => uninstallLauncher({ platform: "darwin", home: f.home }), /not made by cw-cockpit/);
+  assert.ok(existsSync(path));
+  assert.ok(existsSync(macPreviousPath(f.home)));
+});
+
+test("uninstall: also removes our set-aside app when a crash left nothing at the app's own path", () => {
+  const f = fixture();
+  const { path } = mac(f);
+  renameSync(path, macPreviousPath(f.home));
+  assert.deepEqual(uninstallLauncher({ platform: "darwin", home: f.home }), { path, removed: true });
+  assert.equal(existsSync(macPreviousPath(f.home)), false);
 });

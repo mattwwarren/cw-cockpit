@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -9,6 +9,7 @@ import {
   mergePaths,
   parseLoginPath,
   readLoginPath,
+  startedFromTerminal,
 } from "../shell-env.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
 
@@ -93,10 +94,39 @@ test("loginPathCommand: braces PATH, so the end marker cannot extend the variabl
 });
 
 test("readLoginPath: a background process an rc file started does not hold up the read", () => {
+  const pidFile = join(temp.fresh(), "bg.pid");
+  const shellFile = fakeShell(`sleep 30 &\necho $! > ${pidFile}\nexec /bin/sh -c "$2"`);
   const started = Date.now();
-  const found = readLoginPath({ shell: fakeShell('sleep 3 &\nexec /bin/sh -c "$2"') });
-  assert.equal(found, process.env.PATH);
-  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started}ms; the read waited for the background process`);
+  try {
+    assert.equal(readLoginPath({ shell: shellFile }), process.env.PATH);
+    const took = Date.now() - started;
+    assert.ok(took < 10000, `took ${took}ms; the read waited for the background process`);
+  } finally {
+    // The shell backgrounded a sleep: do not leave it running after the test.
+    try {
+      process.kill(Number(readFileSync(pidFile, "utf8")));
+    } catch {
+      // already gone
+    }
+  }
+});
+
+test("readLoginPath: the argument order is -ilc (interactive, login, command)", () => {
+  const strict = fakeShell('[ "$1" = "-ilc" ] || exit 2\nexec /bin/sh -c "$2"');
+  assert.equal(readLoginPath({ shell: strict }), process.env.PATH);
+});
+
+test("readLoginPath: a shell that hangs is killed at the timeout and gives null, quickly", () => {
+  const started = Date.now();
+  assert.equal(readLoginPath({ shell: fakeShell("sleep 60"), timeout: 300 }), null);
+  assert.ok(Date.now() - started < 10000, "the hung shell was not killed at the timeout");
+});
+
+test("startedFromTerminal: stdin or stdout being a terminal counts; neither does not", () => {
+  assert.equal(startedFromTerminal([{ isTTY: true }, {}]), true);
+  assert.equal(startedFromTerminal([{}, { isTTY: true }]), true);
+  assert.equal(startedFromTerminal([{}, {}]), false);
+  assert.equal(startedFromTerminal([{ isTTY: false }, { isTTY: false }]), false);
 });
 
 test("readLoginPath: a failing shell, or a SHELL that is not an absolute path, gives null without running anything", () => {

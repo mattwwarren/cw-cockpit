@@ -34,6 +34,10 @@ Mouse in a terminal (`test/e2e/terminal-mouse.e2e.mjs`):
   Ctrl+Shift+C (Cmd+C) copies it.
 - A program that asked for the mouse (claude, vim, less) gets clicks and drags instead and does its
   own selection and copy.
+- Typing (a printable key, Ctrl+C, Enter, Backspace or an arrow) while a shell is scrolled up
+  returns it to the live bottom and the key reaches the shell (`test/e2e/terminal-scroll-typing.e2e.mjs`);
+  the wheel, a click and focus do not leave scroll mode. A key typed inside an inertial-scroll burst
+  may need one extra keystroke.
 - Ctrl-click (Cmd-click on macOS) on a URL opens it in the system browser; a plain click does not.
 - The mouse never manages the hidden tmux: no right-click menu, and no Ctrl- or Alt-drag that
   splits, moves or kills panes.

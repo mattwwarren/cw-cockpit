@@ -11,17 +11,10 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openShell, sleep, until } from "./flows.mjs";
+import { openShell, sessionOf, sleep, until } from "./flows.mjs";
 import { focusTerminal, launchCockpit, pressNativeKey } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
-
-/** The one tmux session's name (each test opens exactly one shell). */
-function sessionOf(/** @type {Cockpit} */ c) {
-  const names = c.tmux(["list-sessions", "-F", "#{session_name}"]).split("\n").filter(Boolean);
-  assert.equal(names.length, 1, `expected one tmux session, got ${names.join(", ")}`);
-  return `=${names[0]}:`;
-}
 
 /** Page coordinates of the centre of cell (col, row) in the focused pane. */
 async function cellCentre(/** @type {Cockpit} */ c, /** @type {number} */ col, /** @type {number} */ row) {

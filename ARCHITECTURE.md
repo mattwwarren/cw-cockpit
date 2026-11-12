@@ -11,6 +11,8 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   `tsc --strict`.
   - `server.mjs` serves the page and the API; `launcher.mjs` owns tmux and launching;
     `cw_feed.mjs` reads cw.
+  - `pty-input.mjs` is the browser input gate for a tmux pane: it classifies WebSocket input
+    (mouse, focus and terminal replies are not keys) and leaves tmux copy-mode before a typed key.
   - `config-editor.mjs` validates and atomically saves the launcher config;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
@@ -188,6 +190,7 @@ launcher and server configs, its own tmux socket, a temp Electron storage dir
 `axNodesWithRole(page, role)` in `test/e2e/ax-tree.mjs` reads Chromium's accessibility tree (parentage after
 `aria-owns`); `a11y-kit.mjs` is the sweep run by `a11y.e2e.mjs` (light) and `a11y-dark.e2e.mjs` (dark);
 `waitForPrompt(c)` in `flows.mjs` waits until a terminal has drawn output (input typed earlier is dropped);
+`sessionOf(c)` in `flows.mjs` is the one tmux session's `=name:` target;
 `focusTerminal(page)` / `pressInTerminal(page, keys)` in the harness. Playwright's
 `page.keyboard` dispatches through CDP, which never reaches the window's
 `before-input-event`: to test a `scope:"main"` shortcut send it with

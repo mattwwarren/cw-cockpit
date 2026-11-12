@@ -11,8 +11,9 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repairElectron } from "../electron-repair.mjs";
 import { installLauncher, uninstallLauncher } from "../launcher-install.mjs";
-import { checkElectron, checkEnvironment, formatFindings, hasFatal, repairElectron } from "../preflight.mjs";
+import { checkElectron, checkEnvironment, formatFindings, hasFatal } from "../preflight.mjs";
 import { applyLoginPath } from "../shell-env.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,10 +53,11 @@ if (args.includes("--uninstall-launcher")) {
   }
 }
 
-// A skipped download is repaired in place on a real launch (and for --install-launcher); --check
-// only reports, so it stays read-only and offline.
+// A skipped download is repaired in place on a real launch (and for --install-launcher), when
+// someone can see it; --check only reports, so it stays read-only and offline.
+const checkOnly = args.includes("--check");
 const found = checkElectron();
-const electron = args.includes("--check") ? found : repairElectron(found);
+const electron = checkOnly ? found : repairElectron(found, { recheck: checkElectron });
 // Installing the launcher needs only Electron itself: the app reports a missing tmux or python3
 // in a dialog when it opens.
 if (args.includes("--install-launcher")) {
@@ -74,7 +76,7 @@ if (args.includes("--install-launcher")) {
 // shell PATH; a terminal already has one. Neither flag above needs it, so neither pays for it.
 applyLoginPath();
 const findings = [...checkEnvironment(), electron];
-if (args.includes("--check")) {
+if (checkOnly) {
   for (const line of formatFindings(findings, { all: true })) console.log(line);
   process.exit(hasFatal(findings) ? 1 : 0);
 }

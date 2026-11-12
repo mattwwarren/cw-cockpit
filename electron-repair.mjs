@@ -84,6 +84,6 @@ export function repairElectron(
   if (again.path !== undefined) return again;
   return {
     ...again,
-    message: `${again.message}\n      (tried to fetch it automatically: ${describeInstallResult(result)}. Behind a proxy or mirror? Set ELECTRON_MIRROR, or see https://www.electronjs.org/docs/latest/tutorial/installation. ${OPT_OUT_ENV}=1 turns this off)`,
+    message: `${again.message}\n      (tried to fetch it automatically: ${describeInstallResult(result)}. Behind a proxy or mirror? Set ELECTRON_GET_USE_PROXY=true with HTTPS_PROXY, or ELECTRON_MIRROR; see https://www.electronjs.org/docs/latest/tutorial/installation. ${OPT_OUT_ENV}=1 turns this off)`,
   };
 }

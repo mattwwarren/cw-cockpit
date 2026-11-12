@@ -20,7 +20,8 @@ or without installing: `npx github:mattwwarren/cw-cockpit`. The repo is private,
 must be able to reach it (an SSH key or a credential helper). The first install downloads
 Electron (about 100MB). If that download was skipped (`ignore-scripts=true` in a managed
 `.npmrc`, an offline install), a `cw-cockpit` launch from a terminal runs Electron's installer
-itself (10 minute limit); behind a proxy, set `ELECTRON_MIRROR` or the proxy variables first.
+itself (10 minute limit); behind a proxy, set `ELECTRON_GET_USE_PROXY=true` together with
+`HTTPS_PROXY` (Electron's downloader ignores the proxy variables without it), or set `ELECTRON_MIRROR`.
 `--check` never downloads, nor does a launch with no terminal (the application-menu entry), which
 reports the manual command instead. To keep a machine's no-install-scripts policy, set
 `CW_COCKPIT_NO_AUTO_INSTALL=1`.

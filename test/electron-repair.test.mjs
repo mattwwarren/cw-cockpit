@@ -146,6 +146,9 @@ function withFakeCockpit(body) {
       const clean = { ...process.env };
       delete clean.ELECTRON_OVERRIDE_DIST_PATH;
       delete clean[OPT_OUT_ENV];
+      // a relative SHELL makes applyLoginPath skip the login shell, so the host's dotfiles (a slow
+      // nvm, an auto-attaching tmux) cannot slow the run or change PATH on a Mac
+      clean.SHELL = "sh";
       Object.assign(clean, env);
       const [file, argv] = tty ? ["python3", ["-I", "-c", PTY, ...cmd]] : [cmd[0], cmd.slice(1)];
       const r = spawnSync(file, argv, { encoding: "utf8", env: clean, timeout: 60000 });
@@ -162,6 +165,9 @@ test("cli: a launch with a terminal repairs a missing Electron by running its in
     const r = run([], { tty: true });
     assert.ok(installed(), `the installer should have run:\n${r.out}`);
     assert.match(r.out, /downloading it now/);
+    // the repaired finding is the one that gets launched: the launch did not fall through to the
+    // fatal "binary never downloaded" report (independent of whether the host has tmux)
+    assert.doesNotMatch(r.out, /FAIL +Electron/);
   });
 });
 
@@ -185,9 +191,20 @@ test("cli: a launch with no terminal (the Linux menu entry) leaves the fatal fin
 
 test("cli: the opt-out variable and an override dir each stop a launch from downloading", () => {
   withFakeCockpit((run, installed) => {
-    run([], { tty: true, env: { [OPT_OUT_ENV]: "1" } });
+    // each run must reach the repair gate and refuse (exit 1 with the Electron finding), so a
+    // harness failure that dies earlier cannot pass as "nothing downloaded"
+    const optOut = run([], { tty: true, env: { [OPT_OUT_ENV]: "1" } });
+    assert.equal(optOut.status, 1, optOut.out);
+    assert.match(optOut.out, /FAIL +Electron's binary was never downloaded/);
+    assert.doesNotMatch(optOut.out, /downloading it now/);
     assert.equal(installed(), false, "opt-out");
-    run([], { tty: true, env: { ELECTRON_OVERRIDE_DIST_PATH: join(tmpdir(), "cockpit-no-such-dist") } });
+    const override = run([], {
+      tty: true,
+      env: { ELECTRON_OVERRIDE_DIST_PATH: join(tmpdir(), "cockpit-no-such-dist") },
+    });
+    assert.equal(override.status, 1, override.out);
+    assert.match(override.out, /FAIL +Electron binary missing at/);
+    assert.doesNotMatch(override.out, /downloading it now/);
     assert.equal(installed(), false, "override dir");
   });
 });

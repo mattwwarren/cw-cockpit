@@ -7,7 +7,10 @@
 # ///
 """Build the app icon from assets/icon-art.txt (a developer tool; the outputs are committed).
 
-    scripts/make-icon.py
+    scripts/make-icon.py [--art FILE] [--out DIR]
+
+--art and --out (default assets/icon-art.txt and assets/) let you render a variant somewhere else
+to compare before replacing the committed icon.
 
 Writes assets/icon.svg (full-bleed tile), assets/icon.png and assets/icon.icns (both with the
 transparent margin macOS app icons carry). The art is characters, not drawings: each one is a glyph
@@ -23,6 +26,7 @@ The font is found in CW_ICON_FONT_DIR (default /usr/share/fonts/truetype).
 
 from __future__ import annotations
 
+import argparse
 import io
 import math
 import os
@@ -143,16 +147,22 @@ def svg_document(paths: list[str]) -> str:
 
 
 def main() -> None:
-    lines = (ASSETS / "icon-art.txt").read_text().rstrip("\n").split("\n")
+    parser = argparse.ArgumentParser(description="Build the app icon from character art.")
+    parser.add_argument("--art", type=Path, default=ASSETS / "icon-art.txt")
+    parser.add_argument("--out", type=Path, default=ASSETS)
+    args = parser.parse_args()
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    lines = args.art.read_text().rstrip("\n").split("\n")
     svg = svg_document(build_paths(lines))
-    (ASSETS / "icon.svg").write_text(svg)
+    (out / "icon.svg").write_text(svg)
     tile = cairosvg.svg2png(bytestring=svg.encode(), output_width=INSET, output_height=INSET)
     canvas = Image.new("RGBA", (TILE, TILE), (0, 0, 0, 0))
     margin = (TILE - INSET) // 2
     canvas.paste(Image.open(io.BytesIO(tile)).convert("RGBA"), (margin, margin))
-    canvas.resize((512, 512), Image.Resampling.LANCZOS).save(ASSETS / "icon.png")
-    canvas.save(ASSETS / "icon.icns")
-    print("wrote assets/icon.svg, icon.png, icon.icns")
+    canvas.resize((512, 512), Image.Resampling.LANCZOS).save(out / "icon.png")
+    canvas.save(out / "icon.icns")
+    print(f"wrote {out}/icon.svg, icon.png, icon.icns")
 
 
 if __name__ == "__main__":

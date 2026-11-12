@@ -191,7 +191,8 @@ export function locateElectron({
  * without this `--check` would print all-clear and the real launch would then fail. On success
  * the finding carries the binary's path, so the launcher spawns exactly what was checked.
  * @param {{ packageDir?: string, env?: NodeJS.ProcessEnv, exists?: (p: string) => boolean, readFile?: (p: string) => string }} [opts]
- * @returns {Finding & { path?: string }}
+ * @returns {Finding & { path?: string, installScript?: string }}  `installScript` is set on a
+ *   fatal finding that running Electron's own installer would fix.
  */
 export function checkElectron({ packageDir, env, exists = existsSync, readFile } = {}) {
   let dir = packageDir;
@@ -207,17 +208,29 @@ export function checkElectron({ packageDir, env, exists = existsSync, readFile }
       };
     }
   }
-  const hint = `its download did not run (check for ignore-scripts in .npmrc, or a package manager that blocks build scripts); fetch it with: node ${join(dir, "install.js")}`;
-  const binary = locateElectron({ packageDir: dir, env, exists, readFile });
+  const script = join(dir, "install.js");
+  const hint = `its download did not run (check for ignore-scripts in .npmrc, or a package manager that blocks build scripts); fetch it with: node ${script}`;
+  // Resolve the environment once so the lookup and the repair decision cannot disagree. Running
+  // install.js only helps when the lookup then looks where it writes: with an override dir set
+  // the binary is expected elsewhere, and a download would not fix anything.
+  const lookupEnv = env ?? process.env;
+  const installScript = lookupEnv.ELECTRON_OVERRIDE_DIST_PATH ? undefined : script;
+  const binary = locateElectron({ packageDir: dir, env: lookupEnv, exists, readFile });
   if (binary === null) {
     return {
       tool: "electron",
       level: "fatal",
       message: `Electron's binary was never downloaded (no path.txt): ${hint}`,
+      installScript,
     };
   }
   if (!exists(binary)) {
-    return { tool: "electron", level: "fatal", message: `Electron binary missing at ${binary}: ${hint}` };
+    return {
+      tool: "electron",
+      level: "fatal",
+      message: `Electron binary missing at ${binary}: ${hint}`,
+      installScript,
+    };
   }
   return { tool: "electron", level: "ok", message: "electron", path: binary };
 }

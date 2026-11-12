@@ -191,7 +191,8 @@ export function locateElectron({
  * without this `--check` would print all-clear and the real launch would then fail. On success
  * the finding carries the binary's path, so the launcher spawns exactly what was checked.
  * @param {{ packageDir?: string, env?: NodeJS.ProcessEnv, exists?: (p: string) => boolean, readFile?: (p: string) => string }} [opts]
- * @returns {Finding & { path?: string }}
+ * @returns {Finding & { path?: string, installScript?: string }}  `installScript` is set on a
+ *   fatal finding that running Electron's own installer would fix.
  */
 export function checkElectron({ packageDir, env, exists = existsSync, readFile } = {}) {
   let dir = packageDir;
@@ -207,19 +208,57 @@ export function checkElectron({ packageDir, env, exists = existsSync, readFile }
       };
     }
   }
-  const hint = `its download did not run (check for ignore-scripts in .npmrc, or a package manager that blocks build scripts); fetch it with: node ${join(dir, "install.js")}`;
+  const script = join(dir, "install.js");
+  const hint = `its download did not run (check for ignore-scripts in .npmrc, or a package manager that blocks build scripts); fetch it with: node ${script}`;
+  // Running install.js only helps when the lookup then looks where it writes: with an override
+  // dir set the binary is expected elsewhere, and a download would not fix anything.
+  const installScript = (env ?? process.env).ELECTRON_OVERRIDE_DIST_PATH ? undefined : script;
   const binary = locateElectron({ packageDir: dir, env, exists, readFile });
   if (binary === null) {
     return {
       tool: "electron",
       level: "fatal",
       message: `Electron's binary was never downloaded (no path.txt): ${hint}`,
+      installScript,
     };
   }
   if (!exists(binary)) {
-    return { tool: "electron", level: "fatal", message: `Electron binary missing at ${binary}: ${hint}` };
+    return {
+      tool: "electron",
+      level: "fatal",
+      message: `Electron binary missing at ${binary}: ${hint}`,
+      installScript,
+    };
   }
   return { tool: "electron", level: "ok", message: "electron", path: binary };
+}
+
+/**
+ * One-time self-repair for a skipped Electron download (corporate `ignore-scripts=true`, pnpm's
+ * blocked build scripts, an offline first install): run Electron's own installer, then look
+ * again. For a real launch only; `--check` stays read-only and offline. A failed download keeps
+ * its fatal finding, with a note on proxies and mirrors.
+ * @param {Finding & { installScript?: string }} finding  A `checkElectron` result.
+ * @param {{ run?: (script: string) => number | null, recheck?: () => Finding & { path?: string } }} [opts]
+ * @returns {Finding & { path?: string }}
+ */
+export function repairElectron(
+  finding,
+  {
+    run = (script) => spawnSync(process.execPath, [script], { stdio: "inherit" }).status,
+    recheck = checkElectron,
+  } = {},
+) {
+  if (finding.level === "ok" || finding.installScript === undefined) return finding;
+  console.error("Electron's binary is missing; downloading it now (one time, about 100MB)...");
+  const status = run(finding.installScript);
+  const again = recheck();
+  if (again.path !== undefined) return again;
+  const why = status === 0 ? "the installer finished but left no binary" : `the installer exited with status ${status}`;
+  return {
+    ...again,
+    message: `${again.message}\n      (tried to fetch it automatically: ${why}. Behind a proxy or mirror? Set ELECTRON_MIRROR, or see https://www.electronjs.org/docs/latest/tutorial/installation)`,
+  };
 }
 
 /** @param {Finding[]} findings */

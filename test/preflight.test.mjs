@@ -14,6 +14,7 @@ import {
   installHint,
   parsePythonVersion,
   parseTmuxVersion,
+  repairElectron,
 } from "../preflight.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -245,4 +246,44 @@ test("cli: a missing Electron binary fails --check fast with a fix and no downlo
   assert.match(r.stdout, /node .*install\.js/);
   assert.doesNotMatch(r.stdout + r.stderr, /Downloading Electron/, "a check must not start a download");
   assert.ok(Date.now() - started < 5000, "reporting a missing binary must not wait on the network");
+});
+
+test("electron repair: a skipped download runs Electron's own installer once, then re-checks", () => {
+  const dir = "/opt/cw/node_modules/electron";
+  const missing = checkElectron(fakeElectronPkg({}));
+  assert.equal(missing.installScript, `${dir}/install.js`);
+  const ran = [];
+  const fixed = repairElectron(missing, {
+    run: (script) => {
+      ran.push(script);
+      return 0;
+    },
+    recheck: () => checkElectron(fakeElectronPkg({ [`${dir}/path.txt`]: "electron", [`${dir}/dist/electron`]: "" })),
+  });
+  assert.deepEqual(ran, [`${dir}/install.js`]);
+  assert.equal(fixed.level, "ok");
+  assert.equal(fixed.path, `${dir}/dist/electron`);
+});
+
+test("electron repair: a failed download stays fatal and points at proxy/mirror settings", () => {
+  const missing = checkElectron(fakeElectronPkg({}));
+  const still = repairElectron(missing, { run: () => 1, recheck: () => missing });
+  assert.equal(still.level, "fatal");
+  assert.equal(still.path, undefined);
+  assert.match(still.message, /exited with status 1/);
+  assert.match(still.message, /ELECTRON_MIRROR/);
+});
+
+test("electron repair: with an override dir it does not download (that would not fix the lookup)", () => {
+  const missing = checkElectron({ ...fakeElectronPkg({}), env: { ELECTRON_OVERRIDE_DIST_PATH: "/custom/dist" } });
+  assert.equal(missing.installScript, undefined);
+  let ran = false;
+  const out = repairElectron(missing, {
+    run: () => {
+      ran = true;
+      return 0;
+    },
+  });
+  assert.equal(ran, false);
+  assert.equal(out, missing);
 });

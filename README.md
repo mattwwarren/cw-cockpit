@@ -18,7 +18,9 @@ installed" without it). On macOS: `brew install node tmux`.
 
 or without installing: `npx github:mattwwarren/cw-cockpit`. The repo is private, so git
 must be able to reach it (an SSH key or a credential helper). The first install downloads
-Electron (about 100MB).
+Electron (about 100MB). If that download was skipped (`ignore-scripts=true` in a managed
+`.npmrc`, an offline install), the first `cw-cockpit` launch runs Electron's installer itself;
+behind a proxy, set `ELECTRON_MIRROR` or the proxy variables first. `--check` never downloads.
 
 `cw-cockpit --check` prints what it found and exits non-zero if something required is
 missing, with the command to fix it. Update by re-running the install; remove with

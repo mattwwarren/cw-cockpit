@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installLauncher, uninstallLauncher } from "../launcher-install.mjs";
-import { checkElectron, checkEnvironment, formatFindings, hasFatal } from "../preflight.mjs";
+import { checkElectron, checkEnvironment, formatFindings, hasFatal, repairElectron } from "../preflight.mjs";
 import { applyLoginPath } from "../shell-env.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,7 +52,10 @@ if (args.includes("--uninstall-launcher")) {
   }
 }
 
-const electron = checkElectron();
+// A skipped download is repaired in place on a real launch (and for --install-launcher); --check
+// only reports, so it stays read-only and offline.
+const found = checkElectron();
+const electron = args.includes("--check") ? found : repairElectron(found);
 // Installing the launcher needs only Electron itself: the app reports a missing tmux or python3
 // in a dialog when it opens.
 if (args.includes("--install-launcher")) {

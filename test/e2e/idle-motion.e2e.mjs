@@ -21,22 +21,34 @@ let c;
 let cdp;
 before(async () => {
   c = await launchCockpit({ cwFixtures: true });
+  // The pulse is off under reduced motion; pin the preference so the host's setting cannot decide.
+  await c.page.emulateMedia({ reducedMotion: "no-preference" });
   cdp = await c.page.context().newCDPSession(c.page);
   await cdp.send("Performance.enable");
-  await c.page.locator("#cockpit summary").click();
+  // The tree collapsed gives the closed rail the layout where the unfixed pulse was measured at
+  // ~60 recalcs/s in this window (~18/s with the tree open, too close to the bound below).
+  await c.page.locator("#treecollapse").click();
+  await setRail(true);
   await until("the rail to show a working dot", async () => (await c.page.locator("#list .dot.working").count()) > 0);
 });
 after(async () => {
   await c?.close();
 });
 
-/** Running CSS animations on working dots. */
+/** Opens or closes the Cockpit rail, whatever state an earlier test left it in. */
+async function setRail(/** @type {boolean} */ open) {
+  const isOpen = () => c.page.locator("#cockpit").evaluate((d) => d instanceof HTMLDetailsElement && d.open);
+  if ((await isOpen()) !== open) await c.page.locator("#cockpit summary").click();
+  assert.equal(await isOpen(), open, `the rail did not ${open ? "open" : "close"}`);
+}
+
+/** Running CSS animations on the rail's working dots. */
 const pulsing = () =>
   c.page.evaluate(
     () =>
       document
         .getAnimations()
-        .filter((a) => a.effect instanceof KeyframeEffect && a.effect.target?.classList.contains("working")).length,
+        .filter((a) => a.effect instanceof KeyframeEffect && a.effect.target?.matches?.("#list .dot.working")).length,
   );
 
 /** Style recalculations per second over `ms`. */
@@ -49,22 +61,23 @@ async function recalcRate(ms = 3000) {
 }
 
 test("an open rail pulses its working dots", async () => {
-  assert.ok((await pulsing()) > 0, "no working dot animates while the rail is open");
+  await setRail(true);
+  await until("the working dots to pulse", async () => (await pulsing()) > 0, 3000);
 });
 
 test("a closed rail stops the pulse and the page stops restyling every frame", async () => {
-  await c.page.locator("#cockpit summary").click();
-  assert.equal(await c.page.locator("#cockpit").evaluate((d) => d instanceof HTMLDetailsElement && d.open), false);
+  await setRail(false);
   await until("the hidden dots to stop animating", async () => (await pulsing()) === 0, 3000);
   await sleep(500); // let the close transition settle before measuring
   const rate = await recalcRate();
-  // Ticking on the main thread measured ~60/s here; an idle page is a few per second.
+  // Without the fix this window measured ~60/s here; with it, about 1/s.
   assert.ok(rate < 15, `style recalcs per second with the rail closed: ${rate.toFixed(1)}`);
   await c.shot("rail-closed");
 });
 
 test("reopening the rail brings the pulse back", async () => {
-  await c.page.locator("#cockpit summary").click();
+  await setRail(false);
+  await setRail(true);
   await until("the working dots to pulse again", async () => (await pulsing()) > 0, 3000);
   await c.shot("rail-reopened");
 });

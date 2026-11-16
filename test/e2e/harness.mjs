@@ -121,8 +121,7 @@ export async function launchCockpit(opts = {}) {
     exitHooks.push(killTmux);
 
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !DROPPED_ENV.test(key)));
-    const env = {
-      ...inherited,
+    const isolation = {
       TMUX_TMPDIR: home.tmuxDir,
       PATH: `${home.stubs}${delimiter}${process.env.PATH ?? ""}`,
       DISPLAY: xvfb.display,
@@ -132,8 +131,14 @@ export async function launchCockpit(opts = {}) {
       COCKPIT_TMUX_SOCKET: tmuxSocket,
       COCKPIT_USER_DATA: home.userData,
       LANG: "C", // proves tmux is always run with -u
-      ...opts.env, // a suite's own switches (e.g. COCKPIT_REMOTE_DEBUG_PORT); never the isolation above
     };
+    // A suite's own switches (e.g. COCKPIT_REMOTE_DEBUG_PORT). Never the isolation above: a
+    // clash would let a test reach the operator's storage, config or tmux.
+    const suiteEnv = opts.env ?? {};
+    for (const key of Object.keys(suiteEnv)) {
+      if (key in isolation) throw new Error(`launchCockpit env may not override ${key}`);
+    }
+    const env = { ...inherited, ...suiteEnv, ...isolation };
 
     const wm = await startWindowManager(env);
     cleanup.add("window manager", () => killProcess(wm.child));

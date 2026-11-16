@@ -30,11 +30,17 @@ async function main() {
   // take traces from the operator's real window. Anyone on this machine who can reach the port
   // can drive the window (and its terminals), so it is never on by default. Must precede 'ready'.
   const debug = parseDebugPort(process.env.COCKPIT_REMOTE_DEBUG_PORT);
+  // Only this process asked for it: terminals, tmux and a cockpit started from a pane inherit
+  // process.env, and must not reach for the same port.
+  delete process.env.COCKPIT_REMOTE_DEBUG_PORT;
   if (debug.warning) console.warn(debug.warning);
   if (debug.port !== null) {
+    // Chromium binds the port on 127.0.0.1 (checked with ss in the e2e window); the address
+    // switch states that intent explicitly rather than relying on the default.
     app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
     app.commandLine.appendSwitch("remote-debugging-port", String(debug.port));
-    console.warn(`cw-cockpit: DevTools Protocol open on 127.0.0.1:${debug.port} (COCKPIT_REMOTE_DEBUG_PORT)`);
+    // Requested, not confirmed: Chromium binds later and only logs if the port is taken.
+    console.warn(`cw-cockpit: DevTools Protocol requested on 127.0.0.1:${debug.port} (COCKPIT_REMOTE_DEBUG_PORT)`);
   }
   await app.whenReady();
   // Started from a terminal the Dock would otherwise show Electron's own icon; the installed

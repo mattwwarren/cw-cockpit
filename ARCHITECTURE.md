@@ -16,7 +16,7 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   - `config-editor.mjs` validates and atomically saves the launcher config;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
-    `ports.mjs` picks the desktop window's stable port; `preflight.mjs` checks tmux,
+    `ports.mjs` picks the desktop window's stable port and parses the port switches (`COCKPIT_DESKTOP_PORT`, `COCKPIT_REMOTE_DEBUG_PORT`); `preflight.mjs` checks tmux,
     python3, claude and the Electron binary before the window opens (read-only; it is also imported by
     `launcher-boot.mjs`); `electron-repair.mjs` is the one side effect, run by `bin/cw-cockpit.mjs`
     on a launch that has a terminal: it runs Electron's own installer when the download was skipped

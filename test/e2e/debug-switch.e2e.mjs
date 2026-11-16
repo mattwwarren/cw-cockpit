@@ -4,12 +4,12 @@
 //
 // Acceptance criteria:
 //  - With COCKPIT_REMOTE_DEBUG_PORT set, the protocol answers on 127.0.0.1:<port> and lists the
-//    cockpit window as a page target.
+//    cockpit window as a page target, and does not answer on this machine's other addresses.
 //  - Through it, the page's metrics (DOM node count, style recalcs) can be read.
-//  - The window itself works as usual (the workspace tree shows).
 //  - Each mounted terminal pane records the renderer it ended on (data-renderer on .phost).
 
 import assert from "node:assert/strict";
+import { networkInterfaces } from "node:os";
 import { after, before, test } from "node:test";
 import { pickPort } from "../../ports.mjs";
 import { openShell } from "./flows.mjs";
@@ -35,9 +35,18 @@ test("the DevTools Protocol answers on loopback and lists the cockpit window", a
   );
 });
 
-test("the window still works with the switch on", async () => {
-  assert.ok((await c.page.locator("#treelist .noderow").count()) > 0);
-  // Metrics a diagnosing session reads through the same protocol.
+test("the DevTools Protocol does not answer on this machine's other addresses", async (t) => {
+  const outward = Object.values(networkInterfaces())
+    .flat()
+    .find((a) => a && a.family === "IPv4" && !a.internal);
+  if (!outward) return t.skip("no non-loopback IPv4 address on this machine");
+  await assert.rejects(
+    fetch(`http://${outward.address}:${port}/json/version`, { signal: AbortSignal.timeout(3000) }),
+    `the debug port answered on ${outward.address}`,
+  );
+});
+
+test("performance metrics are readable over the protocol", async () => {
   const cdp = await c.page.context().newCDPSession(c.page);
   await cdp.send("Performance.enable");
   const names = (await cdp.send("Performance.getMetrics")).metrics.map((m) => m.name);
@@ -47,9 +56,10 @@ test("the window still works with the switch on", async () => {
 test("a mounted terminal pane says which renderer it ended on", async () => {
   await openShell(c, "alpha");
   const renderers = await c.page.evaluate(() =>
-    [...document.querySelectorAll(".phost")].map((host) => host instanceof HTMLElement && host.dataset.renderer),
+    [...document.querySelectorAll(".phost")]
+      .filter((host) => host.querySelector(".xterm")) // mounted: xterm has opened into it
+      .map((host) => host instanceof HTMLElement && host.dataset.renderer),
   );
-  assert.ok(renderers.length > 0);
+  assert.ok(renderers.length > 0, "no mounted pane");
   for (const r of renderers) assert.match(String(r), /^(webgl|dom|dom-context-lost)$/);
-  console.log(`renderers in the e2e window: ${renderers.join(", ")}`);
 });

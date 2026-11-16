@@ -1,4 +1,5 @@
-// Port choice for the desktop window.
+// Port choice for the desktop window, and parsing of the port environment switches
+// (COCKPIT_DESKTOP_PORT, COCKPIT_REMOTE_DEBUG_PORT).
 //
 // The window loads its UI from http://127.0.0.1:<port>, and browser storage (localStorage,
 // where the pane layout is saved) is keyed by ORIGIN, port included. A random port per launch
@@ -30,6 +31,19 @@ function probe(port, host) {
   });
 }
 
+/** A usable TCP port to bind (0, "any free port", is not one). @param {number} n */
+const isPort = (n) => Number.isInteger(n) && n > 0 && n < 65536;
+
+/**
+ * An environment variable's port, or null when it is not a plain port number.
+ * @param {string} raw
+ * @returns {number | null}
+ */
+function portFromEnv(raw) {
+  const port = Number(raw);
+  return raw.trim() !== "" && isPort(port) ? port : null;
+}
+
 /**
  * The preferred port when it is free, otherwise any free port.
  * @param {number} [preferred]
@@ -37,7 +51,7 @@ function probe(port, host) {
  * @returns {Promise<number>}
  */
 export async function pickPort(preferred = DEFAULT_DESKTOP_PORT, host = "127.0.0.1") {
-  if (Number.isInteger(preferred) && preferred > 0 && preferred < 65536) {
+  if (isPort(preferred)) {
     try {
       return await probe(preferred, host);
     } catch {
@@ -56,8 +70,8 @@ export async function pickPort(preferred = DEFAULT_DESKTOP_PORT, host = "127.0.0
  */
 export function parsePreferredPort(raw) {
   if (raw === undefined) return { port: DEFAULT_DESKTOP_PORT };
-  const port = Number(raw);
-  if (raw.trim() !== "" && Number.isInteger(port) && port > 0 && port < 65536) return { port };
+  const port = portFromEnv(raw);
+  if (port !== null) return { port };
   return {
     port: DEFAULT_DESKTOP_PORT,
     warning: `ignoring COCKPIT_DESKTOP_PORT=${JSON.stringify(raw)} (not a port number); using ${DEFAULT_DESKTOP_PORT}`,
@@ -73,7 +87,7 @@ export function parsePreferredPort(raw) {
  */
 export function parseDebugPort(raw) {
   if (raw === undefined || raw === "") return { port: null };
-  const port = Number(raw);
-  if (raw.trim() !== "" && Number.isInteger(port) && port > 0 && port < 65536) return { port };
+  const port = portFromEnv(raw);
+  if (port !== null) return { port };
   return { port: null, warning: `ignoring COCKPIT_REMOTE_DEBUG_PORT=${JSON.stringify(raw)} (not a port number)` };
 }

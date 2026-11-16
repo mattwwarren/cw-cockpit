@@ -70,6 +70,15 @@ the source of truth and the workflow is a thin wrapper.
   gives a fresh origin). Browser storage is keyed by origin, so without them a
   test or smoke run reads and overwrites the operator's saved layout. The e2e
   harness sets both; set them for any ad-hoc desktop run.
+- **A hidden infinite animation is a CPU leak.** An element inside a closed `<details>` (or
+  otherwise not compositable) still runs its CSS animation, on the main thread, restyling the
+  whole document every frame; with dozens of panes that pinned a core while nothing on screen
+  moved. Stop such animations where the element is hidden (see `details:not([open]) .dot.working`),
+  and prove it with `RecalcStyleCount` (`test/e2e/idle-motion.e2e.mjs`). The e2e window composites
+  what the operator's Wayland window may not, so measure the main-thread cost, not just looks.
+- **Live data from the real window**: `COCKPIT_REMOTE_DEBUG_PORT=<port>` opens the DevTools
+  Protocol on loopback (README, "Live diagnosis"). Ask the operator to relaunch with it rather
+  than guessing from code; never leave it on in a launcher.
 - **Launcher security**: the browser sends `{path, launcher}` and prompted values
   for configured argument placeholders; commands still come from config as argv
   arrays, and values stay inside those argv elements without shell expansion.

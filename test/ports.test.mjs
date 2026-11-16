@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { test } from "node:test";
-import { DEFAULT_DESKTOP_PORT, parsePreferredPort, pickPort } from "../ports.mjs";
+import { DEFAULT_DESKTOP_PORT, parseDebugPort, parsePreferredPort, pickPort } from "../ports.mjs";
 
 /** Occupy a port on loopback. @returns {Promise<{ port: number, close: () => Promise<void> }>} */
 const occupy = (port = 0) =>
@@ -71,5 +71,16 @@ test("COCKPIT_DESKTOP_PORT: unset uses the default, a valid value is used, garba
     const r = parsePreferredPort(bad);
     assert.equal(r.port, DEFAULT_DESKTOP_PORT, JSON.stringify(bad));
     assert.match(r.warning ?? "", /ignoring COCKPIT_DESKTOP_PORT/, JSON.stringify(bad));
+  }
+});
+
+test("COCKPIT_REMOTE_DEBUG_PORT: unset or empty is off, a valid port turns it on, garbage is reported and stays off", () => {
+  assert.deepEqual(parseDebugPort(undefined), { port: null });
+  assert.deepEqual(parseDebugPort(""), { port: null });
+  assert.deepEqual(parseDebugPort("9222"), { port: 9222 });
+  for (const bad of ["  ", "abc", "0", "-5", "70000", "1.5"]) {
+    const r = parseDebugPort(bad);
+    assert.equal(r.port, null, JSON.stringify(bad));
+    assert.match(r.warning ?? "", /ignoring COCKPIT_REMOTE_DEBUG_PORT/, JSON.stringify(bad));
   }
 });

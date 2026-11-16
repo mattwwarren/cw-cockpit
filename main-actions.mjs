@@ -14,10 +14,18 @@ const ZOOM_LIMIT = 5;
  *   win: import("electron").BrowserWindow,
  *   dialog: import("electron").Dialog,
  *   guarded?: (proceed: () => void, options?: { final?: boolean }) => void,
- * }} deps `guarded` runs leaving the app (exit-guard.mjs: unsaved editor changes are asked about first)
+ *   relaunch?: () => void,
+ * }} deps `guarded` runs leaving the app (exit-guard.mjs: unsaved editor changes are asked about first);
+ *   `relaunch` schedules the restarted instance (default app.relaunch; main.mjs restores switches first)
  * @returns {{run: (id: string) => boolean, handleInput: (event: import("electron").Event, input: import("electron").Input) => void}}
  */
-export function createMainActions({ app, win, dialog, guarded = (proceed) => proceed() }) {
+export function createMainActions({
+  app,
+  win,
+  dialog,
+  guarded = (proceed) => proceed(),
+  relaunch = () => app.relaunch(),
+}) {
   const contents = win.webContents;
   /** @param {number} delta */
   const zoomBy = (delta) =>
@@ -28,7 +36,7 @@ export function createMainActions({ app, win, dialog, guarded = (proceed) => pro
     quit: () => guarded(() => app.quit()),
     restart: () =>
       guarded(() => {
-        app.relaunch();
+        relaunch();
         app.quit();
       }),
     // Reload throws the page's unsaved editor edits away, so it is asked about like a quit.

@@ -16,7 +16,7 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   - `config-editor.mjs` validates and atomically saves the launcher config;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
-    `ports.mjs` picks the desktop window's stable port; `preflight.mjs` checks tmux,
+    `ports.mjs` picks the desktop window's stable port and parses the port switches (`COCKPIT_DESKTOP_PORT`, `COCKPIT_REMOTE_DEBUG_PORT`); `preflight.mjs` checks tmux,
     python3, claude and the Electron binary before the window opens (read-only; it is also imported by
     `launcher-boot.mjs`); `electron-repair.mjs` is the one side effect, run by `bin/cw-cockpit.mjs`
     on a launch that has a terminal: it runs Electron's own installer when the download was skipped
@@ -193,7 +193,7 @@ names the step. What each step protects:
 `test/e2e/harness.mjs` (launch and cleanup; it re-exports the terminal helpers, and keeps
 to the 400-line budget by delegating: `display.mjs` is Xvfb, the window manager and process
 helpers, `temp-home.mjs` the temp workspace, configs and stubs, `terminal-keys.mjs` the
-keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers })` starts a
+keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, env })` (`env` adds a suite's own switches) starts a
 private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
 launcher and server configs, its own tmux socket, a temp Electron storage dir
 (`COCKPIT_USER_DATA`) and port 0. It returns `{ app, page, root, tmuxSocket, tmux(args), shot(name), waitForTerminal(re), close() }`.

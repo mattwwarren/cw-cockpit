@@ -14,7 +14,7 @@ import { desktopMenu } from "./desktop-menu.mjs";
 import { createExitGuard } from "./exit-guard.mjs";
 import { isOwnOrigin, isWebUrl, onFromPage } from "./ipc.mjs";
 import { createMainActions } from "./main-actions.mjs";
-import { parsePreferredPort, pickPort } from "./ports.mjs";
+import { parseDebugPort, parsePreferredPort, pickPort } from "./ports.mjs";
 import { DESKTOP_ACTION_EVENT } from "./public/lib/events.js";
 import { registerWindowControls } from "./window-controls.mjs";
 
@@ -26,6 +26,22 @@ async function main() {
   // Tests point Electron's storage (layout, cookies, caches) at a temp dir so they never read or
   // clobber the operator's. Must run before 'ready': the path is fixed once the app is ready.
   if (process.env.COCKPIT_USER_DATA) app.setPath("userData", process.env.COCKPIT_USER_DATA);
+  // Opt-in live diagnosis: the DevTools Protocol on loopback, so a session can read metrics and
+  // take traces from the operator's real window. Anyone on this machine who can reach the port
+  // can drive the window (and its terminals), so it is never on by default. Must precede 'ready'.
+  const debug = parseDebugPort(process.env.COCKPIT_REMOTE_DEBUG_PORT);
+  // Only this process asked for it: terminals, tmux and a cockpit started from a pane inherit
+  // process.env, and must not reach for the same port.
+  delete process.env.COCKPIT_REMOTE_DEBUG_PORT;
+  if (debug.warning) console.warn(debug.warning);
+  if (debug.port !== null) {
+    // Chromium binds the port on 127.0.0.1 (checked with ss in the e2e window); the address
+    // switch states that intent explicitly rather than relying on the default.
+    app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
+    app.commandLine.appendSwitch("remote-debugging-port", String(debug.port));
+    // Requested, not confirmed: Chromium binds later and only logs if the port is taken.
+    console.warn(`cw-cockpit: DevTools Protocol requested on 127.0.0.1:${debug.port} (COCKPIT_REMOTE_DEBUG_PORT)`);
+  }
   await app.whenReady();
   // Started from a terminal the Dock would otherwise show Electron's own icon; the installed
   // launcher (launcher-install.mjs) carries ours already.
@@ -66,7 +82,18 @@ async function main() {
   // Quit, restart and every way of closing the window wait for the page to agree (unsaved editor changes).
   const exitGuard = createExitGuard({ ipcMain, win, origin, forceExit: () => app.exit(0) });
   win.on("close", exitGuard.onWindowClose);
-  const mainActions = createMainActions({ app, win, dialog, guarded: exitGuard.guarded });
+  const mainActions = createMainActions({
+    app,
+    win,
+    dialog,
+    guarded: exitGuard.guarded,
+    // The relaunched instance inherits process.env, from which the debug switch was scrubbed:
+    // put it back so a restart mid-diagnosis keeps the DevTools port.
+    relaunch: () => {
+      if (debug.port !== null) process.env.COCKPIT_REMOTE_DEBUG_PORT = String(debug.port);
+      app.relaunch();
+    },
+  });
   // Keys: main-scope shortcuts are consumed here, before the page (or a terminal) sees them.
   win.webContents.on("before-input-event", mainActions.handleInput);
   // Clicks: main-scope ids run here; app-scope ids go to the page's dispatcher.

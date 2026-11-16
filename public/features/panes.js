@@ -92,13 +92,19 @@ function mountPane(pane) {
   pane.mounted = true;
   pane.term.open(pane.host);
   // WebGL renderer: the default DOM renderer chokes on a TUI that redraws
-  // constantly, worst on phones. Fall back silently if the GPU says no.
+  // constantly, worst on phones. Fall back if the GPU says no. data-renderer records which one
+  // each pane ended on (and a lost context), for live diagnosis over COCKPIT_REMOTE_DEBUG_PORT:
+  // a pane on the DOM renderer keeps its whole screen as DOM nodes.
   try {
     const gl = new WebglAddon.WebglAddon();
-    gl.onContextLoss(() => gl.dispose());
+    gl.onContextLoss(() => {
+      gl.dispose();
+      pane.host.dataset.renderer = "dom-context-lost";
+    });
     pane.term.loadAddon(gl);
+    pane.host.dataset.renderer = "webgl";
   } catch {
-    /* stay on the DOM renderer */
+    pane.host.dataset.renderer = "dom"; // stay on the DOM renderer
   }
   pane.fit.fit();
   pane.term.textarea?.addEventListener("focus", () => focusPane(pane, false));

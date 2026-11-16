@@ -1,0 +1,14 @@
+# Ticket references for the two plans, so /session-done and /prep-pr can find them.
+spec: docs/superpowers/specs/2026-11-15-pane-mobility-and-preview-design.md
+tracking: github-issues
+track: swing
+swings:
+  - plan: docs/superpowers/plans/2026-11-15-pane-mobility.md
+    ticket: 31
+    status: filed
+    order: 1
+  - plan: docs/superpowers/plans/2026-11-15-preview-pane.md
+    ticket: 32
+    status: filed
+    order: 2
+    depends_on: [31]

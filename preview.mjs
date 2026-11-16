@@ -7,10 +7,12 @@
 // checked twice: on the request string (cheap), and again on the symlink-resolved path, so an
 // in-root symlink to a non-previewable file (for example `x.md -> .env`) is refused.
 
-import { readFile, realpath, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, realpath, stat } from "node:fs/promises";
 import { extname, isAbsolute, sep } from "node:path";
 import { RequestError } from "./launcher.mjs";
 import { renderPreview } from "./preview-render.mjs";
+import { PREVIEW_CODES } from "./public/lib/kinds.js";
 
 export const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
 
@@ -24,12 +26,12 @@ const KIND_BY_EXTENSION = {
 
 /** @type {Record<string, number>} typed codes and their HTTP status */
 const STATUS_BY_CODE = {
-  bad_path: 400,
-  unsupported: 415,
-  not_found: 404,
-  outside_root: 403,
-  too_large: 413,
-  lan_disabled: 403,
+  [PREVIEW_CODES.BAD_PATH]: 400,
+  [PREVIEW_CODES.UNSUPPORTED]: 415,
+  [PREVIEW_CODES.NOT_FOUND]: 404,
+  [PREVIEW_CODES.OUTSIDE_ROOT]: 403,
+  [PREVIEW_CODES.TOO_LARGE]: 413,
+  [PREVIEW_CODES.LAN_DISABLED]: 403,
 };
 
 export const PREVIEW_ERROR_CODES = Object.keys(STATUS_BY_CODE);
@@ -52,11 +54,11 @@ const isMissing = (e) =>
 
 /** @param {unknown} path */
 function checkRequestPath(path) {
-  if (typeof path !== "string" || path === "") throw new PreviewError("bad_path", "path is required");
-  if (path.includes("\0")) throw new PreviewError("bad_path", "path contains a NUL byte");
-  if (!isAbsolute(path)) throw new PreviewError("bad_path", "path must be absolute");
+  if (typeof path !== "string" || path === "") throw new PreviewError(PREVIEW_CODES.BAD_PATH, "path is required");
+  if (path.includes("\0")) throw new PreviewError(PREVIEW_CODES.BAD_PATH, "path contains a NUL byte");
+  if (!isAbsolute(path)) throw new PreviewError(PREVIEW_CODES.BAD_PATH, "path must be absolute");
   if (!KIND_BY_EXTENSION[extname(path).toLowerCase()])
-    throw new PreviewError("unsupported", "only .md, .markdown, .html and .htm files can be previewed");
+    throw new PreviewError(PREVIEW_CODES.UNSUPPORTED, "only .md, .markdown, .html and .htm files can be previewed");
 }
 
 /**
@@ -72,21 +74,22 @@ export async function resolvePreviewFile(root, path) {
   try {
     realRoot = await realpath(root);
   } catch (e) {
-    if (isMissing(e)) throw new PreviewError("not_found", `workspace root ${root} does not exist`);
+    if (isMissing(e)) throw new PreviewError(PREVIEW_CODES.NOT_FOUND, `workspace root ${root} does not exist`);
     throw e;
   }
   let real;
   try {
     real = await realpath(requested);
   } catch (e) {
-    if (isMissing(e)) throw new PreviewError("not_found", "file not found");
+    if (isMissing(e)) throw new PreviewError(PREVIEW_CODES.NOT_FOUND, "file not found");
     throw e;
   }
-  if (!real.startsWith(realRoot + sep)) throw new PreviewError("outside_root", "path is outside the workspace root");
+  if (!real.startsWith(realRoot + sep))
+    throw new PreviewError(PREVIEW_CODES.OUTSIDE_ROOT, "path is outside the workspace root");
   const kind = KIND_BY_EXTENSION[extname(real).toLowerCase()];
-  if (!kind) throw new PreviewError("unsupported", "the resolved file is not a previewable type");
+  if (!kind) throw new PreviewError(PREVIEW_CODES.UNSUPPORTED, "the resolved file is not a previewable type");
   const info = await stat(real);
-  if (!info.isFile()) throw new PreviewError("not_found", "file not found");
+  if (!info.isFile()) throw new PreviewError(PREVIEW_CODES.NOT_FOUND, "file not found");
   return { real, kind };
 }
 
@@ -97,12 +100,21 @@ export async function resolvePreviewFile(root, path) {
  */
 export async function readPreview({ root, path, etag }) {
   const { real, kind } = await resolvePreviewFile(root, path);
-  const info = await stat(real);
-  if (info.size > MAX_PREVIEW_BYTES) throw new PreviewError("too_large", "file is larger than 2 MB");
-  const tag = `${info.mtimeMs}-${info.size}`;
-  if (etag && etag === tag) return { unchanged: true, etag: tag };
-  const text = await readFile(real, "utf8");
-  if (Buffer.byteLength(text, "utf8") > MAX_PREVIEW_BYTES)
-    throw new PreviewError("too_large", "file is larger than 2 MB");
-  return { html: renderPreview(kind, text), etag: tag, mtimeMs: info.mtimeMs, size: info.size };
+  const checked = await stat(real);
+  if (checked.size > MAX_PREVIEW_BYTES) throw new PreviewError(PREVIEW_CODES.TOO_LARGE, "file is larger than 2 MB");
+  const handle = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile()) throw new PreviewError(PREVIEW_CODES.NOT_FOUND, "file not found");
+    if (opened.dev !== checked.dev || opened.ino !== checked.ino) throw new Error("preview file changed while opening");
+    if (opened.size > MAX_PREVIEW_BYTES) throw new PreviewError(PREVIEW_CODES.TOO_LARGE, "file is larger than 2 MB");
+    const tag = `${opened.mtimeMs}-${opened.size}`;
+    if (etag && etag === tag) return { unchanged: true, etag: tag };
+    const text = await handle.readFile("utf8");
+    if (Buffer.byteLength(text, "utf8") > MAX_PREVIEW_BYTES)
+      throw new PreviewError(PREVIEW_CODES.TOO_LARGE, "file is larger than 2 MB");
+    return { html: renderPreview(kind, text), etag: tag, mtimeMs: opened.mtimeMs, size: opened.size };
+  } finally {
+    await handle.close();
+  }
 }

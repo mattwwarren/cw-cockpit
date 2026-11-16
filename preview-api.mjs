@@ -6,6 +6,7 @@
 // {error: "preview failed", code: "failed"} (a transport fallback, not a typed code).
 
 import { PreviewError, readPreview } from "./preview.mjs";
+import { PREVIEW_CODES } from "./public/lib/kinds.js";
 
 /**
  * @param {{
@@ -19,11 +20,14 @@ export function createPreviewApi({ getRoot, sendJson, isAllowed }) {
   return async function previewApi(req, res, url) {
     if (url.pathname !== "/api/preview") return false;
     if (req.method !== "GET") {
-      sendJson(res, 405, { error: "method not allowed", code: "method_not_allowed" });
+      sendJson(res, 405, { error: "method not allowed", code: PREVIEW_CODES.METHOD_NOT_ALLOWED });
       return true;
     }
     if (!isAllowed()) {
-      sendJson(res, 403, { error: "previews need COCKPIT_ALLOW_LAN_LAUNCH=1 on a LAN bind", code: "lan_disabled" });
+      sendJson(res, 403, {
+        error: "previews need COCKPIT_ALLOW_LAN_LAUNCH=1 on a LAN bind",
+        code: PREVIEW_CODES.LAN_DISABLED,
+      });
       return true;
     }
     try {
@@ -37,7 +41,7 @@ export function createPreviewApi({ getRoot, sendJson, isAllowed }) {
       if (e instanceof PreviewError) {
         sendJson(res, e.status, { error: e.message, code: e.code });
       } else {
-        sendJson(res, 502, { error: "preview failed", code: "failed" });
+        sendJson(res, 502, { error: "preview failed", code: PREVIEW_CODES.FAILED });
       }
     }
     return true;

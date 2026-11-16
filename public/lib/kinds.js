@@ -9,6 +9,18 @@ export const KIND_CLAUDE = "claude";
 /** A read-only view of a previewed workspace file. It has no session behind it: it is restored by path. */
 export const KIND_PREVIEW = "preview";
 
+/** Preview API codes shared by the server handler and browser error text. */
+export const PREVIEW_CODES = Object.freeze({
+  BAD_PATH: "bad_path",
+  UNSUPPORTED: "unsupported",
+  NOT_FOUND: "not_found",
+  OUTSIDE_ROOT: "outside_root",
+  TOO_LARGE: "too_large",
+  LAN_DISABLED: "lan_disabled",
+  METHOD_NOT_ALLOWED: "method_not_allowed",
+  FAILED: "failed",
+});
+
 /** Every kind a saved layout may hold. @param {unknown} kind */
 export const isPaneKind = (kind) => kind === KIND_TMUX || kind === KIND_CLAUDE || kind === KIND_PREVIEW;
 

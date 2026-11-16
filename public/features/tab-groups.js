@@ -64,6 +64,39 @@ export const displayOrderTabs = () => [...tabGroups.values()].flatMap(tabsOf);
 const tabsOf = (group) =>
   [...group.members.children].map((node) => state.tabList.find((t) => t.el === node)).filter((t) => t !== undefined);
 
+/** The tabs in `tab`'s group, in the order the strip shows them (empty when it has no group yet). */
+export function groupTabsOf(tab) {
+  const group = tabGroups.get(workspaceOf(tab));
+  return group ? tabsOf(group) : [];
+}
+
+/**
+ * Moves a tab inside its own group. `index` is the tab's final position among its group's tabs in
+ * strip order, clamped to the group. False, and nothing changed, when the tab has no group or the
+ * position is unchanged. The group's own slots in `state.tabList` are rewritten in place, so group
+ * order (first appearance in the list) is the same after a reload. Saving is the caller's:
+ * this module must not import persistence.js.
+ */
+export function moveTabInGroup(tab, index) {
+  const group = tabGroups.get(workspaceOf(tab));
+  const all = group ? tabsOf(group) : [];
+  const from = all.indexOf(tab);
+  if (!group || from < 0) return false;
+  const to = Math.max(0, Math.min(all.length - 1, index));
+  if (to === from) return false;
+  const order = all.filter((t) => t !== tab);
+  order.splice(to, 0, tab);
+  const slots = all.map((t) => state.tabList.indexOf(t)).sort((x, y) => x - y);
+  slots.forEach((slot, i) => {
+    state.tabList[slot] = order[i];
+  });
+  const next = order[to + 1];
+  if (next) next.el.before(tab.el);
+  else group.members.append(tab.el);
+  refreshTabGroups();
+  return true;
+}
+
 function workspaceLabel(path) {
   const relative = relDir(path);
   const label = relative === null ? shortCwd(path) : relative || state.launchRoot;

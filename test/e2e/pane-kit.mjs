@@ -18,6 +18,7 @@ import { until, waitForPrompt } from "./flows.mjs";
  * @property {boolean} inDocument
  * @property {boolean} focused  has the `.focused` class
  * @property {boolean} termFocused  keyboard focus is inside its terminal
+ * @property {string} label  the pane's label
  */
 
 /**
@@ -25,6 +26,7 @@ import { until, waitForPrompt } from "./flows.mjs";
  * @property {string[]} keys  pane keys in layout-tree order
  * @property {string[]} domKeys  pane keys in the order the panes appear in the tab's DOM
  * @property {string | null} focus
+ * @property {"row" | "col" | null} rootDir  the root split's direction, null for a lone pane
  * @property {number | null} rootRatio  the root split's ratio, null for a lone pane
  * @property {string[]} flexes  `style.flex` of each pane element in DOM order
  * @property {boolean} active
@@ -85,6 +87,7 @@ export async function paneInfo(c, key) {
         inDocument: false,
         focused: false,
         termFocused: false,
+        label: "",
       };
     return {
       exists: true,
@@ -95,6 +98,7 @@ export async function paneInfo(c, key) {
       inDocument: pane.el.isConnected,
       focused: pane.el.classList.contains("focused"),
       termFocused: pane.el.contains(document.activeElement) && document.activeElement?.tagName === "TEXTAREA",
+      label: pane.label,
     };
   }, key);
 }
@@ -113,6 +117,7 @@ export async function tabInfo(c, n) {
       keys: leavesOf(tab.root).map((/** @type {{ key: string }} */ p) => p.key),
       domKeys: paneEls.map(keyOfEl),
       focus: tab.focus?.key ?? null,
+      rootDir: tab.root.type === "split" ? tab.root.dir : null,
       rootRatio: tab.root.type === "split" ? tab.root.ratio : null,
       flexes: paneEls.map((el) => /** @type {HTMLElement} */ (el).style.flex),
       active: state.activeTab === tab,
@@ -232,5 +237,58 @@ export async function layoutWrites(c) {
     const writes = win.__layoutWrites ?? [];
     win.__layoutWrites = [];
     return writes;
+  });
+}
+
+/**
+ * Sets plain properties on a pane (a test setup step: `{ dir }` gives a split pane another workspace,
+ * `{ server: true }` or `{ closed: true }` makes it a pane that must not move).
+ * @param {Cockpit} c
+ * @param {string} key
+ * @param {Record<string, unknown>} props
+ */
+export async function patchPane(c, key, props) {
+  await c.page.evaluate(
+    async ({ key, props }) => {
+      const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
+      const { state } = await import(new URL("core/state.js", base).href);
+      const pane = state.panes.get(key);
+      if (!pane) throw new Error(`no pane ${key}`);
+      Object.assign(pane, props);
+    },
+    { key, props },
+  );
+}
+
+/** The directory of a pane. @param {Cockpit} c @param {string} key @returns {Promise<string>} */
+export async function paneDir(c, key) {
+  return c.page.evaluate(async (key) => {
+    const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
+    const { state } = await import(new URL("core/state.js", base).href);
+    return state.panes.get(key)?.dir ?? "";
+  }, key);
+}
+
+/** The tab groups in strip order: their workspace (aria-label) and tab count. @param {Cockpit} c @returns {Promise<{ path: string, count: number }[]>} */
+export async function groupInfo(c) {
+  return c.page.evaluate(() =>
+    [...document.querySelectorAll("#tabs .tabgroup")].map((group) => ({
+      path: group.getAttribute("aria-label") ?? "",
+      count: group.querySelectorAll(".tab").length,
+    })),
+  );
+}
+
+/** The tabs of each group in strip order, each as its first pane's key. @param {Cockpit} c @returns {Promise<string[][]>} */
+export async function stripOrder(c) {
+  return c.page.evaluate(async () => {
+    const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
+    const { state } = await import(new URL("core/state.js", base).href);
+    const { leavesOf } = await import(new URL("lib/layout.js", base).href);
+    return [...document.querySelectorAll("#tabs .tabgroup")].map((group) =>
+      [...group.querySelectorAll(".tab")].map(
+        (box) => leavesOf(state.tabList.find((/** @type {{ el: Element }} */ t) => t.el === box).root)[0].key,
+      ),
+    );
   });
 }

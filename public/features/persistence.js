@@ -1,5 +1,6 @@
 // Layout persistence: save the tab/pane layout to localStorage, restore it once the sources settle.
 import { reportError } from "../core/dom.js";
+import { paneKindDef } from "../core/pane-kinds.js";
 import { state } from "../core/state.js";
 import { KEYS, store } from "../core/store.js";
 import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
@@ -54,6 +55,15 @@ function liveSpec(kind, sid, savedLabel) {
 // Build nodes from a validated spec, skipping dead sessions and collapsing their splits.
 function buildSpec(spec) {
   if (spec.t === "p") {
+    const def = paneKindDef(spec.k);
+    if (def) {
+      // A registered kind restores itself (a preview has no session to look up).
+      if (state.panes.has(paneKey(spec.k, spec.id))) return null;
+      const pane = def.restore(spec);
+      if (!pane) return null;
+      built.push(pane);
+      return pane.node;
+    }
     const live = liveSpec(spec.k, spec.id, spec.label);
     if (!live || state.panes.has(paneKey(live.kind, live.id))) return null;
     const pane = createPane(live);
@@ -82,7 +92,8 @@ function readSaved() {
 // True when the source behind a saved leaf kind has an answer we can act on: agents answered
 // OK, or terminals answered OK / are permanently off on this bind (waiting would not help).
 const sourceDecided = (kind) =>
-  kind === KIND_TMUX ? state.terminalsOk || !state.launchInfo.shellAccess : state.agentsOk;
+  paneKindDef(kind)?.sourceDecided?.() ??
+  (kind === KIND_TMUX ? state.terminalsOk || !state.launchInfo.shellAccess : state.agentsOk);
 
 function restoreLayout(saved) {
   unavailable.clear();

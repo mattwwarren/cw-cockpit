@@ -95,6 +95,12 @@ Window chrome:
 - Double-click on the empty drag region maximizes/restores (native; tested with
   real X11 input, `test/e2e/x-input.mjs`). The window buttons' names follow the
   window state ("Maximize" / "Restore").
+- Ctrl-click (Cmd-click on macOS) on a printed path to a `.md`, `.markdown`, `.html` or `.htm` file
+  opens it in a preview pane beside the terminal; a plain click does not; the same path again focuses
+  the existing preview; the terminal keeps focus (`test/e2e/preview-links.e2e.mjs`). Known gaps:
+  paths split by a wrapped line or printed after wide characters are not linked; `~/` paths are not
+  linked; a relative path resolves against the pane's launch directory, not its live cwd; there is no
+  hover underline on a path (the click is mapped to its cell, so nothing is armed on hover).
 
 Panes:
 - Focus indicator never overlaps terminal content: the terminal's rows are
@@ -103,6 +109,14 @@ Panes:
   no outline, border or shadow paints inside the terminal, and the last row
   (where Claude Code's status line sits) stays fully inside the pane at any
   window size (`test/e2e/chrome.e2e.mjs`).
+- A preview pane is read-only and inert: the server renders the file to sanitised HTML and the
+  page shows it in a script-free, sandboxed frame (`test/e2e/preview.e2e.mjs`). It re-reads the
+  file while its tab is visible and keeps the scroll position; a change or a deletion keeps the last
+  good text and shows a note; a file outside the workspace root shows the rule and none of its
+  content. It moves like any pane and never decides a tab's group unless it is alone in the tab
+  (`test/e2e/preview-links.e2e.mjs`). Registered shortcuts still work with it focused. Known gaps:
+  no relative images or stylesheets in a preview; files outside the root cannot be previewed; there
+  is no keyboard route to open a preview.
 - Input typed while a terminal is still connecting is kept (up to 64 KB) and sent in order when it
   opens. If the connection closes before it opened, the pane shows "connection closed" and the typed
   text is dropped, not replayed on reattach; input past the limit shows a banner instead of vanishing

@@ -33,6 +33,7 @@ import {
   SESSION_RE,
 } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
+import { createPreviewApi } from "./preview-api.mjs";
 import { createPtyInput } from "./pty-input.mjs";
 import {
   defaultServerConfigText,
@@ -209,6 +210,11 @@ const relaunchServer = createServerRelaunchHandler(
   requireShellAccess,
   sendJson,
 );
+const previewApi = createPreviewApi({
+  getRoot: async () => (await loadConfig(CONFIG_PATH)).root,
+  sendJson,
+  isAllowed: () => SHELL_ACCESS,
+});
 
 // Launcher API. Returns true when it handled the request.
 /**
@@ -352,20 +358,14 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/api/agents") {
     try {
       const agents = await listAgents();
-      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-      res.end(JSON.stringify(agents));
+      return sendJson(res, 200, agents);
     } catch (e) {
-      res.writeHead(502, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: errMessage(e) }));
+      return sendJson(res, 502, { error: errMessage(e) });
     }
-    return;
   }
   if (await handleLauncherApi(req, res, url)) return;
-  if (url.pathname === "/api/cw") {
-    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-    res.end(JSON.stringify(await cwFeed.get()));
-    return;
-  }
+  if (await previewApi(req, res, url)) return;
+  if (url.pathname === "/api/cw") return sendJson(res, 200, await cwFeed.get());
   const entry = STATIC[url.pathname];
   if (!entry) {
     res.writeHead(404).end("not found");

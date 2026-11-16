@@ -1,12 +1,14 @@
 // One terminal pane: its DOM, its xterm, its WebSocket, and how it is focused and removed.
 import { ptyUrl } from "../core/api.js";
-import { el, icon, reportError, serverDrawer, serverStart } from "../core/dom.js";
+import { el, icon, paneButton, reportError, serverDrawer, serverStart } from "../core/dom.js";
 import { onMonoFontLate } from "../core/fonts.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
+import { PREVIEW_OPEN_EVENT } from "../lib/events.js";
 import { createInputBuffer } from "../lib/input-buffer.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { clipboardWrite } from "../lib/osc52.js";
+import { findPreviewLinks } from "../lib/preview-links.js";
 import { shortCwd } from "../lib/sessions.js";
 import { matchShortcut } from "../lib/shortcuts.js";
 import { wireSplitButton } from "./launch.js";
@@ -116,6 +118,26 @@ function mountPane(pane) {
   }
 }
 
+/**
+ * The preview link under a click on this pane's terminal, or null. The cell is found from the
+ * screen's box and the terminal's grid; the line is the buffer row under it (the viewport's top
+ * plus the row), read as one row of text.
+ * @param {any} term
+ * @param {{ dir: string }} pane
+ * @param {MouseEvent} event
+ */
+function previewLinkAt(term, pane, event) {
+  const screen = term.element?.querySelector(".xterm-screen");
+  if (!screen) return null;
+  const box = screen.getBoundingClientRect();
+  if (!box.width || !box.height) return null;
+  const col = Math.min(term.cols - 1, Math.floor(((event.clientX - box.left) / box.width) * term.cols));
+  const viewRow = Math.min(term.rows - 1, Math.floor(((event.clientY - box.top) / box.height) * term.rows));
+  const buffer = term.buffer.active;
+  const line = buffer.getLine(buffer.viewportY + viewRow)?.translateToString(true) ?? "";
+  return findPreviewLinks(line, pane.dir).find((link) => col >= link.start && col < link.end) ?? null;
+}
+
 /** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
 export function createPane({ kind, id, label, dot, dir }) {
   const key = paneKey(kind, id);
@@ -126,33 +148,25 @@ export function createPane({ kind, id, label, dot, dir }) {
   const head = el("div", "phead");
   const dotEl = el("span", `dot ${dot ?? ""}`);
   const labelEl = el("span", "plabel", labelText);
-  const mkBtn = (cls, aria, title, content) => {
-    const b = el("button", `iconbtn pbtn ${cls}`);
-    b.type = "button";
-    b.setAttribute("aria-label", aria);
-    b.title = title;
-    b.append(content);
-    return b;
-  };
-  const splitR = mkBtn(
+  const splitR = paneButton(
     "splitbtn",
     "split right",
     "Split right: new terminal in this directory (shift-click, right-click or long-press to choose a launcher)",
     icon("row"),
   );
-  const splitD = mkBtn(
+  const splitD = paneButton(
     "splitbtn",
     "split down",
     "Split down: new terminal in this directory (shift-click, right-click or long-press to choose a launcher)",
     icon("col"),
   );
-  const closeBtn = mkBtn(
+  const closeBtn = paneButton(
     "iconbtn-close pclose",
     "close pane",
     "Close pane (detach only: the session keeps running)",
     "×",
   );
-  const moveBtn = mkBtn(
+  const moveBtn = paneButton(
     "movebtn",
     "pane actions",
     "Pane actions: move this pane to a new tab or another tab's split, or swap it with a neighbour",
@@ -231,6 +245,15 @@ export function createPane({ kind, id, label, dot, dir }) {
   };
   pane.node = { type: "leaf", pane, el: root, parent: null };
   state.panes.set(key, pane);
+  // Ctrl/Cmd-click on a printed path to a previewable file opens it beside this pane. The click is
+  // mapped to its cell here, not through xterm's link provider: a provider runs on every rendered row
+  // and measurably shifted terminal timing under load. Known gaps: a path split by a wrapped line, or
+  // printed after wide characters, is not linked; there is no hover underline.
+  host.addEventListener("click", (event) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const link = previewLinkAt(term, pane, event);
+    if (link) window.dispatchEvent(new CustomEvent(PREVIEW_OPEN_EVENT, { detail: { path: link.path, source: pane } }));
+  });
   labelEl.title = pane.dir ? shortCwd(pane.dir) : labelText;
 
   term.onData((data) => {
@@ -294,9 +317,12 @@ export function focusPane(pane, focusTerm = true) {
 export function disposePane(pane) {
   if (pane.closed) return;
   pane.closed = true;
-  pane.ro?.disconnect();
-  pane.ws?.close();
-  pane.term.dispose();
+  if (pane.dispose) pane.dispose();
+  else {
+    pane.ro?.disconnect();
+    pane.ws?.close();
+    pane.term.dispose();
+  }
   state.panes.delete(pane.key);
 }
 

@@ -88,7 +88,20 @@ test("movePaneToNewTab keeps the same terminal alive in its own tab", async () =
   assert.equal(moved.keep, b, "the same .xterm element, not a rebuilt one");
   assert.equal(moved.focused, true);
   assert.equal(moved.termFocused, true, "the moved pane has keyboard focus");
-  // The session was not restarted: it still answers.
+  // The session was not restarted: it still answers. The move re-lays the pane out and resizes its pty
+  // to the new grid. Wait until the pty has the grid's size before typing: a line typed mid-resize can
+  // lose its Enter to the shell's redraw.
+  await until("the moved pane's pty to match its grid", async () => {
+    const grid = await c.page.evaluate(async (key) => {
+      const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
+      const { state } = await import(new URL("core/state.js", base).href);
+      const term = state.panes.get(key)?.term;
+      return term ? `${term.cols} ${term.rows}` : null;
+    }, b);
+    // The pane key is `tmux:<session>`: target that session (this test has two shells, so not sessionOf).
+    const session = `=${b.replace(/^tmux:/, "")}:`;
+    return grid !== null && grid === c.tmux(["display", "-p", "-t", session, "#{pane_width} #{pane_height}"]).trim();
+  });
   await c.page.keyboard.type("echo moved-$((6 * 7))\n");
   await c.waitForTerminal(/^moved-42$/m);
   await c.shot("move-new-tab");

@@ -1,0 +1,16 @@
+/* The preview pane: a read-only frame filling its body, with a note row above it. Tokens only. */
+.preview-note {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font: var(--font-label) var(--font-mono);
+}
+
+.preview-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--panel);
+}

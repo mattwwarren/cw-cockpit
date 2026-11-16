@@ -7,9 +7,15 @@ import { useTempDir } from "./launcher-fixture.mjs";
 
 const temp = useTempDir();
 
+/** The handler reads no field of res; a bare object stands in for ServerResponse. */
+const RES = /** @type {import("node:http").ServerResponse} */ (/** @type {unknown} */ ({}));
+
 /**
  * The handler with a capturing sendJson double. The handler reads only req.method,
  * url.searchParams and the injected sendJson, so the res argument is a bare object.
+ */
+/**
+ * @param {{ root?: string, allowed?: boolean, getRoot?: () => Promise<string> }} [opts]
  */
 function harness({ root, allowed = true, getRoot } = {}) {
   /** @type {{ status: number, body: any }[]} */
@@ -26,7 +32,7 @@ function harness({ root, allowed = true, getRoot } = {}) {
     sendJson,
     isAllowed: () => allowed,
   });
-  const call = (method, query = "") => api({ method }, {}, new URL(`http://x/api/preview${query}`));
+  const call = (method, query = "") => api({ method }, RES, new URL(`http://x/api/preview${query}`));
   return { call, sent, spy };
 }
 
@@ -48,7 +54,7 @@ test("other paths are not this handler's: it returns false and sends nothing", a
   const { sent } = harness({ root });
   const handled = await createPreviewApi({ getRoot: async () => root, sendJson: () => {}, isAllowed: () => true })(
     { method: "GET" },
-    {},
+    RES,
     new URL("http://x/api/tree"),
   );
   assert.equal(handled, false);

@@ -5,6 +5,16 @@ import { test } from "node:test";
 import { MAX_PREVIEW_BYTES, PREVIEW_ERROR_CODES, PreviewError, readPreview, resolvePreviewFile } from "../preview.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
 
+/**
+ * A render, not the unchanged shape. The union from readPreview narrows on `html`.
+ * @param {Awaited<ReturnType<typeof readPreview>>} out
+ * @returns {{ html: string, etag: string, mtimeMs: number, size: number }}
+ */
+function asRendered(out) {
+  if (!("html" in out)) throw new Error("expected a render, got unchanged");
+  return out;
+}
+
 const CSP_PREFIX = '<!doctype html><html><head><meta http-equiv="Content-Security-Policy"';
 const temp = useTempDir();
 
@@ -97,7 +107,7 @@ test("an in-root .md symlink to an in-root .html file resolves with the html kin
   const { root } = tree();
   const resolved = await resolvePreviewFile(root, join(root, "alias.md"));
   assert.equal(resolved.kind, "html");
-  const out = await readPreview({ root, path: join(root, "alias.md") });
+  const out = asRendered(await readPreview({ root, path: join(root, "alias.md") }));
   assert.match(out.html, /<p>page<\/p>/);
 });
 
@@ -114,7 +124,7 @@ test("a file over the cap is too_large (413) and is not rendered", async () => {
 
 test("a readable file renders as a complete document with an etag and stat fields", async () => {
   const { root } = tree();
-  const out = await readPreview({ root, path: join(root, "notes.md") });
+  const out = asRendered(await readPreview({ root, path: join(root, "notes.md") }));
   assert.deepEqual(Object.keys(out).sort(), ["etag", "html", "mtimeMs", "size"]);
   assert.ok(out.html.startsWith(CSP_PREFIX), out.html.slice(0, 120));
   assert.match(out.html, /<h1[^>]*>Notes<\/h1>/);
@@ -128,9 +138,9 @@ test("the same etag returns unchanged without rendering; a changed file changes 
   const again = await readPreview({ root, path, etag: first.etag });
   assert.deepEqual(again, { unchanged: true, etag: first.etag });
   writeFileSync(path, "# Changed and longer");
-  const after = await readPreview({ root, path, etag: first.etag });
+  const after = asRendered(await readPreview({ root, path, etag: first.etag }));
   assert.notEqual(after.etag, first.etag);
-  assert.ok(after.html);
+  assert.ok(asRendered(after).html);
 });
 
 test("the typed code set is exactly the six names (no failed, no unreadable)", () => {

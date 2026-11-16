@@ -39,6 +39,10 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     arguments. Register nothing else on `ipcMain`; a new channel is one `onFromPage` call
     plus a unit test of its rejection paths. The same file decides which URLs may leave
     the window (`isWebUrl`: http and https only).
+- `preview-render.mjs`, `preview.mjs`, `preview-api.mjs`: the read-only file preview. The renderer
+  (sanitize-html plus marked, a CSP-first document, a renderer registry), the contained file read
+  (realpath containment and an extension check on the resolved path, a 2 MB cap, `PreviewError` with
+  typed codes), and the `/api/preview` handler (`sendJson` injected, as in `server-relaunch-api.mjs`).
 - `public/`: the front end. Native ES modules, no bundler, no framework. The server
   serves it at `/m/<token>/<path>` (`.js` and `.css` only, realpath-contained in
   `public/`), so relative imports inherit the per-run token. `public/index.html` is
@@ -57,7 +61,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
   - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered,
     drained on open; once it refused input it refuses until drained or cleared, so a gapped stream is never replayed).
-  - `kinds.js`: pane kinds (`tmux`, `claude`), session purposes and `isServerTerminal`, shared with
+  - `kinds.js`: pane kinds (`tmux`, `claude`, `preview`; `isPaneKind` is the one validity check),
+    session purposes and `isServerTerminal`, shared with
     `launcher.mjs`. `events.js`: page event names. `identifiers.js`: the id and environment-name
     rules, shared with `launcher.mjs` (a test pins them to both JSON schemas). `config-hints.js`:
     editor field hints read from the schema descriptions the server sends. `list-keys.js`
@@ -66,6 +71,9 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     writing the same few lines again.
   - `tab-order.js`: wrapping next/previous index, Ctrl+1..9 "go to tab" maths, the clamped `shiftIndex` and the
     tab-drag `dropIndex`, and the focus-mode settle state machine (`createFocusMode`, no timers).
+  - `preview-links.js`: pure detection of printed `.md`/`.markdown`/`.html`/`.htm` paths in terminal
+    output (`findPreviewLinks`, `resolvePreviewPath`). `preview-problems.js`: the user text for each
+    typed preview refusal, with one default for unknown codes.
   - `move-menu.js`: the entries of the pane "⋯" menu and the tab context menu (`paneMenuModel`,
     `tabMenuModel`). `layout.js` also holds the pane-move geometry: `dropZone`, `edgeSplit` and the pointer
     surgery `unlinkLeaf` / `swapLeaves`.
@@ -86,6 +94,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `api.js`: token-carrying `getJson` / `postJson` / `ptyUrl`. `store.js`: safe `localStorage` and
     `KEYS`, every storage key the page uses.
   - `workspace.js`: session to workspace-directory mapping.
+  - `pane-kinds.js`: the pane-kind registry (`registerPaneKind`, `paneKindDef`). A feature registers how its
+    kind restores, so `persistence.js` restores it without importing the feature. Imports nothing.
   - `launch-inputs.js`: the shared modal that collects typed values for launcher argument templates.
 - `public/features/` one concern per file. May import lib, core and other features.
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
@@ -93,6 +103,9 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
     functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder), `tab-focus.js` (focus mode: owns the settle timer, applies the plan),
     `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout).
+  - Preview: `preview.js` (a read-only pane kind: the sandboxed frame, polling, `openPreview`, the page
+    event `cockpit:preview-open` that Ctrl-click dispatches). Nothing in the import cycle imports it,
+    so it sits outside the cycle; it is opened by that page event, not by an import.
   - Moving: `pane-move.js` (move a pane to a new tab, beside another pane, into another tab, or swap it;
     re-parents the pane's element and never disposes it), `move-menu.js` (the `⋯` and tab context menus,
     drawn with `showActionMenu` from `menu.js`), `pane-drag.js` (pointer drag of a pane header or a tab, with

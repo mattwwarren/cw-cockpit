@@ -279,6 +279,14 @@ _source_ is unavailable (say `claude` is not installed but a saved pane was a Cl
 restore waits up to 15s for the source, restores what it can, and then **does not save layout
 changes for that session**, so the stored layout is never overwritten with a reduced one.
 
+### Preview
+
+Ctrl-click (Cmd-click on macOS) a printed path to a `.md`, `.markdown`, `.html` or `.htm` file and
+it opens in a read-only preview pane beside the terminal. The pane re-reads the file as it changes,
+keeps your scroll position, and moves, splits and closes like any other pane. Scripts in a previewed
+file never run, and the pane sends nothing to any session. Only files under the workspace root can be
+previewed.
+
 ## Quality gate
 
 One script is the merge gate, and CI runs the same one:
@@ -343,7 +351,9 @@ non-strict mode for now; tightening them is tracked in #4.
 
 The server can type into your agents and open shells. It binds 127.0.0.1, requires a random
 per-run token on every request, rejects WebSocket upgrades whose Origin is not
-itself, and only spawns for ids matching `^[0-9a-f]{8}$`.
+itself, and only spawns for ids matching `^[0-9a-f]{8}$`. A preview reads only files under the
+workspace root, renders them on the server with script stripped, and is refused on a LAN bind unless
+`COCKPIT_ALLOW_LAN_LAUNCH=1`.
 
 ## cw enrichment
 
@@ -367,4 +377,3 @@ sources down is an outage, never an empty board.
 ## Not done yet
 
 - Message box via `cw session send`.
-- Markdown / HTML preview pane.

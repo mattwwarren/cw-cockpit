@@ -37,11 +37,14 @@
     "@xterm/addon-webgl": "0.18.0",
     "@xterm/xterm": "5.5.0",
     "electron": "45.0.0",
+    "marked": "18.1.2",
+    "sanitize-html": "2.18.1",
     "ws": "8.18.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
     "@types/node": "24.19.2",
+    "@types/sanitize-html": "2.16.2",
     "@types/ws": "8.18.1",
     "axe-core": "4.14.0",
     "playwright-core": "1.64.1",

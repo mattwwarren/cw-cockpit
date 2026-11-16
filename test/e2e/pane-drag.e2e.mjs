@@ -99,10 +99,15 @@ async function runCatV() {
  * keyboard in the terminal during a drag has to put it there, as a user would who keeps the terminal
  * focused another way; Esc must then not leak to it.
  */
-const focusTextarea = () =>
-  c.page.evaluate(() =>
-    /** @type {HTMLElement | null} */ (document.querySelector(".tabview.active .pane.focused textarea"))?.focus(),
-  );
+const focusTextarea = async () => {
+  const focused = await c.page.evaluate(() => {
+    const textarea = document.querySelector(".tabview.active .pane.focused textarea");
+    if (!(textarea instanceof HTMLTextAreaElement)) return false;
+    textarea.focus();
+    return document.activeElement === textarea;
+  });
+  assert.equal(focused, true, "the focused pane terminal textarea has focus before Esc");
+};
 /** Types `ok` + Enter and returns the terminal text once the echoed line shows. */
 async function typeOk() {
   await c.page.keyboard.type("ok\n");

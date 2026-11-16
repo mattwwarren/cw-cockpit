@@ -28,6 +28,29 @@ export function gotoIndex(count, n) {
   return null;
 }
 
+/**
+ * The index after moving `delta` places, clamped to the first and last tab (never wraps). An index
+ * outside the list, or an empty list, comes back unchanged.
+ * @param {number} count
+ * @param {number} index
+ * @param {number} delta
+ * @returns {number}
+ */
+export function shiftIndex(count, index, delta) {
+  if (count <= 0 || index < 0 || index >= count) return index;
+  return Math.max(0, Math.min(count - 1, index + delta));
+}
+
+/**
+ * Where a dragged tab lands: how many of the other tabs' centres lie strictly left of the pointer.
+ * @param {number[]} centers  x of each other tab's centre, in strip order
+ * @param {number} x
+ * @returns {number}
+ */
+export function dropIndex(centers, x) {
+  return centers.filter((c) => c < x).length;
+}
+
 /** How long a non-cycling switch must sit idle before focus mode settles (e2e waits derive from this). */
 export const FOCUS_SETTLE_MS = 400;
 

@@ -112,6 +112,26 @@ function mountPane(pane) {
   }
 }
 
+/**
+ * The preview link under a click on this pane's terminal, or null. The cell is found from the
+ * screen's box and the terminal's grid; the line is the buffer row under it (the viewport's top
+ * plus the row), read as one row of text.
+ * @param {any} term
+ * @param {{ dir: string }} pane
+ * @param {MouseEvent} event
+ */
+function previewLinkAt(term, pane, event) {
+  const screen = term.element?.querySelector(".xterm-screen");
+  if (!screen) return null;
+  const box = screen.getBoundingClientRect();
+  if (!box.width || !box.height) return null;
+  const col = Math.min(term.cols - 1, Math.floor(((event.clientX - box.left) / box.width) * term.cols));
+  const viewRow = Math.min(term.rows - 1, Math.floor(((event.clientY - box.top) / box.height) * term.rows));
+  const buffer = term.buffer.active;
+  const line = buffer.getLine(buffer.viewportY + viewRow)?.translateToString(true) ?? "";
+  return findPreviewLinks(line, pane.dir).find((link) => col >= link.start && col < link.end) ?? null;
+}
+
 /** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
 export function createPane({ kind, id, label, dot, dir }) {
   const key = paneKey(kind, id);
@@ -219,22 +239,14 @@ export function createPane({ kind, id, label, dot, dir }) {
   };
   pane.node = { type: "leaf", pane, el: root, parent: null };
   state.panes.set(key, pane);
-  // Ctrl/Cmd-click on a printed path to a previewable file opens it beside this pane. Known gaps:
-  // a path split across a wrapped line, and a path after wide characters, are not linked.
-  term.registerLinkProvider({
-    provideLinks(row, callback) {
-      const line = term.buffer.active.getLine(row - 1)?.translateToString(true) ?? "";
-      const links = findPreviewLinks(line, pane.dir).map(({ start, end, text, path }) => ({
-        range: { start: { x: start + 1, y: row }, end: { x: end, y: row } },
-        text,
-        decorations: { underline: true, pointerCursor: true },
-        activate(event) {
-          if (event.metaKey || event.ctrlKey)
-            window.dispatchEvent(new CustomEvent(PREVIEW_OPEN_EVENT, { detail: { path, source: pane } }));
-        },
-      }));
-      callback(links.length ? links : undefined);
-    },
+  // Ctrl/Cmd-click on a printed path to a previewable file opens it beside this pane. The click is
+  // mapped to its cell here, not through xterm's link provider: a provider runs on every rendered row
+  // and measurably shifted terminal timing under load. Known gaps: a path split by a wrapped line, or
+  // printed after wide characters, is not linked; there is no hover underline.
+  host.addEventListener("click", (event) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const link = previewLinkAt(term, pane, event);
+    if (link) window.dispatchEvent(new CustomEvent(PREVIEW_OPEN_EVENT, { detail: { path: link.path, source: pane } }));
   });
   labelEl.title = pane.dir ? shortCwd(pane.dir) : labelText;
 

@@ -99,7 +99,8 @@ Window chrome:
   opens it in a preview pane beside the terminal; a plain click does not; the same path again focuses
   the existing preview; the terminal keeps focus (`test/e2e/preview-links.e2e.mjs`). Known gaps:
   paths split by a wrapped line or printed after wide characters are not linked; `~/` paths are not
-  linked; a relative path resolves against the pane's launch directory, not its live cwd.
+  linked; a relative path resolves against the pane's launch directory, not its live cwd; there is no
+  hover underline on a path (the click is mapped to its cell, so nothing is armed on hover).
 
 Panes:
 - Focus indicator never overlaps terminal content: the terminal's rows are

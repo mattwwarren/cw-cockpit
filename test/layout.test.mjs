@@ -1,9 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanSpec, leavesOf, serializeNode, specLeaves } from "../public/lib/layout.js";
+import {
+  cleanSpec,
+  dropZone,
+  edgeSplit,
+  leavesOf,
+  serializeNode,
+  specLeaves,
+  swapLeaves,
+  unlinkLeaf,
+} from "../public/lib/layout.js";
 
 const leaf = (key) => ({ type: "leaf", pane: { key, kind: "tmux", sid: key, label: key } });
 const split = (a, b) => ({ type: "split", dir: "row", ratio: 0.5, a, b });
+// The runtime shape: every node carries its parent pointer.
+const pleaf = (key) => ({ ...leaf(key), parent: null });
+const link = (node, parent = null) => {
+  node.parent = parent;
+  if (node.type === "split") {
+    link(node.a, node);
+    link(node.b, node);
+  }
+  return node;
+};
 
 test("leavesOf walks splits left to right", () => {
   assert.deepEqual(
@@ -54,4 +73,115 @@ test("specLeaves lists leaf specs in order", () => {
     specLeaves(spec).map((l) => l.id),
     ["a", "b", "c"],
   );
+});
+
+const rect = { left: 100, top: 50, width: 400, height: 200 };
+const at = (fx, fy) => dropZone(rect, rect.left + fx * rect.width, rect.top + fy * rect.height);
+
+test("dropZone: the middle of a rect is the centre", () => {
+  assert.equal(at(0.5, 0.5), "center");
+  assert.equal(at(0.3, 0.7), "center");
+});
+
+test("dropZone: each edge band returns its edge", () => {
+  assert.equal(at(0.1, 0.5), "left");
+  assert.equal(at(0.9, 0.5), "right");
+  assert.equal(at(0.5, 0.1), "top");
+  assert.equal(at(0.5, 0.9), "bottom");
+});
+
+test("dropZone: a corner goes to the nearer edge", () => {
+  assert.equal(at(0.1, 0.2), "left");
+  assert.equal(at(0.2, 0.1), "top");
+  assert.equal(at(0.9, 0.8), "right");
+  assert.equal(at(0.8, 0.9), "bottom");
+});
+
+test("dropZone: a point exactly on the 0.25 band boundary is an edge", () => {
+  assert.equal(at(0.25, 0.5), "left");
+  assert.equal(at(0.5, 0.75), "bottom");
+  assert.equal(at(0.26, 0.5), "center");
+});
+
+test("edgeSplit maps the four edges and rejects anything else", () => {
+  assert.deepEqual(edgeSplit("left"), { direction: "row", before: true });
+  assert.deepEqual(edgeSplit("right"), { direction: "row", before: false });
+  assert.deepEqual(edgeSplit("top"), { direction: "col", before: true });
+  assert.deepEqual(edgeSplit("bottom"), { direction: "col", before: false });
+  assert.equal(edgeSplit("center"), null);
+  assert.equal(edgeSplit("diagonal"), null);
+  assert.equal(edgeSplit(undefined), null);
+});
+
+test("unlinkLeaf: a nested leaf is replaced by its sibling under the grandparent", () => {
+  const a = pleaf("a");
+  const b = pleaf("b");
+  const c = pleaf("c");
+  const inner = split(b, c);
+  const root = link(split(a, inner));
+  const result = unlinkLeaf(b);
+  assert.ok(result);
+  assert.equal(result.sibling, c);
+  assert.equal(result.parent, inner);
+  assert.equal(result.grand, root);
+  assert.equal(root.b, c);
+  assert.equal(c.parent, root);
+  assert.equal(b.parent, null);
+  assert.deepEqual(
+    leavesOf(root).map((p) => p.key),
+    ["a", "c"],
+  );
+});
+
+test("unlinkLeaf: at the top the sibling becomes the root", () => {
+  const a = pleaf("a");
+  const b = pleaf("b");
+  link(split(a, b));
+  const result = unlinkLeaf(a);
+  assert.ok(result);
+  assert.equal(result.sibling, b);
+  assert.equal(result.grand, null);
+  assert.equal(b.parent, null);
+  assert.equal(a.parent, null);
+});
+
+test("unlinkLeaf: a parentless leaf is refused and nothing changes", () => {
+  const a = pleaf("a");
+  assert.equal(unlinkLeaf(a), null);
+  assert.equal(a.parent, null);
+});
+
+test("swapLeaves: siblings trade places", () => {
+  const a = pleaf("a");
+  const b = pleaf("b");
+  const root = link(split(a, b));
+  swapLeaves(a, b);
+  assert.equal(root.a, b);
+  assert.equal(root.b, a);
+  assert.equal(a.parent, root);
+  assert.equal(b.parent, root);
+});
+
+test("swapLeaves: leaves under different parents trade slots and parents", () => {
+  const a = pleaf("a");
+  const b = pleaf("b");
+  const c = pleaf("c");
+  const inner = split(b, c);
+  const root = link(split(a, inner));
+  swapLeaves(a, c);
+  assert.equal(root.a, c);
+  assert.equal(inner.b, a);
+  assert.equal(c.parent, root);
+  assert.equal(a.parent, inner);
+  assert.deepEqual(
+    leavesOf(root).map((p) => p.key),
+    ["c", "b", "a"],
+  );
+});
+
+test("swapLeaves: the same leaf is a no-op", () => {
+  const a = pleaf("a");
+  const root = link(split(a, pleaf("b")));
+  swapLeaves(a, a);
+  assert.equal(root.a, a);
 });

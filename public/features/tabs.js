@@ -145,13 +145,22 @@ export function createTab(root, focus) {
   return tab;
 }
 
-export function closeTab(tab) {
-  for (const p of leavesOf(tab.root)) disposePane(p);
+/**
+ * Closes (detaches) a tab and disposes its panes, except `keep`: a pane that was already moved to
+ * another tab and must stay alive. When `keep`'s tab is not the active one it becomes active, in
+ * place of the closed tab's neighbour. Saves exactly once on every path.
+ * @param {any} tab
+ * @param {any} [keep]
+ */
+export function closeTab(tab, keep = null) {
+  for (const p of leavesOf(tab.root)) if (p !== keep) disposePane(p);
   tab.el.remove();
   tab.view.remove();
   const i = state.tabList.indexOf(tab);
   state.tabList.splice(i, 1);
-  if (state.activeTab === tab) activateTab(state.tabList[Math.min(i, state.tabList.length - 1)] ?? null);
+  const moved = keep?.tab && keep.tab !== tab ? keep.tab : null;
+  if (moved && state.activeTab !== moved) activateTab(moved);
+  else if (state.activeTab === tab) activateTab(state.tabList[Math.min(i, state.tabList.length - 1)] ?? null);
   else saveLayout();
   refreshTabGroups();
 }

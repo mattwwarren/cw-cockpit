@@ -1,0 +1,19 @@
+/* Dragging a pane (by its header) or a tab: the drop mark and the grab cursor. */
+.dropmark {
+  position: fixed;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: var(--z-drag);
+  background: var(--drop-fill);
+  border: 2px solid var(--drop-line);
+}
+body.dragging-pane {
+  user-select: none;
+  cursor: grabbing;
+}
+#panes .phead {
+  cursor: grab;
+}
+#panes .phead .pbtn {
+  cursor: auto;
+}

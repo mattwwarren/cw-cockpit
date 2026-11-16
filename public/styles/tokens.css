@@ -43,12 +43,16 @@
 
   --shadow-menu: 4px 4px 0 rgba(0, 0, 0, 0.25);
   --backdrop: rgba(0, 0, 0, 0.58); /* behind modal dialogs */
+  /* Drop mark of a pane or tab drag. Defined once: the dark scheme redefines --accent on this same element. */
+  --drop-fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  --drop-line: var(--accent);
 
   --z-raised: 1;
   --z-overlay: 2;
   --z-menubar: 10;
   --z-menu: 20;
   --z-dialog: 30;
+  --z-drag: 40; /* the drop mark of a pane or tab drag: above every dialog */
 
   --space-1: 4px;
   --space-2: 6px;

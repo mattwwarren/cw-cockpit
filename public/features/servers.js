@@ -67,6 +67,7 @@ export function addServer(id, label) {
   if (existing) return existing;
   const pane = createPane({ kind: KIND_TMUX, id, label, dot: "" });
   pane.server = true;
+  pane.el.querySelector(".movebtn")?.remove(); // server panes live in the drawer and never move
   const {
     box,
     main,

@@ -12,6 +12,8 @@ import { initExitRequest } from "./features/exit-request.js";
 import { initKeybar } from "./features/keybar.js";
 import { initKeyboard } from "./features/keyboard.js";
 import { initMenu } from "./features/menu.js";
+import { initMoveMenu } from "./features/move-menu.js";
+import { initPaneDrag } from "./features/pane-drag.js";
 import { startPolling } from "./features/polling.js";
 import { initRail } from "./features/rail.js";
 import { initServers } from "./features/servers.js";
@@ -29,6 +31,8 @@ if (xtermCssLink instanceof HTMLLinkElement) xtermCssLink.href = `/vendor/xterm.
 initRail();
 initKeybar();
 initMenu();
+initMoveMenu();
+initPaneDrag();
 initServers();
 initDesktopActions();
 initExitRequest();

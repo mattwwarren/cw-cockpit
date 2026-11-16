@@ -64,8 +64,11 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     (`navigateKey`: where an arrow, Home or End leads in a menu, tablist or listbox; wrap or clamp is an
     option) and `values.js` (`isObject`, `plural`) are the small shared helpers: use them instead of
     writing the same few lines again.
-  - `tab-order.js`: wrapping next/previous index, Ctrl+1..9 "go to tab" maths, and the focus-mode
-    settle state machine (`createFocusMode`, no timers).
+  - `tab-order.js`: wrapping next/previous index, Ctrl+1..9 "go to tab" maths, the clamped `shiftIndex` and the
+    tab-drag `dropIndex`, and the focus-mode settle state machine (`createFocusMode`, no timers).
+  - `move-menu.js`: the entries of the pane "⋯" menu and the tab context menu (`paneMenuModel`,
+    `tabMenuModel`). `layout.js` also holds the pane-move geometry: `dropZone`, `edgeSplit` and the pointer
+    surgery `unlinkLeaf` / `swapLeaves`.
 - `public/core/` shared plumbing. May touch the DOM and `state`; imports no feature module.
   - `state.js`: the one shared mutable state object (no cross-module `let`).
   - `dom.js`: the registry of the page's fixed elements by id (including ones that belong to one
@@ -88,8 +91,12 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
-    functions), `tab-focus.js` (focus mode: owns the settle timer, applies the plan),
+    functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder), `tab-focus.js` (focus mode: owns the settle timer, applies the plan),
     `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout).
+  - Moving: `pane-move.js` (move a pane to a new tab, beside another pane, into another tab, or swap it;
+    re-parents the pane's element and never disposes it), `move-menu.js` (the `⋯` and tab context menus,
+    drawn with `showActionMenu` from `menu.js`), `pane-drag.js` (pointer drag of a pane header or a tab, with
+    the drop mark). All three are outside the import cycle: only `app.js` imports them.
   - Sources and panels: `polling.js` (the three polls), `rail.js` (cw and Claude list),
     `tree.js` (workspace tree), `servers.js` (Servers drawer), `keybar.js` (phone key bar).
   - Launching: `launch.js` (start sessions, split with a new one), `menu.js` (the launcher menu).
@@ -110,7 +117,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   the "Will run:" quoting).
 - `public/styles/`: `tokens.css` (the only home of raw values), `base.css`, then one
   file per component (`tabs.css`, `panes.css`, `sidebar.css`, `tree.css`, `menu.css`,
-  `menubar.css`, `servers.css`, `keys.css`, `responsive.css`, and `controls.css`: the shared glyph button
+  `menubar.css`, `servers.css`, `keys.css`, `move.css` (the drag drop mark), `responsive.css`, and `controls.css`: the shared glyph button
   `.iconbtn` (+ `-close`, `-boxed`), the shared `.menu`; `base.css` has `.sr-only`; the config editor has three, split to
   stay under 400 lines: `config-editor.css` (frame, header, footer), `-list.css`, `-form.css`).
   A new CSS file needs a `<link>` in `index.html`.
@@ -139,7 +146,9 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   (arrows in a tablist, a divider or a list; Esc and Enter on the focused control) are
   not app shortcuts and stay with that widget, as `splits.js`, `servers.js` and
   `menu.js` do today (and Ctrl+S inside the modal config editor dialog); they must never intercept a protected terminal key (see
-  UX-CONVENTIONS.md).
+  UX-CONVENTIONS.md). The one gesture-scoped exception is the drag-cancel Esc in `pane-drag.js`: a
+  window-capture handler live only while a pointer drag is active, the keyboard half of that gesture, never
+  registered as a shortcut; outside an active drag Esc is never touched (UX-CONVENTIONS.md, Keyboard).
 - **A raw value** (colour, `font-size` px, `z-index`, shadow): `public/styles/tokens.css`
   only, then reference it with `var(--name)`. If no token fits the role, add one there
   and use it. JS may write inline geometry (`left/top/width/height/transform/flex-basis`
@@ -251,5 +260,6 @@ These holes are accepted and recorded. They are not permission to exploit them.
   `public/features/`). It works only because the imports are used at call time, not at module
   load. Do not add a load-time use inside that cluster, and do not add imports to it: the
   `import cycles` gate fails if it grows. The fix is a small event or registration seam in
-  `core/`; it needs a ticket, not a drive-by.
+  `core/`; it needs a ticket, not a drive-by. `pane-move.js`, `move-menu.js` and `pane-drag.js` import
+  cycle members but nothing in the cycle imports them (only `app.js` does), so they do not grow it.
 - `public/` and the tests are checked by baseline (non-strict) `tsc` only; strict typing is tracked in #4.

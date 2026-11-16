@@ -268,7 +268,11 @@ A tab is a layout of panes. Each pane has a header with **split right**, **split
 right-click or a long-press opens the launcher menu to choose something else. **+** at the end
 of the tab bar adds a tab (launcher menu for the focused pane's directory). Dragging a divider
 resizes; closing a pane only detaches it (the session keeps running in tmux, and is ended from
-the rail's `x`). Opening a session that is already on screen focuses its pane. The arrangement
+the rail's `x`). Opening a session that is already on screen focuses its pane. Panes and tabs move without
+restarting their sessions: each pane header has a **⋯** (pane actions) menu to move the pane to a
+new tab or into another tab, or swap it with a neighbour; dragging a pane by its header (mouse or
+pen) does the same, with Esc to cancel; and a tab can be reordered inside its workspace group from
+its context menu (right-click, the Menu key or Shift+F10) or by dragging it. The arrangement
 survives a reload and an app restart (the window uses a stable port for exactly this); panes
 whose sessions no longer exist are dropped. If a saved pane cannot be restored because its
 _source_ is unavailable (say `claude` is not installed but a saved pane was a Claude session),

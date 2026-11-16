@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFocusMode, gotoIndex, nextIndex } from "../public/lib/tab-order.js";
+import { createFocusMode, dropIndex, gotoIndex, nextIndex, shiftIndex } from "../public/lib/tab-order.js";
 
 test("nextIndex wraps in both directions", () => {
   assert.equal(nextIndex(3, 2, 1), 0);
@@ -143,4 +143,31 @@ test("focus mode: starting with no restored workspace settles the first switch l
   const mode = createFocusMode();
   assert.equal(mode.onSwitch("A", click, []).scheduleIdleIn, 400);
   assert.deepEqual(mode.onIdle(["A"]), { unfold: ["A"], fold: [], scheduleIdleIn: null });
+});
+
+test("shiftIndex moves by delta and clamps at both ends without wrapping", () => {
+  assert.equal(shiftIndex(4, 1, 1), 2);
+  assert.equal(shiftIndex(4, 1, -1), 0);
+  assert.equal(shiftIndex(4, 3, 1), 3);
+  assert.equal(shiftIndex(4, 0, -1), 0);
+  assert.equal(shiftIndex(4, 2, 10), 3);
+});
+
+test("shiftIndex returns an out-of-range index, or any index with no tabs, unchanged", () => {
+  assert.equal(shiftIndex(4, -1, 1), -1);
+  assert.equal(shiftIndex(4, 4, -1), 4);
+  assert.equal(shiftIndex(0, 2, 1), 2);
+  assert.equal(shiftIndex(-1, 0, -1), 0);
+});
+
+test("dropIndex counts the centres strictly left of the pointer", () => {
+  assert.equal(dropIndex([10, 30, 50], 0), 0);
+  assert.equal(dropIndex([10, 30, 50], 35), 2);
+  assert.equal(dropIndex([10, 30, 50], 30), 1, "a centre exactly under the pointer is not left of it");
+  assert.equal(dropIndex([10, 30, 50], 99), 3);
+});
+
+test("dropIndex counts duplicate centres each, and an empty list gives 0", () => {
+  assert.equal(dropIndex([20, 20, 20], 25), 3);
+  assert.equal(dropIndex([], 25), 0);
 });

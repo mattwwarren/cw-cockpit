@@ -1,5 +1,6 @@
 // Split nodes of a tab's layout tree: the DOM box, the draggable divider and ratio handling.
 import { el } from "../core/dom.js";
+import { leavesOf, swapLeaves, unlinkLeaf } from "../lib/layout.js";
 import { saveLayout } from "./persistence.js";
 import { refreshTab } from "./tabs.js";
 
@@ -85,13 +86,22 @@ export function makeSplit(direction, ratio, a, b) {
   return split;
 }
 
-export function insertSplit(target, fresh, direction) {
+/**
+ * Puts `fresh` (a pane with no parent: new, or just detached) beside `target` in a new split with a
+ * 50/50 ratio. `before` makes `fresh` the first child. The caller guarantees `target.tab` is set;
+ * nothing is saved here.
+ * @param {any} target
+ * @param {any} fresh
+ * @param {"row" | "col"} direction
+ * @param {boolean} [before]
+ */
+export function insertSplit(target, fresh, direction, before = false) {
   const tab = target.tab;
   const tnode = target.node;
   const parent = tnode.parent;
   const marker = document.createElement("div");
   tnode.el.replaceWith(marker);
-  const split = makeSplit(direction, 0.5, tnode, fresh.node);
+  const split = before ? makeSplit(direction, 0.5, fresh.node, tnode) : makeSplit(direction, 0.5, tnode, fresh.node);
   marker.replaceWith(split.el);
   split.parent = parent;
   if (parent) {
@@ -104,4 +114,52 @@ export function insertSplit(target, fresh, direction) {
   }
   fresh.tab = tab;
   refreshTab(tab);
+}
+
+/**
+ * Takes a pane out of its tab's layout and lets its sibling fill the space. The pane is not
+ * disposed: its terminal stays in `pane.el`, which is now outside the document, and its node has no
+ * parent, so `createTab(pane.node, pane)` and `insertSplit(..., pane, ...)` accept it. False, and
+ * nothing changed, when the pane has no tab or is the only one in it. The caller repaints focus
+ * marks, labels and groups, and saves.
+ * @param {any} pane
+ * @returns {boolean}
+ */
+export function detachLeaf(pane) {
+  const tab = pane.tab;
+  const cut = tab ? unlinkLeaf(pane.node) : null;
+  if (!tab || !cut) return false;
+  const { sibling, parent, grand } = cut;
+  parent.el.replaceWith(sibling.el);
+  if (grand) applyRatio(grand);
+  else {
+    tab.root = sibling;
+    sibling.el.style.flex = "1 1 0px";
+  }
+  if (tab.focus === pane) tab.focus = leavesOf(sibling)[0];
+  return true;
+}
+
+/**
+ * Trades the places of two panes of one tab, in the tree and in the DOM; each slot keeps its ratio.
+ * False, and nothing changed, for the same pane twice, a pane with no tab or no parent, or panes of
+ * different tabs. Focus and saving are the caller's.
+ * @param {any} a
+ * @param {any} b
+ * @returns {boolean}
+ */
+export function swapPanes(a, b) {
+  if (a === b || !a.tab || a.tab !== b.tab || !a.node.parent || !b.node.parent) return false;
+  const pa = a.node.parent;
+  const pb = b.node.parent;
+  const markerA = document.createElement("div");
+  const markerB = document.createElement("div");
+  a.el.replaceWith(markerA);
+  b.el.replaceWith(markerB);
+  markerA.replaceWith(b.el);
+  markerB.replaceWith(a.el);
+  swapLeaves(a.node, b.node);
+  applyRatio(pa);
+  if (pb !== pa) applyRatio(pb);
+  return true;
 }

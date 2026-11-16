@@ -13,18 +13,64 @@ import { directoryTerminals, renderTree } from "./tree.js";
 
 let menuCtx = null; // {title, onPick, treePath, returnFocus}
 
+/** Closes the menu. `restoreFocus` (true) hands focus back to whatever opened it. */
 export function closeMenu(restoreFocus = false) {
   if (menuEl.hidden) return;
   const previousPath = state.menuPath;
+  const returnFocus = menuCtx?.returnFocus;
   menuEl.hidden = true;
   state.menuPath = null;
   menuCtx = null;
   renderTree();
-  if (restoreFocus === true && previousPath !== null) {
-    const row = [...treeList.querySelectorAll(".noderow")].find((r) => r.getAttribute("data-path") === previousPath);
-    const button = row?.querySelector(".more");
-    if (button instanceof HTMLElement) button.focus();
+  if (restoreFocus !== true) return;
+  // A tree menu goes back to its row's "more" button (the row is redrawn above, so look it up now).
+  const target =
+    previousPath === null
+      ? returnFocus?.()
+      : [...treeList.querySelectorAll(".noderow")]
+          .find((r) => r.getAttribute("data-path") === previousPath)
+          ?.querySelector(".more");
+  if (target instanceof HTMLElement) target.focus();
+}
+
+// Shows the menu box at (x, y), kept inside the window.
+function placeMenu(x, y) {
+  menuEl.hidden = false;
+  const w = menuEl.offsetWidth;
+  const h = menuEl.offsetHeight;
+  menuEl.style.left = `${Math.max(4, Math.min(x, innerWidth - w - 4))}px`;
+  menuEl.style.top = `${Math.max(4, Math.min(y, innerHeight - h - 4))}px`;
+}
+
+/**
+ * A menu of plain actions (the pane and tab menus): a title, entries grouped under optional section
+ * headers, and Esc or a dismissal returns focus to `returnFocus()`. A pick closes the menu without
+ * restoring focus and then runs `onPick`, which puts focus where the action leaves it.
+ * @param {{ title: string, x: number, y: number, returnFocus: () => HTMLElement | null, items: { label: string, hint?: string, disabled?: boolean, section?: string, onPick: () => void }[] }} spec
+ */
+export function showActionMenu({ title, x, y, items, returnFocus }) {
+  menuCtx = { title, onPick: null, treePath: null, returnFocus };
+  state.menuPath = null;
+  menuEl.replaceChildren(el("div", "menuhead", title));
+  let section;
+  for (const item of items) {
+    if (item.section !== undefined && item.section !== section) menuEl.append(el("div", "section", item.section));
+    section = item.section;
+    const b = el("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitem");
+    b.disabled = Boolean(item.disabled);
+    b.append(el("span", "", item.label), el("span", "hint2", item.hint ?? ""));
+    b.addEventListener("click", () => {
+      closeMenu();
+      item.onPick();
+    });
+    menuEl.append(b);
   }
+  placeMenu(x, y);
+  renderTree();
+  const first = menuEl.querySelector("button:not(:disabled)");
+  if (first instanceof HTMLElement) first.focus();
 }
 
 /**
@@ -110,11 +156,7 @@ export async function showLauncherMenu({ title, x, y, onPick, treePath = null, r
     menuEl.append(edit);
   };
   draw();
-  menuEl.hidden = false;
-  const w = menuEl.offsetWidth;
-  const h = menuEl.offsetHeight;
-  menuEl.style.left = `${Math.max(4, Math.min(x, innerWidth - w - 4))}px`;
-  menuEl.style.top = `${Math.max(4, Math.min(y, innerHeight - h - 4))}px`;
+  placeMenu(x, y);
   renderTree();
   const firstItem = menuEl.querySelector("button:not(:disabled)");
   if (firstItem instanceof HTMLElement) firstItem.focus();
@@ -168,7 +210,7 @@ export function initMenu() {
       if (
         !menuEl.hidden &&
         !(e.target instanceof Node && menuEl.contains(e.target)) &&
-        !closestFrom(e, ".more, .splitbtn, #addtab")
+        !closestFrom(e, ".more, .splitbtn, .movebtn, #addtab")
       )
         closeMenu();
     },

@@ -67,11 +67,18 @@ test("the default desktop port is a fixed, non-ephemeral number", () => {
 test("COCKPIT_DESKTOP_PORT: unset uses the default, a valid value is used, garbage is reported (not silently randomised)", () => {
   assert.deepEqual(parsePreferredPort(undefined), { port: DEFAULT_DESKTOP_PORT });
   assert.deepEqual(parsePreferredPort("30001"), { port: 30001 });
-  for (const bad of ["", "  ", "abc", "0", "-5", "70000", "1.5", "3e3x"]) {
+  for (const bad of ["", "  ", "abc", "-5", "70000", "1.5", "3e3x"]) {
     const r = parsePreferredPort(bad);
     assert.equal(r.port, DEFAULT_DESKTOP_PORT, JSON.stringify(bad));
     assert.match(r.warning ?? "", /ignoring COCKPIT_DESKTOP_PORT/, JSON.stringify(bad));
   }
+});
+
+test("COCKPIT_DESKTOP_PORT=0 means any free port, never the stable one (tests and ad-hoc runs)", async () => {
+  assert.deepEqual(parsePreferredPort("0"), { port: 0 });
+  // Even with the stable port free, 0 must not land on it: a test window holding it makes the
+  // operator's next launch fall back to a random origin and lose the saved pane layout.
+  for (let i = 0; i < 5; i++) assert.notEqual(await pickPort(parsePreferredPort("0").port), DEFAULT_DESKTOP_PORT);
 });
 
 test("COCKPIT_REMOTE_DEBUG_PORT: unset or empty is off, a valid port turns it on, garbage is reported and stays off", () => {

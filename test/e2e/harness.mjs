@@ -17,6 +17,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
+import { DEFAULT_DESKTOP_PORT } from "../../ports.mjs";
 import { killProcess, sleep, startWindowManager, startXvfb, tailOf } from "./display.mjs";
 import { makeTempHome } from "./temp-home.mjs";
 
@@ -181,6 +182,11 @@ export async function launchCockpit(opts = {}) {
         `cockpit window never showed the workspace tree (${reason})\n` +
           `page errors:\n${pageErrors.join("\n") || "(none)"}\nelectron output:\n${appTail() || "(none)"}`,
       );
+    }
+    // A test window on the stable port takes it from the operator's next launch, which then opens
+    // on a random origin without the saved pane layout. COCKPIT_DESKTOP_PORT=0 must prevent that.
+    if (Number(new URL(page.url()).port) === DEFAULT_DESKTOP_PORT) {
+      throw new Error(`e2e window bound the operator's stable port ${DEFAULT_DESKTOP_PORT}`);
     }
 
     let closed = false;

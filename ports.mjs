@@ -62,14 +62,16 @@ export async function pickPort(preferred = DEFAULT_DESKTOP_PORT, host = "127.0.0
 }
 
 /**
- * Interpret COCKPIT_DESKTOP_PORT. Unset means the default; anything that is not a usable port
- * is reported instead of silently becoming a random port (which would lose the saved layout
- * with no explanation).
+ * Interpret COCKPIT_DESKTOP_PORT. Unset means the default; "0" means any free port (tests and
+ * ad-hoc runs: a fresh origin, and the stable port left for the operator's own window). Anything
+ * else that is not a usable port is reported instead of silently becoming a random port (which
+ * would lose the saved layout with no explanation).
  * @param {string | undefined} raw
  * @returns {{ port: number, warning?: string }}
  */
 export function parsePreferredPort(raw) {
   if (raw === undefined) return { port: DEFAULT_DESKTOP_PORT };
+  if (raw.trim() === "0") return { port: 0 };
   const port = portFromEnv(raw);
   if (port !== null) return { port };
   return {

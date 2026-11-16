@@ -4,9 +4,11 @@ import { el, icon, paneButton, reportError, serverDrawer, serverStart } from "..
 import { onMonoFontLate } from "../core/fonts.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
+import { PREVIEW_OPEN_EVENT } from "../lib/events.js";
 import { createInputBuffer } from "../lib/input-buffer.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { clipboardWrite } from "../lib/osc52.js";
+import { findPreviewLinks } from "../lib/preview-links.js";
 import { shortCwd } from "../lib/sessions.js";
 import { matchShortcut } from "../lib/shortcuts.js";
 import { wireSplitButton } from "./launch.js";
@@ -217,6 +219,23 @@ export function createPane({ kind, id, label, dot, dir }) {
   };
   pane.node = { type: "leaf", pane, el: root, parent: null };
   state.panes.set(key, pane);
+  // Ctrl/Cmd-click on a printed path to a previewable file opens it beside this pane. Known gaps:
+  // a path split across a wrapped line, and a path after wide characters, are not linked.
+  term.registerLinkProvider({
+    provideLinks(row, callback) {
+      const line = term.buffer.active.getLine(row - 1)?.translateToString(true) ?? "";
+      const links = findPreviewLinks(line, pane.dir).map(({ start, end, text, path }) => ({
+        range: { start: { x: start + 1, y: row }, end: { x: end, y: row } },
+        text,
+        decorations: { underline: true, pointerCursor: true },
+        activate(event) {
+          if (event.metaKey || event.ctrlKey)
+            window.dispatchEvent(new CustomEvent(PREVIEW_OPEN_EVENT, { detail: { path, source: pane } }));
+        },
+      }));
+      callback(links.length ? links : undefined);
+    },
+  });
   labelEl.title = pane.dir ? shortCwd(pane.dir) : labelText;
 
   term.onData((data) => {

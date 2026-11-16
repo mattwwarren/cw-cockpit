@@ -24,8 +24,15 @@ export async function openPreviewPage(c, path) {
   await c.page.locator(FRAME).waitFor();
 }
 
-/** The preview's document, for reads and clicks inside it. @param {Cockpit} c */
-export const previewFrame = (c) => c.page.frameLocator(FRAME);
+/**
+ * A preview's document, for reads and clicks inside it. With `name` (a file's base name) it is the
+ * frame whose title names that file, so several open previews stay distinct; without it, the one
+ * in the active tab (only one is open there in the tests that use it).
+ * @param {Cockpit} c
+ * @param {string} [name]
+ */
+export const previewFrame = (c, name) =>
+  name ? c.page.frameLocator(`.preview-frame[title$="/${name}"]`) : c.page.frameLocator(FRAME);
 
 /** Writes a workspace file (creating its directory), relative to the workspace root. @param {Cockpit} c */
 export function writeWorkspaceFile(c, rel, content) {
@@ -35,9 +42,9 @@ export function writeWorkspaceFile(c, rel, content) {
   return target;
 }
 
-/** Waits until the frame's body text contains `text`. @param {Cockpit} c @param {string} text */
-export async function untilFrameShows(c, text) {
+/** Waits until a preview's body text contains `text`. @param {Cockpit} c @param {string} text @param {string} [name] */
+export async function untilFrameShows(c, text, name) {
   await until(`the preview to show ${text}`, async () =>
-    (await previewFrame(c).locator("body").textContent())?.includes(text),
+    (await previewFrame(c, name).locator("body").textContent())?.includes(text),
   );
 }

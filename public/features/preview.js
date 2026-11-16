@@ -185,7 +185,7 @@ export function openPreview({ path, source }) {
   if (existing) {
     if (existing.tab) {
       activateTab(existing.tab);
-      existing.tab.focus = existing;
+      // focusPane records the change (and repaints the focus marks) only when focus moves.
       focusPane(existing, false);
       existing.frame.focus();
     }

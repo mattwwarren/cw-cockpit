@@ -27,6 +27,7 @@ test("a markdown file renders in the preview and the page passes the accessibili
     await untilFrameShows(c, "Release notes");
     assert.equal(await previewFrame(c).locator("strong").textContent(), "bold");
     await assertAccessible(c.page, "preview");
+    await c.shot("markdown");
   } finally {
     await c.close();
   }

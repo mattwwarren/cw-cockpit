@@ -130,6 +130,7 @@ test("the preview moves to its own tab, still renders, and a Ctrl+Tab from insid
     await c.page.locator("#menu [role='menuitem']", { hasText: "Move to new tab" }).click();
     await until("the new tab", async () => (await tabCount(c)) === 2);
     await untilFrameShows(c, "Moved");
+    await c.shot("moved-tab");
     const before = await activeTabIndex(c);
     assert.equal(before, 1, "the moved preview's tab is active");
     await previewFrame(c).locator("body").click();

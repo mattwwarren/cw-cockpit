@@ -13,7 +13,7 @@ import { wireSplitButton } from "./launch.js";
 import { saveLayout } from "./persistence.js";
 import { invalidateRail } from "./rail.js";
 import { relaunchServer, renderServers, saveServers, serverPanes } from "./servers.js";
-import { applyRatio } from "./splits.js";
+import { detachLeaf } from "./splits.js";
 import { closeTab, refreshTab } from "./tabs.js";
 
 /** Shows `text` on the pane's contextual recovery button. */
@@ -302,24 +302,9 @@ export function removePane(pane) {
     return;
   }
   const tab = pane.tab;
-  const node = pane.node;
-  const parent = node.parent;
   disposePane(pane);
   if (!tab) return;
-  if (!parent) return closeTab(tab);
-  const sibling = parent.a === node ? parent.b : parent.a;
-  const grand = parent.parent;
-  sibling.parent = grand;
-  parent.el.replaceWith(sibling.el);
-  if (grand) {
-    if (grand.a === parent) grand.a = sibling;
-    else grand.b = sibling;
-    applyRatio(grand);
-  } else {
-    tab.root = sibling;
-    sibling.el.style.flex = "1 1 0px";
-  }
-  if (tab.focus === pane) tab.focus = leavesOf(sibling)[0];
+  if (!detachLeaf(pane)) return closeTab(tab);
   markFocus(tab);
   refreshTab(tab);
   if (tab === state.activeTab && tab.focus.mounted) tab.focus.term.focus();

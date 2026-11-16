@@ -72,3 +72,19 @@ test("quit and restart wait for the exit guard; restart relaunches only when it 
   assert.equal(app.relaunch.mock.callCount(), 1);
   assert.equal(app.quit.mock.callCount(), 2);
 });
+
+test("restart uses the relaunch it is given (main.mjs carries the debug switch across it)", () => {
+  const app = { quit: mock.fn(), relaunch: mock.fn() };
+  const relaunch = mock.fn();
+  const win = { isDestroyed: () => false, webContents: {} };
+  const actions = createMainActions({
+    app: /** @type {never} */ (app),
+    win: /** @type {never} */ (win),
+    dialog: /** @type {never} */ ({}),
+    relaunch,
+  });
+  assert.equal(actions.run("restart"), true);
+  assert.equal(relaunch.mock.callCount(), 1);
+  assert.equal(app.relaunch.mock.callCount(), 0, "the given relaunch replaces app.relaunch");
+  assert.equal(app.quit.mock.callCount(), 1);
+});

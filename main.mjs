@@ -82,7 +82,18 @@ async function main() {
   // Quit, restart and every way of closing the window wait for the page to agree (unsaved editor changes).
   const exitGuard = createExitGuard({ ipcMain, win, origin, forceExit: () => app.exit(0) });
   win.on("close", exitGuard.onWindowClose);
-  const mainActions = createMainActions({ app, win, dialog, guarded: exitGuard.guarded });
+  const mainActions = createMainActions({
+    app,
+    win,
+    dialog,
+    guarded: exitGuard.guarded,
+    // The relaunched instance inherits process.env, from which the debug switch was scrubbed:
+    // put it back so a restart mid-diagnosis keeps the DevTools port.
+    relaunch: () => {
+      if (debug.port !== null) process.env.COCKPIT_REMOTE_DEBUG_PORT = String(debug.port);
+      app.relaunch();
+    },
+  });
   // Keys: main-scope shortcuts are consumed here, before the page (or a terminal) sees them.
   win.webContents.on("before-input-event", mainActions.handleInput);
   // Clicks: main-scope ids run here; app-scope ids go to the page's dispatcher.

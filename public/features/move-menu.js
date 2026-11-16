@@ -8,12 +8,12 @@ import { paneMenuModel, tabMenuModel } from "../lib/move-menu.js";
 import { shortCwd } from "../lib/sessions.js";
 import { shiftIndex } from "../lib/tab-order.js";
 import { showActionMenu } from "./menu.js";
-import { movePaneToNewTab, movePaneToTab, swapWith } from "./pane-move.js";
+import { movePaneToNewTab, movePaneToTab, paneOf, swapWith, tabOf } from "./pane-move.js";
 import { saveLayout } from "./persistence.js";
 import { groupTabsOf, moveTabInGroup, workspaceOf } from "./tab-groups.js";
 
 function openPaneMenu(button) {
-  const pane = [...state.panes.values()].find((p) => p.el === button.closest(".pane"));
+  const pane = paneOf(button.closest(".pane"));
   if (!pane?.tab) return;
   // Entries close over the tab and pane objects as they are now, so a tab that opens or closes
   // while the menu is up cannot redirect a pick.
@@ -78,7 +78,7 @@ export function initMoveMenu() {
   // browser raises as the same event (no key handler of ours, so no terminal key is touched).
   document.addEventListener("contextmenu", (e) => {
     const box = closestFrom(e, "#tabs .tab");
-    const tab = state.tabList.find((t) => t.el === box);
+    const tab = tabOf(box);
     if (!tab) return;
     e.preventDefault();
     openTabMenu(tab, e);

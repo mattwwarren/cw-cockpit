@@ -2,10 +2,9 @@
 // "⋯" and tab menus offer from the keyboard (drag is never the only way). Touch never drags.
 // This module is outside the import cycle: only app.js imports it.
 import { closestFrom, tabsEl } from "../core/dom.js";
-import { state } from "../core/state.js";
 import { dropZone } from "../lib/layout.js";
 import { dropIndex } from "../lib/tab-order.js";
-import { movePaneBeside, movePaneToNewTab, movePaneToTab, swapWith } from "./pane-move.js";
+import { movePaneBeside, movePaneToNewTab, movePaneToTab, paneOf, swapWith, tabOf } from "./pane-move.js";
 import { saveLayout } from "./persistence.js";
 import { groupTabsOf, moveTabInGroup } from "./tab-groups.js";
 
@@ -23,9 +22,6 @@ const THRESHOLD = 6; // px: below this a press stays an ordinary click
 let drag = null;
 /** @type {HTMLElement | null} */
 let markEl = null;
-
-const paneOf = (el) => [...state.panes.values()].find((p) => p.el === el);
-const tabOf = (box) => state.tabList.find((t) => t.el === box);
 
 /** @param {Rect} rect @param {"left" | "right" | "top" | "bottom" | "center"} zone @returns {Rect} */
 function halfOf(rect, zone) {

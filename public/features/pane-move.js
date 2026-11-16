@@ -14,6 +14,12 @@ import { detachLeaf, insertSplit, swapPanes } from "./splits.js";
 import { refreshTabGroups } from "./tab-groups.js";
 import { activateTab, closeTab, createTab, refreshTab } from "./tabs.js";
 
+/** Finds the pane model represented by a pane element. */
+export const paneOf = (el) => [...state.panes.values()].find((pane) => pane.el === el);
+
+/** Finds the tab model represented by a tab element. */
+export const tabOf = (box) => state.tabList.find((tab) => tab.el === box);
+
 // Server panes live in the Servers drawer, not in a tab's layout, so they never move.
 const movable = (pane) => !pane.server && !pane.closed && Boolean(pane.tab);
 

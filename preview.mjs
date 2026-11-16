@@ -6,10 +6,17 @@
 // requires a directory, so it cannot be reused for an absolute file path. The extension is
 // checked twice: on the request string (cheap), and again on the symlink-resolved path, so an
 // in-root symlink to a non-previewable file (for example `x.md -> .env`) is refused.
+//
+// Accepted TOCTOU: the check is realpath-then-open, so a writer able to replace an ancestor of the
+// workspace root between the check and the open could redirect the read. That writer needs write
+// access to the operator's own workspace ancestors, which already means full local access as the
+// operator, and resolveInRoot (launcher.mjs) has the same gap. The final component is opened with
+// O_NOFOLLOW. A descriptor walk is not used because /proc/self/fd does not exist on macOS, a
+// supported platform, so the fix would break every preview read there.
 
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
-import { extname, isAbsolute, join, relative, sep } from "node:path";
+import { open, realpath, stat } from "node:fs/promises";
+import { extname, isAbsolute, sep } from "node:path";
 import { RequestError } from "./launcher.mjs";
 import { renderPreview } from "./preview-render.mjs";
 import { PREVIEW_CODES } from "./public/lib/kinds.js";
@@ -49,40 +56,12 @@ export class PreviewError extends RequestError {
 }
 
 /** @param {unknown} e */
-const isMissing = (e) =>
-  /** @type {{ code?: string }} */ (e).code === "ENOENT" || /** @type {{ code?: string }} */ (e).code === "ENOTDIR";
+const errorCode = (e) => /** @type {{ code?: string }} */ (e).code;
 
-const DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+/** @param {unknown} e */
+const isMissing = (e) => errorCode(e) === "ENOENT" || errorCode(e) === "ENOTDIR";
+
 const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW;
-
-/**
- * Open a canonical path by walking from an already-resolved workspace root. Each component is
- * opened relative to the preceding directory descriptor and refuses symlinks, so a concurrent
- * replacement cannot redirect the read through an ancestor outside the workspace.
- * @param {string} realRoot
- * @param {string} real
- */
-async function openTrustedFile(realRoot, real) {
-  const parts = relative(realRoot, real).split(sep).filter(Boolean);
-  if (!parts.length || parts.some((part) => part === ".."))
-    throw new PreviewError(PREVIEW_CODES.OUTSIDE_ROOT, "path is outside the workspace root");
-  const fileName = parts[parts.length - 1];
-
-  let directory = await open(realRoot, DIRECTORY_FLAGS);
-  try {
-    for (const part of parts.slice(0, -1)) {
-      const next = await open(join("/proc/self/fd", String(directory.fd), part), DIRECTORY_FLAGS);
-      await directory.close();
-      directory = next;
-    }
-    const file = await open(join("/proc/self/fd", String(directory.fd), fileName), FILE_FLAGS);
-    await directory.close();
-    return file;
-  } catch (e) {
-    await directory.close().catch(() => {});
-    throw e;
-  }
-}
 
 /** @param {unknown} path */
 function checkRequestPath(path) {
@@ -97,7 +76,7 @@ function checkRequestPath(path) {
  * Resolve a request path to a real file inside the root, and the renderer kind for it.
  * @param {string} root
  * @param {unknown} path
- * @returns {Promise<{ real: string, realRoot: string, kind: string }>}
+ * @returns {Promise<{ real: string, kind: string }>}
  */
 export async function resolvePreviewFile(root, path) {
   checkRequestPath(path);
@@ -120,24 +99,35 @@ export async function resolvePreviewFile(root, path) {
     throw new PreviewError(PREVIEW_CODES.OUTSIDE_ROOT, "path is outside the workspace root");
   const kind = KIND_BY_EXTENSION[extname(real).toLowerCase()];
   if (!kind) throw new PreviewError(PREVIEW_CODES.UNSUPPORTED, "the resolved file is not a previewable type");
-  const handle = await openTrustedFile(realRoot, real);
+  let info;
   try {
-    const info = await handle.stat();
-    if (!info.isFile()) throw new PreviewError(PREVIEW_CODES.NOT_FOUND, "file not found");
-    return { real, realRoot, kind };
-  } finally {
-    await handle.close();
+    info = await stat(real);
+  } catch (e) {
+    if (isMissing(e)) throw new PreviewError(PREVIEW_CODES.NOT_FOUND, "file not found");
+    throw e;
   }
+  if (!info.isFile()) throw new PreviewError(PREVIEW_CODES.NOT_FOUND, "file not found");
+  return { real, kind };
 }
 
 /**
  * Read and render one preview. An unchanged etag returns {unchanged, etag} without rendering.
+ * The resolved path is opened once; stat and read run on that handle.
  * @param {{ root: string, path: unknown, etag?: string }} args
  * @returns {Promise<{ html: string, etag: string, mtimeMs: number, size: number } | { unchanged: true, etag: string }>}
  */
 export async function readPreview({ root, path, etag }) {
-  const { realRoot, kind, real } = await resolvePreviewFile(root, path);
-  const handle = await openTrustedFile(realRoot, real);
+  const { real, kind } = await resolvePreviewFile(root, path);
+  let handle;
+  try {
+    handle = await open(real, FILE_FLAGS);
+  } catch (e) {
+    if (isMissing(e)) throw new PreviewError(PREVIEW_CODES.NOT_FOUND, "file not found");
+    // ELOOP: the final component became a symlink after the resolve above. Refuse it as outside the root.
+    if (errorCode(e) === "ELOOP")
+      throw new PreviewError(PREVIEW_CODES.OUTSIDE_ROOT, "path is outside the workspace root");
+    throw e;
+  }
   try {
     const opened = await handle.stat();
     if (!opened.isFile()) throw new PreviewError(PREVIEW_CODES.NOT_FOUND, "file not found");

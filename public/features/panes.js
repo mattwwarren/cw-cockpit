@@ -1,6 +1,6 @@
 // One terminal pane: its DOM, its xterm, its WebSocket, and how it is focused and removed.
 import { ptyUrl } from "../core/api.js";
-import { el, icon, reportError, serverDrawer, serverStart } from "../core/dom.js";
+import { el, icon, paneButton, reportError, serverDrawer, serverStart } from "../core/dom.js";
 import { onMonoFontLate } from "../core/fonts.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
@@ -120,33 +120,25 @@ export function createPane({ kind, id, label, dot, dir }) {
   const head = el("div", "phead");
   const dotEl = el("span", `dot ${dot ?? ""}`);
   const labelEl = el("span", "plabel", labelText);
-  const mkBtn = (cls, aria, title, content) => {
-    const b = el("button", `iconbtn pbtn ${cls}`);
-    b.type = "button";
-    b.setAttribute("aria-label", aria);
-    b.title = title;
-    b.append(content);
-    return b;
-  };
-  const splitR = mkBtn(
+  const splitR = paneButton(
     "splitbtn",
     "split right",
     "Split right: new terminal in this directory (shift-click, right-click or long-press to choose a launcher)",
     icon("row"),
   );
-  const splitD = mkBtn(
+  const splitD = paneButton(
     "splitbtn",
     "split down",
     "Split down: new terminal in this directory (shift-click, right-click or long-press to choose a launcher)",
     icon("col"),
   );
-  const closeBtn = mkBtn(
+  const closeBtn = paneButton(
     "iconbtn-close pclose",
     "close pane",
     "Close pane (detach only: the session keeps running)",
     "×",
   );
-  const moveBtn = mkBtn(
+  const moveBtn = paneButton(
     "movebtn",
     "pane actions",
     "Pane actions: move this pane to a new tab or another tab's split, or swap it with a neighbour",
@@ -288,9 +280,12 @@ export function focusPane(pane, focusTerm = true) {
 export function disposePane(pane) {
   if (pane.closed) return;
   pane.closed = true;
-  pane.ro?.disconnect();
-  pane.ws?.close();
-  pane.term.dispose();
+  if (pane.dispose) pane.dispose();
+  else {
+    pane.ro?.disconnect();
+    pane.ws?.close();
+    pane.term.dispose();
+  }
   state.panes.delete(pane.key);
 }
 

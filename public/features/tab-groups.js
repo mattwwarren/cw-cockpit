@@ -3,6 +3,7 @@ import { addTabBtn, el, ownTabs, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { KEYS, store } from "../core/store.js";
 import { relDir } from "../core/workspace.js";
+import { KIND_PREVIEW } from "../lib/kinds.js";
 import { leavesOf } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
 import { pluralNoun } from "../lib/values.js";
@@ -55,7 +56,13 @@ export function scrollTabIntoView(tab) {
   });
 }
 
-export const workspaceOf = (tab) => leavesOf(tab.root)[0]?.dir || "Unknown location";
+// A preview pane never decides the tab's group unless it is alone in the tab: its directory is the
+// file's, not the work's. Otherwise the first non-preview leaf (or the first leaf) decides.
+export const workspaceOf = (tab) => {
+  const leaves = leavesOf(tab.root);
+  const lead = leaves.find((p) => p.kind !== KIND_PREVIEW) ?? leaves[0];
+  return lead?.dir || "Unknown location";
+};
 // Every tab in the order the strip shows them (group by group), including tabs in folded groups:
 // this is the order Ctrl+Tab and Ctrl+1..9 walk.
 export const displayOrderTabs = () => [...tabGroups.values()].flatMap(tabsOf);

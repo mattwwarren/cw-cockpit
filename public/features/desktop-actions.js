@@ -13,7 +13,7 @@ import { applyCollapsed } from "./tree.js";
 
 function copySelection() {
   const selected = [...state.panes.values()].find((p) => p.el.contains(document.activeElement));
-  const text = selected?.term.getSelection();
+  const text = selected?.term?.getSelection() ?? selected?.frame?.contentDocument?.getSelection()?.toString();
   if (text) void navigator.clipboard.writeText(text).catch((err) => reportError(`Copy failed: ${err.message}`));
   else document.execCommand("copy");
 }

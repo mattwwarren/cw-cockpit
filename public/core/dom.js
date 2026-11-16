@@ -33,6 +33,22 @@ export const windowControls = byId("windowcontrols");
 export const windowMaximizeBtn = /** @type {HTMLButtonElement} */ (byId("windowmaximize"));
 export const xtermCssLink = byId("xtermcss");
 
+/**
+ * A pane header's icon button: the same markup the terminal header's buttons use.
+ * @param {string} cls
+ * @param {string} aria
+ * @param {string} title
+ * @param {Node | string} content
+ */
+export function paneButton(cls, aria, title, content) {
+  const b = el("button", `iconbtn pbtn ${cls}`);
+  b.type = "button";
+  b.setAttribute("aria-label", aria);
+  b.title = title;
+  b.append(content);
+  return b;
+}
+
 export function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;

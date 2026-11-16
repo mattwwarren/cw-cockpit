@@ -24,7 +24,14 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
   except F11. Ctrl+Alt+key chords are allowed for app commands; Alt+F4 is owned
   by the OS/window manager and is not an app binding.
 - Rule: a registered app shortcut always wins over the terminal; anything not
-  registered always reaches the terminal.
+  registered always reaches the terminal, except the drag-cancel Esc below.
+- Drag-cancel Esc, an explicit and bounded exception to the protected-keys rule: Esc cancels a pane or
+  tab drag, and only while a pointer drag is active (button held, past the 6 px threshold, until
+  release). It is the keyboard half of that one pointer gesture, not an app shortcut (no `SHORTCUTS`
+  entry, no registry change), and the terminal does not receive that Esc, because in a Claude Code pane
+  a stray Esc interrupts the agent. Outside an active drag Esc is never touched and always reaches the
+  terminal. A pointer that reports no button held ends the gesture, so a lost release cannot leave Esc
+  swallowed (`test/e2e/pane-drag.e2e.mjs`).
 
 Mouse in a terminal (`test/e2e/terminal-mouse.e2e.mjs`):
 - Drag across text in a shell selects it and copies it to the system clipboard on release, as
@@ -47,6 +54,12 @@ Tabs:
   tabs overflow and disable at the ends; mouse wheel scrolls the strip; the
   active tab is always scrolled into view.
 - Middle-click on a tab closes (detaches) it.
+- Reorder: a tab moves inside its own workspace group only, never into another group. The tab's context
+  menu (right-click, or the Menu key or Shift+F10 on the focused tab button, which the browser raises as
+  the same event) offers Move left and Move right; the first tab cannot move left, the last cannot move
+  right, and focus returns to the tab. A mouse or pen drag on the tab button does the same, by the
+  pointer's x position only; no click follows a drag. The order is saved and group order does not change
+  across a reload (`test/e2e/pane-menu.e2e.mjs`, `test/e2e/pane-drag.e2e.mjs`, `test/e2e/pane-move.e2e.mjs`).
 - Semantics: the tab buttons are the tabs of a tablist (one per workspace group, one for the Servers
   drawer); the close buttons are real buttons beside them, outside the tablist. Each group button is
   named by its own visible text (short label, tab count) and describes the full path
@@ -101,6 +114,20 @@ Panes:
   configured command in the same tmux session and is available only while the process is exited. If
   that server pane had focus at exit, focus moves to the button so Enter relaunches it
   (`test/e2e/terminal-exit.e2e.mjs`).
+- Moving a pane never restarts its session: the terminal and its socket are re-parented, not rebuilt
+  (`test/e2e/pane-move.e2e.mjs`). Every pane header (not a Servers-drawer pane) has a "pane actions" `⋯`
+  button; Enter opens its menu (Move to new tab, Move to tab, Swap with), Esc closes it and focus returns
+  to the button (`test/e2e/pane-menu.e2e.mjs`). Drag is never the only route: the menu reaches every move.
+- A moved pane keeps focus, with the keyboard in its terminal. Move to tab (and a drop on a tab button)
+  puts the pane right of that tab's focused pane in a 50/50 row split and makes that tab active; a source
+  tab left empty closes without ending its session. A move that changes a tab's first pane regroups the
+  tab; a swap keeps focus on the pane that was acted on (`test/e2e/pane-move.e2e.mjs`,
+  `test/e2e/pane-scenario.e2e.mjs`).
+- Pane drag (mouse or pen, by the header only; never the terminal body, a header button or touch): a mark
+  shows the drop. An edge of another pane in the same tab splits that side (50/50), its middle swaps, another
+  tab's button moves the pane into that tab, and empty tab strip makes a new tab (not offered for a pane that
+  is alone in its tab). A drop on the dragged pane itself or on its own tab's button does nothing. Esc cancels
+  (see the Keyboard section) (`test/e2e/pane-drag.e2e.mjs`).
 
 Launchers:
 - An argument containing `{{name}}` asks for that value before launch. Each distinct name appears
@@ -182,6 +209,11 @@ invoking control"), not tastes. Shortcut conventions also go into
 Conventions above that the app does not yet implement. Each is tagged with the
 task that delivers it; that task deletes its own line when it lands. A behaviour
 not listed here is expected to hold today.
+- Touch cannot drag panes or tabs, and tab reorder has no touch route yet: pane moves have the `⋯` menu,
+  but reordering a tab by touch has nothing (the tab context menu needs a right-click, Menu key or Shift+F10). Not scheduled.
+- A split's focusable divider (`role="separator"`, `tabindex="0"`) has no `aria-valuenow`, which axe reports as
+  a critical `aria-required-attr` on any page that has a split open. The axe sweeps scan no split, so the
+  allowlist stays empty; the pane and tab menu scans are scoped to `#menu`. Not scheduled.
 - macOS: the Command-key shortcuts and the native application menu are generated
   from the registry but unverified (no Mac in the loop). The Linux/Windows keys
   are covered by `test/e2e/keyboard.e2e.mjs`.

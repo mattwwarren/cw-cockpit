@@ -146,7 +146,14 @@ export function createPane({ kind, id, label, dot, dir }) {
     "Close pane (detach only: the session keeps running)",
     "×",
   );
-  head.append(dotEl, labelEl, splitR, splitD, closeBtn);
+  const moveBtn = mkBtn(
+    "movebtn",
+    "pane actions",
+    "Pane actions: move this pane to a new tab or another tab's split, or swap it with a neighbour",
+    "⋯",
+  );
+  moveBtn.setAttribute("aria-haspopup", "menu");
+  head.append(dotEl, labelEl, moveBtn, splitR, splitD, closeBtn);
   const body = el("div", "pbody");
   const host = el("div", "phost");
   const banner = el("button", "banner");

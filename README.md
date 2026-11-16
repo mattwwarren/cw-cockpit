@@ -106,7 +106,7 @@ but not in the terminal. The font has no braille glyphs; those come from the fal
 
 ## The desktop window
 
-An Electron window that runs its own loopback server on a **stable port** (24821; `COCKPIT_DESKTOP_PORT` overrides it, and a taken port falls back to any free one). The port matters: browser storage is keyed by origin, so a random port per launch would lose the saved pane layout on every restart. Same code on Linux and macOS. The window can only show its own origin; external
+An Electron window that runs its own loopback server on a **stable port** (24821; `COCKPIT_DESKTOP_PORT` overrides it, `COCKPIT_DESKTOP_PORT=0` picks any free port for a fresh origin as tests do, and a taken port falls back to any free one). The port matters: browser storage is keyed by origin, so a random port per launch would lose the saved pane layout on every restart. Same code on Linux and macOS. The window can only show its own origin; external
 links open in the system browser. It needs `claude` and `python3` on `PATH`, so
 launch it from a shell until a launcher/`.desktop` entry sets `PATH` for you.
 The phone/LAN server is separate: `COCKPIT_HOST=<lan-ip> node server.mjs`.

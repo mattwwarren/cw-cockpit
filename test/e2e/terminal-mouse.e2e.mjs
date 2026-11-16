@@ -11,32 +11,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openShell, sessionOf, sleep, until } from "./flows.mjs";
+import { openShell, sleep, until } from "./flows.mjs";
 import { focusTerminal, launchCockpit, pressNativeKey } from "./harness.mjs";
+import { cellCentre, find, stubOpenExternal } from "./terminal-cells-kit.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
-
-/** Page coordinates of the centre of cell (col, row) in the focused pane. */
-async function cellCentre(/** @type {Cockpit} */ c, /** @type {number} */ col, /** @type {number} */ row) {
-  const [cols, rows] = c
-    .tmux(["display", "-p", "-t", sessionOf(c), "#{pane_width} #{pane_height}"])
-    .trim()
-    .split(" ");
-  const box = await c.page.locator(".tabview.active .pane.focused .xterm-screen").first().boundingBox();
-  assert.ok(box, "the focused pane has no terminal screen");
-  const w = box.width / Number(cols);
-  const h = box.height / Number(rows);
-  return { x: box.x + (col + 0.5) * w, y: box.y + (row + 0.5) * h };
-}
-
-/** Row and column where `marker` is drawn on the visible screen, looked up in tmux. */
-function find(/** @type {Cockpit} */ c, /** @type {string} */ marker) {
-  const lines = c.tmux(["capture-pane", "-p", "-t", sessionOf(c)]).split("\n");
-  // The command line echoes the marker too; the output line is the one that is only the marker.
-  const row = lines.findIndex((line) => line.trimEnd() === marker);
-  assert.ok(row >= 0, `marker ${marker} not on screen:\n${lines.join("\n")}`);
-  return { row, col: 0 };
-}
 
 const readClipboard = (/** @type {Cockpit} */ c) => c.app.evaluate(({ clipboard }) => clipboard.readText());
 
@@ -135,12 +114,7 @@ test("Ctrl-click on a URL opens it in the system browser, a plain click does not
   const c = await launchCockpit({ workspaceDirs: ["alpha"] });
   try {
     await openShell(c, "alpha");
-    await c.app.evaluate(({ shell }) => {
-      const opened = /** @type {string[]} */ ([]);
-      /** @type {any} */ (globalThis).__opened = opened;
-      shell.openExternal = async (url) => void opened.push(url);
-    });
-    const opened = () => c.app.evaluate(() => /** @type {any} */ (globalThis).__opened.slice());
+    const opened = await stubOpenExternal(c);
     const url = "https://example.com/pr/4217";
     await focusTerminal(c.page);
     await c.page.keyboard.type(`printf '%s\\n' ${url}\n`);

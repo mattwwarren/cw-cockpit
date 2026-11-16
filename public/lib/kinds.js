@@ -6,6 +6,11 @@
 
 export const KIND_TMUX = "tmux";
 export const KIND_CLAUDE = "claude";
+/** A read-only view of a previewed workspace file. It has no session behind it: it is restored by path. */
+export const KIND_PREVIEW = "preview";
+
+/** Every kind a saved layout may hold. @param {unknown} kind */
+export const isPaneKind = (kind) => kind === KIND_TMUX || kind === KIND_CLAUDE || kind === KIND_PREVIEW;
 
 export const PURPOSE_SERVER = "server";
 export const PURPOSE_TERMINAL = "terminal";

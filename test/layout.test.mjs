@@ -5,6 +5,7 @@ import {
   dropZone,
   edgeSplit,
   leavesOf,
+  paneKey,
   serializeNode,
   specLeaves,
   swapLeaves,
@@ -184,4 +185,25 @@ test("swapLeaves: the same leaf is a no-op", () => {
   const root = link(split(a, pleaf("b")));
   swapLeaves(a, a);
   assert.equal(root.a, a);
+});
+
+test("paneKey keeps its two existing outputs and namespaces every other kind", () => {
+  assert.equal(paneKey("tmux", "cockpit-x"), "tmux:cockpit-x");
+  assert.equal(paneKey("claude", "abcd1234"), "abcd1234");
+  assert.equal(paneKey("preview", "/ws/a.md"), "preview:/ws/a.md");
+});
+
+test("cleanSpec accepts the preview kind and still rejects unknown kinds", () => {
+  assert.deepEqual(cleanSpec({ t: "p", k: "preview", id: "/ws/a.md", label: "a.md" }), {
+    t: "p",
+    k: "preview",
+    id: "/ws/a.md",
+    label: "a.md",
+  });
+  assert.equal(cleanSpec({ t: "p", k: "vim", id: "/ws/a.md" }), null);
+});
+
+test("a serialized preview leaf round-trips", () => {
+  const node = { type: "leaf", pane: { key: "preview:/ws/a.md", kind: "preview", sid: "/ws/a.md", label: "a.md" } };
+  assert.deepEqual(cleanSpec(serializeNode(node)), { t: "p", k: "preview", id: "/ws/a.md", label: "a.md" });
 });

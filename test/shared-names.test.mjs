@@ -5,9 +5,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { MODES } from "../public/lib/config-doc.js";
-import { CONFIG_SAVED_EVENT, DESKTOP_ACTION_EVENT, SERVER_CONFIG_SAVED_EVENT } from "../public/lib/events.js";
+import {
+  CONFIG_SAVED_EVENT,
+  DESKTOP_ACTION_EVENT,
+  PREVIEW_OPEN_EVENT,
+  SERVER_CONFIG_SAVED_EVENT,
+} from "../public/lib/events.js";
 import { ENV_NAME_RE, ID_MAX_LENGTH, ID_RE } from "../public/lib/identifiers.js";
-import { isServerTerminal, KIND_CLAUDE, KIND_TMUX, PURPOSE_SERVER, PURPOSE_TERMINAL } from "../public/lib/kinds.js";
+import {
+  isServerTerminal,
+  KIND_CLAUDE,
+  KIND_PREVIEW,
+  KIND_TMUX,
+  PURPOSE_SERVER,
+  PURPOSE_TERMINAL,
+} from "../public/lib/kinds.js";
 
 const schemaFile = (/** @type {string} */ name) =>
   JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), "utf8"));
@@ -43,4 +55,9 @@ test("the saved-config events are the ones the editor modes announce", () => {
   assert.equal(MODES.launchers.savedEvent, CONFIG_SAVED_EVENT);
   assert.equal(MODES.servers.savedEvent, SERVER_CONFIG_SAVED_EVENT);
   assert.equal(DESKTOP_ACTION_EVENT, "cockpit:desktop-action");
+});
+
+test("the preview kind and its page event have the values the server-free page and the tests depend on", () => {
+  assert.equal(KIND_PREVIEW, "preview");
+  assert.equal(PREVIEW_OPEN_EVENT, "cockpit:preview-open");
 });

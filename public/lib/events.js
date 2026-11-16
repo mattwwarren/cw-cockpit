@@ -6,3 +6,5 @@ export const CONFIG_SAVED_EVENT = "cockpit:config-saved";
 export const SERVER_CONFIG_SAVED_EVENT = "cockpit:server-config-saved";
 /** The native menu was clicked: main dispatches this on the window with the shortcut id as `detail`. */
 export const DESKTOP_ACTION_EVENT = "cockpit:desktop-action";
+/** A path was Ctrl-clicked in a terminal: `detail` is `{ path, source }` (the clicked pane). */
+export const PREVIEW_OPEN_EVENT = "cockpit:preview-open";

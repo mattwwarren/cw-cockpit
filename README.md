@@ -114,6 +114,16 @@ The phone/LAN server is separate: `COCKPIT_HOST=<lan-ip> node server.mjs`.
 Gotcha: Electron holds `ready` until an ESM entry finishes evaluating, so
 `main.mjs` must not top-level-await `app.whenReady()` (it hangs silently).
 
+### Live diagnosis (`COCKPIT_REMOTE_DEBUG_PORT`)
+
+Launch with `COCKPIT_REMOTE_DEBUG_PORT=9222 pnpm desktop` to open the window's Chrome
+DevTools Protocol on `127.0.0.1:9222`. A Claude session (or `chrome://inspect`) can then
+read live metrics from the real window (CPU time, DOM node count, style recalcs) and take
+traces without you recording one by hand. Each terminal pane's `.phost` carries
+`data-renderer` (`webgl`, `dom`, or `dom-context-lost`): a pane on the DOM renderer keeps
+its whole screen as DOM nodes. Off by default and only for diagnosis: anything on this
+machine that can reach the port can drive the window and its terminals.
+
 ### Keyboard shortcuts
 
 Shortcuts work while a terminal has focus: a registered shortcut always wins over

@@ -193,7 +193,7 @@ names the step. What each step protects:
 `test/e2e/harness.mjs` (launch and cleanup; it re-exports the terminal helpers, and keeps
 to the 400-line budget by delegating: `display.mjs` is Xvfb, the window manager and process
 helpers, `temp-home.mjs` the temp workspace, configs and stubs, `terminal-keys.mjs` the
-keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers })` starts a
+keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, env })` (`env` adds a suite's own switches) starts a
 private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
 launcher and server configs, its own tmux socket, a temp Electron storage dir
 (`COCKPIT_USER_DATA`) and port 0. It returns `{ app, page, root, tmuxSocket, tmux(args), shot(name), waitForTerminal(re), close() }`.

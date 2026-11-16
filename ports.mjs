@@ -63,3 +63,17 @@ export function parsePreferredPort(raw) {
     warning: `ignoring COCKPIT_DESKTOP_PORT=${JSON.stringify(raw)} (not a port number); using ${DEFAULT_DESKTOP_PORT}`,
   };
 }
+
+/**
+ * Interpret COCKPIT_REMOTE_DEBUG_PORT, the opt-in switch that exposes the window's Chrome DevTools
+ * Protocol on loopback for live diagnosis (CPU, DOM size, traces) of a running app. Unset or empty
+ * is off; a bad value is reported and stays off rather than guessing a port.
+ * @param {string | undefined} raw
+ * @returns {{ port: number | null, warning?: string }}
+ */
+export function parseDebugPort(raw) {
+  if (raw === undefined || raw === "") return { port: null };
+  const port = Number(raw);
+  if (raw.trim() !== "" && Number.isInteger(port) && port > 0 && port < 65536) return { port };
+  return { port: null, warning: `ignoring COCKPIT_REMOTE_DEBUG_PORT=${JSON.stringify(raw)} (not a port number)` };
+}

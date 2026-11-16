@@ -14,7 +14,7 @@ import { desktopMenu } from "./desktop-menu.mjs";
 import { createExitGuard } from "./exit-guard.mjs";
 import { isOwnOrigin, isWebUrl, onFromPage } from "./ipc.mjs";
 import { createMainActions } from "./main-actions.mjs";
-import { parsePreferredPort, pickPort } from "./ports.mjs";
+import { parseDebugPort, parsePreferredPort, pickPort } from "./ports.mjs";
 import { DESKTOP_ACTION_EVENT } from "./public/lib/events.js";
 import { registerWindowControls } from "./window-controls.mjs";
 
@@ -26,6 +26,16 @@ async function main() {
   // Tests point Electron's storage (layout, cookies, caches) at a temp dir so they never read or
   // clobber the operator's. Must run before 'ready': the path is fixed once the app is ready.
   if (process.env.COCKPIT_USER_DATA) app.setPath("userData", process.env.COCKPIT_USER_DATA);
+  // Opt-in live diagnosis: the DevTools Protocol on loopback, so a session can read metrics and
+  // take traces from the operator's real window. Anyone on this machine who can reach the port
+  // can drive the window (and its terminals), so it is never on by default. Must precede 'ready'.
+  const debug = parseDebugPort(process.env.COCKPIT_REMOTE_DEBUG_PORT);
+  if (debug.warning) console.warn(debug.warning);
+  if (debug.port !== null) {
+    app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
+    app.commandLine.appendSwitch("remote-debugging-port", String(debug.port));
+    console.warn(`cw-cockpit: DevTools Protocol open on 127.0.0.1:${debug.port} (COCKPIT_REMOTE_DEBUG_PORT)`);
+  }
   await app.whenReady();
   // Started from a terminal the Dock would otherwise show Electron's own icon; the installed
   // launcher (launcher-install.mjs) carries ours already.

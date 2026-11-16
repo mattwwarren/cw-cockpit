@@ -61,7 +61,7 @@ function suiteName() {
 }
 
 /**
- * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean}} [opts]
+ * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, env?: Record<string, string>}} [opts]
  * @returns {Promise<{
  *   app: import("playwright-core").ElectronApplication,
  *   page: import("playwright-core").Page,
@@ -132,6 +132,7 @@ export async function launchCockpit(opts = {}) {
       COCKPIT_TMUX_SOCKET: tmuxSocket,
       COCKPIT_USER_DATA: home.userData,
       LANG: "C", // proves tmux is always run with -u
+      ...opts.env, // a suite's own switches (e.g. COCKPIT_REMOTE_DEBUG_PORT); never the isolation above
     };
 
     const wm = await startWindowManager(env);

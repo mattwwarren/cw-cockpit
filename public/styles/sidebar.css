@@ -140,6 +140,12 @@
     animation: none;
   }
 }
+/* A dot in a closed <details> is invisible but would keep animating: Chromium cannot composite
+   it, so it ticks on the main thread and restyles the whole document every frame (a collapsed
+   Cockpit rail pinned a core). Nobody can see it pulse, so stop it. */
+details:not([open]) .dot.working {
+  animation: none;
+}
 /* cw client header: a bordered bar with an attention lamp */
 .client {
   padding: 8px 12px;

@@ -48,7 +48,8 @@ async function main() {
   app.dock?.setIcon(ICON);
 
   // A stable port keeps the window's origin, and so its saved pane layout, across launches
-  // (see ports.mjs). COCKPIT_DESKTOP_PORT overrides it; a taken port falls back to any free one.
+  // (see ports.mjs). COCKPIT_DESKTOP_PORT overrides it (0: any free port, as tests use); a taken
+  // port falls back to any free one.
   const preferred = parsePreferredPort(process.env.COCKPIT_DESKTOP_PORT);
   if (preferred.warning) console.warn(preferred.warning);
   const port = await pickPort(preferred.port);

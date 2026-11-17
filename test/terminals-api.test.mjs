@@ -37,7 +37,7 @@ writeFileSync(
 );
 const SESSION = "00000000-0000-4000-8000-000000000001";
 
-/** @param {{ claude?: object | null, launcher?: string, dir?: string, live?: boolean, claudeCommand?: string[] }} [opts] */
+/** @param {{ claude?: { sessionId: string, cwd: string } | null, launcher?: string, dir?: string, live?: boolean, claudeCommand?: string[] }} [opts] */
 async function setup({
   claude = { sessionId: SESSION, cwd: worktree },
   launcher = "claude",

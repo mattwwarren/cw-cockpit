@@ -67,6 +67,8 @@ function suiteName() {
  *   app: import("playwright-core").ElectronApplication,
  *   page: import("playwright-core").Page,
  *   root: string,
+ *   sessionRecords: string,
+ *   claudeSessions: string,
  *   tmuxSocket: string,
  *   tmux: (args: string[]) => string,
  *   shot: (name: string) => Promise<string>,

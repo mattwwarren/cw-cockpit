@@ -2,9 +2,11 @@
 // (UX-CONVENTIONS.md "Servers drawer").
 //
 // Acceptance criteria:
-//  - After the app restarts (the page reloads; the tmux server keeps running), every server command
-//    that is still running has its view in the Servers drawer again, even when its view was never
-//    saved (lost storage, or a view closed before the restart).
+//  - After the app restarts, every server command that is still running has its view in the Servers
+//    drawer again, even when its view was never saved (lost storage, or a view closed before the
+//    restart). A server that exited comes back only when its view was saved.
+//    (The restart is a page reload: the page's state is rebuilt and the tmux server keeps running,
+//    which is what an app restart does to servers. The server process holds no per-session state.)
 //  - Choosing a running server in Start server shows the running session instead of starting a
 //    second copy (servers such as `cw dev-queue serve` hold a lock, so a copy would die at once).
 //    The picker says which servers are running, and the drawer says it showed the running one.
@@ -19,16 +21,17 @@ import { launchCockpit } from "./harness.mjs";
 
 const SERVERS = [{ id: "one", label: "Server one", path: "", command: ["sh"] }];
 
-/** Names of the live server sessions the cockpit's tmux holds. */
-const runningServers = (/** @type {Cockpit} */ c) =>
-  c.page.evaluate(async () => {
+/** Names of the server sessions the cockpit's tmux holds, live or exited. */
+const serverSessions = (/** @type {Cockpit} */ c, /** @type {boolean} */ exited) =>
+  c.page.evaluate(async (wantExited) => {
     const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
     const { getJson } = await import(new URL("core/api.js", base).href);
     const { terminals } = await getJson("/api/terminals");
     return terminals
-      .filter((/** @type {any} */ t) => t.purpose === "server" && !t.exited)
+      .filter((/** @type {any} */ t) => t.purpose === "server" && t.exited === wantExited)
       .map((/** @type {any} */ t) => t.name);
-  });
+  }, exited);
+const runningServers = (/** @type {Cockpit} */ c) => serverSessions(c, false);
 
 const serverTabs = (/** @type {Cockpit} */ c) => c.page.locator('#servertabs [role="tab"]');
 
@@ -72,6 +75,43 @@ test("running servers reattach after a restart, and starting a running server sh
       "the drawer says it showed the running server",
     );
     await c.shot("shown-not-restarted");
+  } finally {
+    await c.close();
+  }
+});
+
+test("an exited server comes back after a restart only when its view was saved", async () => {
+  const servers = [
+    { id: "one", label: "Server one", path: "", command: ["sh"] },
+    { id: "brief", label: "Brief server", path: "", command: ["sh", "-c", "sleep 2"] },
+  ];
+  const c = await launchCockpit({ workspaceDirs: ["alpha"], servers });
+  try {
+    await c.page.locator("#servers summary").click();
+    for (const id of ["one", "brief"]) {
+      const before = await serverTabs(c).count();
+      await c.page.locator("#servernew").selectOption(id);
+      await until(`the ${id} view`, async () => (await serverTabs(c).count()) === before + 1);
+    }
+    await until("the brief server to exit", async () => (await serverSessions(c, true)).length === 1, 10_000);
+
+    // Saved views: the exited server's view comes back with its output, beside the running one.
+    await c.page.reload();
+    await until("both saved views to come back", async () => (await serverTabs(c).count()) === 2);
+    assert.match((await serverTabs(c).allTextContents()).join(" | "), /Brief server.*Exited/);
+    await c.shot("exited-saved-restored");
+
+    // No saved views: only the running server comes back; the dead session does not pile up.
+    await c.page.evaluate(() => {
+      localStorage.removeItem("cockpit.servers");
+      localStorage.removeItem("cockpit.servers.active");
+    });
+    await c.page.reload();
+    // The running server's view coming back proves the first terminal poll was handled.
+    await until("the running server's view", async () => (await serverTabs(c).count()) >= 1);
+    const labels = await serverTabs(c).allTextContents();
+    assert.equal(labels.length, 1, `only the running server is shown, got ${labels.join(" | ")}`);
+    assert.match(labels[0] ?? "", /Server one/);
   } finally {
     await c.close();
   }

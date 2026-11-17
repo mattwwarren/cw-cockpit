@@ -36,7 +36,6 @@ import { launcherSummaries } from "./launcher-summaries.mjs";
 import { createPreviewApi } from "./preview-api.mjs";
 import { createPtyInput } from "./pty-input.mjs";
 import { defaultServerConfigText, SERVER_CONFIG_SCHEMA, validateServerConfigText } from "./server-config.mjs";
-import { createServerRelaunchHandler } from "./server-relaunch-api.mjs";
 import { createServersApi } from "./servers-api.mjs";
 import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
 
@@ -198,14 +197,6 @@ function errorBody(err) {
   ];
 }
 
-const relaunchServer = createServerRelaunchHandler(
-  SERVER_CONFIG_PATH,
-  tmux,
-  readJson,
-  requireSameOriginJsonPost,
-  requireShellAccess,
-  sendJson,
-);
 const serversApi = createServersApi({
   configPath: SERVER_CONFIG_PATH,
   tmux,
@@ -246,7 +237,7 @@ async function handleLauncherApi(req, res, url) {
     } else if (path === "/api/servers/launch") {
       await serversApi.launch(req, res);
     } else if (path === "/api/servers/relaunch") {
-      await relaunchServer(req, res);
+      await serversApi.relaunch(req, res);
     } else if (path === "/api/server-config" && req.method !== "POST") {
       requireShellAccess();
       sendJson(

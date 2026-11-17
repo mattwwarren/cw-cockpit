@@ -24,7 +24,7 @@ import { pollTerminals } from "./polling.js";
 
 let serversRestored = false;
 let serverLaunching = false;
-/** @type {{ id: string, label: string, available: boolean, running: string | null }[]} */
+/** @type {{ id: string, label: string, dir: string, available: boolean, running: string | null }[]} */
 let serverSpecs = [];
 let serverShellAccess = false;
 
@@ -140,8 +140,12 @@ export function restoreServers() {
   // Every server still running gets its view back, saved or not: a restart (or a view lost with
   // the browser's storage) never leaves a running command without a way to see it. A server that
   // exited is shown again only when its view was saved, so dead sessions do not pile up.
+  let attached = false;
   for (const t of state.terminals) {
-    if (isServerTerminal(t) && !t.exited && !state.panes.has(paneKey(KIND_TMUX, t.name))) addServer(t.name, t.label);
+    if (isServerTerminal(t) && !t.exited && !state.panes.has(paneKey(KIND_TMUX, t.name))) {
+      addServer(t.name, t.label);
+      attached = true;
+    }
   }
   try {
     const active = state.panes.get(paneKey(KIND_TMUX, store.get(KEYS.serversActive)));
@@ -150,14 +154,24 @@ export function restoreServers() {
     /* The saved selection is a convenience. */
   }
   renderServers();
-  saveServers();
+  // Saved views that were not found (terminals off on a LAN bind, an empty tmux) stay saved for a
+  // later launch; only a restore that added views records them.
+  if (attached) saveServers();
 }
 
-/** Whether server command `id` has a live session right now (from the last terminal poll). */
+/**
+ * Whether a server command has a live session: the same test as the server's (`runningServer` in
+ * servers-api.mjs: that command, in its directory), read from the last terminal poll, or from the
+ * server's own answer when the poll failed.
+ */
 function isRunning(spec) {
   if (!state.terminalsOk) return spec.running !== null;
-  return state.terminals.some((t) => isServerTerminal(t) && !t.exited && t.launcher === spec.id);
+  return state.terminals.some((t) => isServerTerminal(t) && !t.exited && t.launcher === spec.id && t.dir === spec.dir);
 }
+
+const RUNNING_NOTE = " (running: show it)";
+/** @param {{ available: boolean }} spec @param {boolean} running */
+const optionNote = (spec, running) => (running ? RUNNING_NOTE : spec.available ? "" : " (unavailable)");
 
 /**
  * Brings the Start server options in line with what is running. Only text and disabled state
@@ -169,7 +183,7 @@ export function updateServerOptions() {
     const spec = serverSpecs.find((s) => s.id === option.value);
     if (!spec) continue;
     const running = isRunning(spec);
-    const text = `${spec.label}${running ? " (running: show it)" : spec.available ? "" : " (unavailable)"}`;
+    const text = `${spec.label}${optionNote(spec, running)}`;
     const disabled = !serverShellAccess || (!spec.available && !running);
     if (option.text !== text) option.text = text;
     if (option.disabled !== disabled) option.disabled = disabled;

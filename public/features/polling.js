@@ -55,6 +55,7 @@ export async function pollTerminals() {
     state.terminalsSettled = true;
     updateTreeTerminalCounts();
     refreshTabGroups();
+    updateServerOptions();
     tryRestore();
   }
 }

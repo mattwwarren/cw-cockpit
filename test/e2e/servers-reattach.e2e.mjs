@@ -15,7 +15,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
-import { sleep, until } from "./flows.mjs";
+import { until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
@@ -81,10 +81,29 @@ test("running servers reattach after a restart, and starting a running server sh
   }
 });
 
+/** Waits until the (reloaded) page has handled a successful terminal poll, which is when it restores server views. */
+const terminalsPolled = (/** @type {Cockpit} */ c) =>
+  until("the page's first terminal poll", () =>
+    c.page.evaluate(async () => {
+      const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
+      const { state } = await import(new URL("core/state.js", base).href);
+      return state.terminalsOk === true;
+    }),
+  );
+
+const tabLabels = async (/** @type {Cockpit} */ c) => (await serverTabs(c).allTextContents()).sort();
+
 test("an exited server comes back after a restart only when its view was saved", async () => {
+  // "brief" exits after 2 s the first time it runs and stays up every time after (a flag file in
+  // its directory), so one command can have an exited copy beside a running one.
   const servers = [
     { id: "one", label: "Server one", path: "", command: ["sh"] },
-    { id: "brief", label: "Brief server", path: "", command: ["sh", "-c", "sleep 2"] },
+    {
+      id: "brief",
+      label: "Brief server",
+      path: "",
+      command: ["sh", "-c", "if [ -e brief.flag ]; then sleep 600; else touch brief.flag; sleep 2; fi"],
+    },
   ];
   const c = await launchCockpit({ workspaceDirs: ["alpha"], servers });
   try {
@@ -95,45 +114,56 @@ test("an exited server comes back after a restart only when its view was saved",
       await until(`the ${id} view`, async () => (await serverTabs(c).count()) === before + 1);
     }
     await until("the brief server to exit", async () => (await serverSessions(c, true)).length === 1, 10_000);
+    const [dead] = await serverSessions(c, true);
 
     // Saved views: the exited server's view comes back with its output, beside the running one.
     await c.page.reload();
     await until("both saved views to come back", async () => (await serverTabs(c).count()) === 2);
-    assert.match((await serverTabs(c).allTextContents()).join(" | "), /Brief server.*Exited/);
+    assert.match((await tabLabels(c)).join(" | "), /Brief server.*Exited/);
     await c.shot("exited-saved-restored");
 
-    // No saved views: only the running server comes back; the dead session does not pile up.
+    // An exited copy does not count as running, so Start server starts a new copy beside it...
+    await c.page.locator("#servernew").selectOption("brief");
+    await until("a second brief copy", async () => (await serverTabs(c).count()) === 3);
+    await until("the second copy to be running", async () => (await runningServers(c)).length === 2);
+    // ...and relaunching the exited copy now is refused, with a banner that says what to do instead.
+    await c.page.getByRole("tab", { name: /Brief server.*Exited/ }).click();
+    const banner = c.page.locator(`#server-view-${dead} .banner`);
+    await banner.click();
+    await until("the relaunch to be refused", async () =>
+      /already running in another session/.test((await banner.textContent()) ?? ""),
+    );
+    const refusal = (await banner.textContent()) ?? "";
+    assert.match(refusal, /^Relaunch failed: Brief server is already running in another session\. Close this view/);
+    assert.doesNotMatch(refusal, /try again/, "retrying cannot help, so the banner does not offer it");
+    assert.equal((await runningServers(c)).length, 2, "the refused relaunch started nothing");
+    await c.shot("relaunch-refused");
+
+    // No saved views: only the running servers come back; the dead session does not pile up.
     await c.page.evaluate(() => {
       localStorage.removeItem("cockpit.servers");
       localStorage.removeItem("cockpit.servers.active");
     });
     await c.page.reload();
-    // The running server's view coming back proves the first terminal poll was handled.
-    await until("the running server's view", async () => (await serverTabs(c).count()) >= 1);
-    const labels = await serverTabs(c).allTextContents();
-    assert.equal(labels.length, 1, `only the running server is shown, got ${labels.join(" | ")}`);
-    assert.match(labels[0] ?? "", /Server one/);
+    await terminalsPolled(c);
+    const labels = await tabLabels(c);
+    assert.equal(labels.length, 2, `only the running servers are shown, got ${labels.join(" | ")}`);
+    assert.doesNotMatch(labels.join(" | "), /Exited/);
 
-    // A saved view whose session is gone (tmux emptied, terminals off) stays saved for a later
+    // Saved views whose sessions are gone (tmux emptied, terminals off) stay saved for a later
     // launch: a restore that attached nothing writes nothing.
-    const [one] = await runningServers(c);
-    assert.ok(one);
-    await c.page.evaluate(async (name) => {
+    const live = await runningServers(c);
+    await c.page.evaluate(async (names) => {
       const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
       const { postJson } = await import(new URL("core/api.js", base).href);
-      await postJson("/api/terminals/kill", { name });
-    }, one);
-    await until("the server session to be gone", async () => (await runningServers(c)).length === 0);
-    const polled = c.page.waitForResponse((r) => r.url().includes("/api/terminals"));
+      for (const name of names) await postJson("/api/terminals/kill", { name });
+    }, live);
+    await until("the server sessions to be gone", async () => (await runningServers(c)).length === 0);
     await c.page.reload();
-    await polled;
-    await sleep(500); // the poll's handler runs after its response arrives; nothing must be attached
+    await terminalsPolled(c);
     assert.equal(await serverTabs(c).count(), 0, "a gone session gets no view");
-    assert.match(
-      (await c.page.evaluate(() => localStorage.getItem("cockpit.servers"))) ?? "",
-      new RegExp(one),
-      "its saved view is kept",
-    );
+    const saved = (await c.page.evaluate(() => localStorage.getItem("cockpit.servers"))) ?? "";
+    for (const name of live) assert.match(saved, new RegExp(name), `the saved view of ${name} is kept`);
   } finally {
     await c.close();
   }

@@ -68,18 +68,22 @@ function deferred() {
   return { promise, open };
 }
 
-/** Lets every pending promise callback run (the API awaits real file reads between tmux calls). */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+// How long to watch for something that must NOT happen (a second start) once the first has
+// begun: well past the file reads the API does before taking a turn. Only negative claims wait.
+const NOTHING_ELSE_STARTS_MS = 200;
+const nothingElseStarts = () => new Promise((resolve) => setTimeout(resolve, NOTHING_ELSE_STARTS_MS));
 
 /**
  * The API over a stub tmux that behaves like the real one: a launch adds a live session with the
  * cockpit's metadata, a relaunch brings a dead one back. `gate`, when given, holds every launch and
- * relaunch until the test opens it; `failLaunches` makes that many launches fail first.
+ * relaunch until the test opens it, and `entered` settles when the first of them begins;
+ * `failLaunches` makes that many launches fail first.
  * @param {{ sessions?: ReturnType<typeof session>[], shellAccess?: boolean, listFails?: boolean, gate?: Promise<unknown>, failLaunches?: number }} [opts]
  */
 function makeApi({ sessions = [], shellAccess = true, listFails = false, gate, failLaunches = 0 } = {}) {
   const live = sessions.map((s) => ({ ...s }));
   const calls = { list: 0, launch: 0, relaunch: 0 };
+  const entered = deferred();
   const tmux = {
     async list() {
       calls.list++;
@@ -89,6 +93,7 @@ function makeApi({ sessions = [], shellAccess = true, listFails = false, gate, f
     /** @param {{ cwd: string, launcher: { id: string } }} target */
     async launch(target) {
       calls.launch++;
+      entered.open();
       await gate;
       if (calls.launch <= failLaunches) throw new RequestError("exited immediately", 502);
       const started = session({
@@ -103,6 +108,7 @@ function makeApi({ sessions = [], shellAccess = true, listFails = false, gate, f
     /** @param {{ name: string }} target */
     async relaunchServer(target) {
       calls.relaunch++;
+      entered.open();
       await gate;
       const dead = live.find((s) => s.name === target.name);
       if (dead) dead.exited = false;
@@ -124,7 +130,7 @@ function makeApi({ sessions = [], shellAccess = true, listFails = false, gate, f
     sendJson: (_res, status, body) => sent.push({ status, body }),
   });
   const req = (/** @type {object} */ body, foreign = false) => /** @type {any} */ ({ body, foreign });
-  return { api, calls, sent, req, res: /** @type {any} */ ({}), live };
+  return { api, calls, sent, req, res: /** @type {any} */ ({}), live, entered: entered.promise };
 }
 
 test("list reports each command's directory and the session running it", async () => {
@@ -182,12 +188,13 @@ test("a command not running is started once, and says so", async () => {
 
 test("two concurrent starts of one command launch once; the second is shown the first", async () => {
   const gate = deferred();
-  const { api, calls, sent, req, res } = makeApi({ gate: gate.promise });
+  const { api, calls, sent, req, res, entered } = makeApi({ gate: gate.promise });
   const both = Promise.all([
     api.launch(req({ server: "dev-queue" }), res),
     api.launch(req({ server: "dev-queue" }), res),
   ]);
-  await settle();
+  await entered;
+  await nothingElseStarts();
   assert.equal(calls.launch, 1, "the second start waits while the first is launching");
   gate.open();
   await both;
@@ -224,9 +231,11 @@ test("two concurrent relaunches of dead copies of one command bring back only on
   const gate = deferred();
   const a = session({ name: "cockpit-workspace-0a32", dir: root, exited: true });
   const b = session({ name: "cockpit-workspace-8534", dir: root, exited: true });
-  const { api, calls, req, res } = makeApi({ sessions: [a, b], gate: gate.promise });
+  const { api, calls, req, res, entered } = makeApi({ sessions: [a, b], gate: gate.promise });
   const both = Promise.allSettled([api.relaunch(req({ name: a.name }), res), api.relaunch(req({ name: b.name }), res)]);
-  await settle();
+  await entered;
+  await nothingElseStarts();
+  assert.equal(calls.relaunch, 1, "the second relaunch waits for the first");
   gate.open();
   const results = await both;
   assert.equal(calls.relaunch, 1);
@@ -238,12 +247,14 @@ test("two concurrent relaunches of dead copies of one command bring back only on
 test("a relaunch racing a start of the same command does not make a second copy", async () => {
   const gate = deferred();
   const dead = session({ name: "cockpit-workspace-0a32", dir: root, exited: true });
-  const { api, calls, req, res } = makeApi({ sessions: [dead], gate: gate.promise });
+  const { api, calls, req, res, entered } = makeApi({ sessions: [dead], gate: gate.promise });
   const both = Promise.allSettled([
     api.launch(req({ server: "dev-queue" }), res),
     api.relaunch(req({ name: dead.name }), res),
   ]);
-  await settle();
+  await entered;
+  await nothingElseStarts();
+  assert.equal(calls.launch + calls.relaunch, 1, "the other waits while the first is starting");
   gate.open();
   await both;
   assert.equal(calls.launch + calls.relaunch, 1, "one start in total");

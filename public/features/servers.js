@@ -114,8 +114,10 @@ export async function relaunchServer(pane) {
     await pollTerminals();
     return true;
   } catch (err) {
-    // 409: another copy of the command is running, so trying again cannot help; the message says what will.
-    showBanner(pane, err.status === 409 ? err.message : `Relaunch failed: ${err.message}. Tap to try again.`);
+    // A 409 is a conflict trying again cannot fix (another copy runs, this copy already runs, or its
+    // command changed); its message says what to do, so the banner does not offer a retry.
+    const message = String(err.message).replace(/\.$/, "");
+    showBanner(pane, `Relaunch failed: ${message}.${err.status === 409 ? "" : " Tap to try again."}`);
     return false;
   } finally {
     pane.serverRelaunching = false;

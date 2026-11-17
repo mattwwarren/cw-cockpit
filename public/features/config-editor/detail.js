@@ -3,7 +3,7 @@
 // place, so typing is never interrupted by a rebuild.
 import { el } from "../../core/dom.js";
 import { formatArguments, formatCommand, parseArguments } from "../../lib/command-line.js";
-import { displayName } from "../../lib/config-doc.js";
+import { appearanceText, displayName } from "../../lib/config-doc.js";
 import { plural } from "../../lib/values.js";
 import { advanced, button, errorBlock, field, rowEditor, selectInput, textInput, uid } from "./fields.js";
 import { GENERAL } from "./state.js";
@@ -63,6 +63,32 @@ export function createDetail(editor, { onBack }) {
       });
       fields.default = defaultField;
       body.append(defaultField.root);
+      // How the app draws its text (config.json `appearance`): applied when saved.
+      const fontField = field({
+        label: "Font",
+        hint: editor.s.hints.font,
+        control: (id) =>
+          textInput({
+            id,
+            value: appearanceText(doc, "fontFamily"),
+            placeholder: "the bundled font",
+            onInput: (v) => editor.setAppearance("fontFamily", v),
+          }),
+      });
+      const sizeField = field({
+        label: "Terminal text size",
+        hint: editor.s.hints.fontSize,
+        control: (id) =>
+          textInput({
+            id,
+            value: appearanceText(doc, "fontSize"),
+            placeholder: "15",
+            onInput: (v) => editor.setAppearance("fontSize", v),
+          }),
+      });
+      fields["appearance.fontFamily"] = fontField;
+      fields["appearance.fontSize"] = sizeField;
+      body.append(fontField.root, sizeField.root);
     }
     root.replaceChildren(row, body);
   }

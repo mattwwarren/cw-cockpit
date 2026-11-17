@@ -8,6 +8,7 @@ import { relDir } from "../core/workspace.js";
 import { KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
+import { applyAppearance } from "./appearance.js";
 import { showLauncherMenu } from "./menu.js";
 import { createPane, focusPane } from "./panes.js";
 import { saveLayout, tryRestore } from "./persistence.js";
@@ -19,6 +20,7 @@ export async function refreshLaunchers() {
   try {
     state.launchInfo = await getJson("/api/launchers");
     state.launchRoot = state.launchInfo.root.split("/").filter(Boolean).pop() ?? "workspace";
+    applyAppearance(state.launchInfo.appearance);
     const warnings = state.launchInfo.warnings;
     if (warnings?.length)
       setTreeMsg(`config: ${warnings[0]}${warnings.length > 1 ? ` (+${warnings.length - 1} more)` : ""}`, true);

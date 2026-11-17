@@ -51,12 +51,22 @@
                 "title": "Command and arguments",
                 "type": "array",
                 "minItems": 1,
-                "items": { "type": "string", "pattern": "^(?!.*\\u0000)(?!.*;$)[\\s\\S]*$" },
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?!.*\\u0000)(?!.*;$)[\\s\\S]*$"
+                },
                 "prefixItems": [
-                  { "type": "string", "minLength": 1, "pattern": "^[^=\\u0000]*[^;=\\u0000]$|^[^;=\\u0000]$" }
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^=\\u0000]*[^;=\\u0000]$|^[^;=\\u0000]$"
+                  }
                 ]
               },
-              { "title": "Login shell", "type": "null" }
+              {
+                "title": "Login shell",
+                "type": "null"
+              }
             ],
             "default": [""]
           },
@@ -64,13 +74,36 @@
             "title": "Environment variables",
             "description": "Optional environment variables set for this command.",
             "type": "object",
-            "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+            "propertyNames": {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
             "additionalProperties": {
               "type": "string",
               "pattern": "^(?!.*\\u0000)(?!.*;$)[\\s\\S]*$"
             },
             "default": {}
           }
+        }
+      }
+    },
+    "appearance": {
+      "title": "Appearance",
+      "description": "How the cockpit draws its text. Changes apply as soon as they are saved.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fontFamily": {
+          "title": "Font",
+          "description": "One font family for all of the app's text, terminals included, by its installed name (for example \"JetBrains Mono\"). Leave blank for the bundled Monaspace Neon, which is also the fallback if this font is not installed. A monospaced font keeps terminals aligned.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$"
+        },
+        "fontSize": {
+          "title": "Terminal text size",
+          "description": "Terminal text size in pixels (10 to 28). Leave blank for 15.",
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 28
         }
       }
     }

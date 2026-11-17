@@ -28,13 +28,15 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
+import { appearanceProblems } from "./appearance.mjs";
 import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
 /** @type {Record<string, unknown>} */
 export const CONFIG_SCHEMA = JSON.parse(readFileSync(new URL("./config.schema.json", import.meta.url), "utf8"));
-const TOP_LEVEL_KEYS = CONFIG_KEYS.top;
+// `appearance` is read on its own (appearance.mjs), not by normalizeConfig.
+const TOP_LEVEL_KEYS = [...CONFIG_KEYS.top, "appearance"];
 const LAUNCHER_KEYS = CONFIG_KEYS.launcher;
 
 /**
@@ -92,6 +94,7 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
   for (const key of Object.keys(parsed)) {
     if (!TOP_LEVEL_KEYS.includes(key)) problems.push(`unknown key "${key}" (expected ${TOP_LEVEL_KEYS.join(", ")})`);
   }
+  problems.push(...appearanceProblems(parsed.appearance));
   if (Array.isArray(parsed.launchers)) {
     for (const [i, launcher] of parsed.launchers.entries()) {
       if (!isJsonObject(launcher)) continue; // normalizeConfig reports non-objects

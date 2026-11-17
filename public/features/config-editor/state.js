@@ -9,6 +9,7 @@ import {
   moveItem,
   removeItem,
   removeUnsupported,
+  setAppearance,
   setItemId,
   setItemLabel,
   toText,
@@ -244,6 +245,11 @@ export function createEditorState(modeName) {
       s.doc.default = id;
       s.notice = "";
       edited(true);
+    },
+    /** One appearance value (launchers only). @param {"fontFamily" | "fontSize"} key @param {string} text */
+    setAppearance(key, text) {
+      setAppearance(s.doc, key, text);
+      edited();
     },
 
     revert() {

@@ -68,7 +68,7 @@ export function placeProblems(problems, doc, modeName) {
       result.items[item.key] ??= {};
       put(result.items[item.key] ?? {}, field, message);
     } else {
-      const field = /^(root|default)\b/.exec(problem)?.[1] ?? "other";
+      const field = /^(root|default|appearance\.fontFamily|appearance\.fontSize)\b/.exec(problem)?.[1] ?? "other";
       put(result.general, field, field === "other" ? tidy(problem) : tidy(problem.slice(field.length)));
     }
   }

@@ -33,7 +33,7 @@ export const MODES = {
     title: "Launchers",
     endpoint: "/api/config",
     savedEvent: CONFIG_SAVED_EVENT,
-    topKeys: ["root", "default", "launchers"],
+    topKeys: ["root", "default", "launchers", "appearance"],
     itemKeys: ["id", "label", "command", "env"],
     hasDefault: true,
     allowShell: true,
@@ -343,4 +343,27 @@ export function setItemLabel(doc, item, label, modeName) {
   const id = uniqueId(slugifyId(label, MODES[modeName].noun), takenIds(doc, item.key));
   if (doc.default === item.id) doc.default = id;
   item.id = id;
+}
+
+/**
+ * Sets one `appearance` value (launchers mode). Blank removes it, and an empty block is removed, so
+ * the file only ever holds what was set. A whole number is stored as a number; anything else as the
+ * typed text, for the server's validation to explain.
+ * @param {Doc} doc @param {"fontFamily" | "fontSize"} key @param {string} text
+ */
+export function setAppearance(doc, key, text) {
+  const value = text.trim();
+  /** @type {Record<string, unknown>} */
+  const block = isObject(doc.extras.appearance) ? { ...doc.extras.appearance } : {};
+  if (!value) delete block[key];
+  else block[key] = key === "fontSize" && /^\d+$/.test(value) ? Number(value) : value;
+  if (Object.keys(block).length) doc.extras.appearance = block;
+  else delete doc.extras.appearance;
+}
+
+/** The text an appearance field shows. @param {Doc} doc @param {"fontFamily" | "fontSize"} key */
+export function appearanceText(doc, key) {
+  const block = doc.extras.appearance;
+  const value = isObject(block) ? block[key] : undefined;
+  return value === undefined || value === null ? "" : String(value);
 }

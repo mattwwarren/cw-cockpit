@@ -5,6 +5,7 @@
 // kept on the server's own clock, so a terminal is resumable whether or not a page was open.
 
 import { realpath } from "node:fs/promises";
+import { readAppearance } from "./appearance.mjs";
 import { readClaudeSessions } from "./claude-sessions.mjs";
 import { commandAvailable, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
@@ -121,6 +122,7 @@ export function createTerminalsApi({
       warnings: cfg.warnings,
       shellAccess,
       source: cfg.source,
+      appearance: await readAppearance(configPath),
     });
   }
 

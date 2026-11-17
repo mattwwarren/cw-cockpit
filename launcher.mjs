@@ -61,7 +61,7 @@ import { createServerRelauncher } from "./server-relaunch.mjs";
 // characters `\037` by tmux 3.4, so splitting on it silently found nothing on the CI runner.
 // U+241F (SYMBOL FOR UNIT SEPARATOR) survives both, given `tmux -u`.
 export const LIST_SEPARATOR = "\u241f";
-
+export const DEFAULT_TMUX_SOCKET = "cw-cockpit"; // the operator's own; tests run on sockets of their own
 export const SESSION_RE = /^cockpit-[a-z0-9-]{1,40}$/;
 export const SOCKET_RE = /^[a-z0-9-]{1,40}$/;
 const HIDDEN_DIRS = new Set(["node_modules", "__pycache__"]);
@@ -433,7 +433,7 @@ export function tmuxClientEnv(source) {
  * @param {string} opts.conf  tmux config file passed as `-f`.
  * @param {Run} [opts.run]
  */
-export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
+export function createTmux({ socket = DEFAULT_TMUX_SOCKET, conf, run = execP }) {
   if (!SOCKET_RE.test(socket)) throw new Error(`bad tmux socket name: ${socket}`);
   // -u forces UTF-8. Without it, in a locale-less environment (CI, containers, a
   // desktop-launched app) tmux replaces every non-ASCII character in its output,
@@ -486,10 +486,10 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       }));
   }
 
-  /** @param {{cwd:string,launcher:Launcher,purpose?:typeof PURPOSE_SERVER|typeof PURPOSE_TERMINAL,values?:unknown}} target */
-  async function launch({ cwd, launcher, purpose = PURPOSE_TERMINAL, values }) {
+  /** @param {{cwd:string,launcher:Launcher,purpose?:typeof PURPOSE_SERVER|typeof PURPOSE_TERMINAL,values?:unknown,name?:string,label?:string}} target  name/label: keep a resumed session's own (terminals-api.mjs) */
+  async function launch({ cwd, launcher, purpose = PURPOSE_TERMINAL, values, name: fixedName, label: fixedLabel }) {
     const command = fillTemplate(launcher.command, values, RequestError);
-    const name = `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
+    const name = fixedName ?? `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
     const args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "32", "-e", "COLORTERM=truecolor"];
     for (const [k, v] of Object.entries(launcher.env ?? {})) args.push("-e", `${k}=${v}`);
     // The wrapper invokes configured argv as `"$@"` and replaces itself with a login shell on exit.
@@ -501,7 +501,7 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       args.push("--", ...terminalArgv(command, process.env.SHELL || "/bin/sh"));
     }
     await tmux(args);
-    const label = `${launcher.label} · ${basename(cwd)}`;
+    const label = fixedLabel ?? `${launcher.label} · ${basename(cwd)}`;
     try {
       // set-option requires the exact pane target `=name:`; `=name` does not resolve there.
       const target = `=${name}:`;

@@ -73,6 +73,27 @@
           }
         }
       }
+    },
+    "appearance": {
+      "title": "Appearance",
+      "description": "How the cockpit draws its text. Changes apply as soon as they are saved.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fontFamily": {
+          "title": "Font",
+          "description": "The font used wherever the app uses Monaspace Neon (its monospace text and every terminal), by its installed name (for example \"JetBrains Mono\"). Leave blank for the bundled Monaspace Neon, which is also the fallback if this font is not installed. A monospaced font keeps terminals aligned.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$"
+        },
+        "fontSize": {
+          "title": "Terminal text size",
+          "description": "Terminal text size in pixels (10 to 28). Leave blank for 15.",
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 28
+        }
+      }
     }
   }
 }

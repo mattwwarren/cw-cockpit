@@ -98,6 +98,15 @@ Window chrome:
   hover underline on a path (the click is mapped to its cell, so nothing is armed on hover).
 
 Panes:
+- Terminals draw in the configured font and text size (config.json `appearance`); a saved change
+  reaches every open terminal at once, background tabs included, and refits it, with no reload
+  (`test/e2e/appearance.e2e.mjs`).
+- A work terminal whose session ended with its tmux server (a reboot, or a shutdown that stopped
+  tmux first) is never closed for it. Its pane stays, and after a restart the saved layout brings it
+  back, with a banner: "This Claude session ended with its terminal (a restart?). Resume the
+  conversation." or "This terminal ended with its tmux server (a restart?). Start it again here."
+  Pressing the banner starts it again under the same session name and attaches
+  (`test/e2e/resume.e2e.mjs`).
 - Focus indicator never overlaps terminal content: the terminal's rows are
   fully visible in both focused and unfocused panes. The focused pane shows
   focus with its header (accent underline) and its outer border colour only;
@@ -155,7 +164,8 @@ ARIA tree (no arrow-key navigation), so it is not marked up as one.
 Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
 - A list on the left and the selected item's form on the right; below 720 px they stack
   (list first, then the form with a Back button). A General item at the top of the list holds
-  the workspace root and the default launcher.
+  the workspace root, the default launcher, and (launchers only) the Font and Terminal text size
+  (`test/e2e/appearance.e2e.mjs`).
 - The list is a listbox with a roving tabindex: Up/Down/Home/End move the selection, Alt+Up/Down
   (and the Move up / Move down buttons) reorder, Enter moves into the form. Each entry shows
   its name and program; the default launcher shows "★ default"; an entry with a problem shows

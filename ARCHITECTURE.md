@@ -16,6 +16,17 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   - `servers-api.mjs` is the Servers drawer's API (`/api/servers`, `/api/servers/launch`,
     `/api/servers/relaunch`): a server command already running is answered with its session, never
     started twice, and two concurrent starts of one command share one launch.
+  - `terminals-api.mjs` is the launch-and-terminals API (`/api/launchers`, `/api/launch`, `/api/terminals`
+    with its `ended` list, `/kill`, `/resume`). It records the terminals on the server's own clock
+    and tells whether an attach ended because the tmux server went (the pane stays): the tmux client's
+    last words end in `[server exited`, the page is still attached, and tmux confirms. Only a kill
+    forgets a record: absence never does, since a dead tmux looks the same.
+    `session-records.mjs` is the record store (reads never write; read-modify-write under a pid/token
+    lock file; corrupt files moved aside under the lock; age counted from the last time a cockpit was
+    alive; tombstones for forgets). `records-config.mjs` picks its file: the operator's only on the
+    default tmux socket (`DEFAULT_TMUX_SOCKET` in launcher.mjs). `claude-sessions.mjs` reads Claude
+    Code's per-process session files (captured fixtures in `test/fixtures/`). `resume-plan.mjs` decides
+    a resume's command and directory.
   - `config-editor.mjs` validates and atomically saves the launcher config;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
@@ -62,6 +73,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
   - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
+  - `resume.js`: the words on an ended terminal's banner and the `ended` entry check.
   - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered,
     drained on open; once it refused input it refuses until drained or cleared, so a gapped stream is never replayed).
   - `kinds.js`: pane kinds (`tmux`, `claude`, `preview`; `isPaneKind` is the one validity check),
@@ -105,7 +117,11 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
     functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder),
-    `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout).
+    `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout),
+    `resume.js` (ended terminals: keeps each pane's ended state in line with the terminal poll and
+    resumes on a banner press; it listens for `RESUME_REQUEST_EVENT` and `TERMINALS_POLLED_EVENT`
+    from `lib/events.js`, as `preview.js` does for its event, and only `app.js` imports it; `panes.js`
+    owns the one transition, `setEnded`).
   - Preview: `preview.js` (a read-only pane kind: the sandboxed frame, polling, `openPreview`, the page
     event `cockpit:preview-open` that Ctrl-click dispatches). Nothing in the import cycle imports it,
     so it sits outside the cycle; it is opened by that page event, not by an import.
@@ -116,6 +132,10 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - Sources and panels: `polling.js` (the three polls), `rail.js` (cw and Claude list),
     `tree.js` (workspace tree), `servers.js` (Servers drawer), `keybar.js` (phone key bar).
   - Launching: `launch.js` (start sessions, split with a new one), `menu.js` (the launcher menu).
+  - Appearance: `appearance.js` applies the configured font and terminal size as the `--font-mono` /
+    `--font-term` custom properties on the root and to open terminals. `lib/appearance.js` holds the
+    shared rules (font name, size range), the editor's problems and the CSS values; the server's
+    `appearance.mjs` (the block for `/api/launchers`) and the editor's validator use it too.
   - Desktop: `exit-request.js` (answers main's "anything unsaved?" question before the app leaves),
     `desktop-chrome.js` (the app-drawn title row: menu buttons and window buttons), `desktop-actions.js`
     (app-scope shortcut actions; the native menu's actions enter here), `keyboard.js`
@@ -209,10 +229,12 @@ names the step. What each step protects:
 `test/e2e/harness.mjs` (launch and cleanup; it re-exports the terminal helpers, and keeps
 to the 400-line budget by delegating: `display.mjs` is Xvfb, the window manager and process
 helpers, `temp-home.mjs` the temp workspace, configs and stubs, `terminal-keys.mjs` the
-keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, env })` (`env` adds a suite's own switches) starts a
+keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, stubs, env })` (`stubs` replaces a stub command such as `claude` with a suite's own script; `env` adds a suite's own switches) starts a
 private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
 launcher and server configs, its own tmux socket, a temp Electron storage dir
-(`COCKPIT_USER_DATA`) and port 0. It returns `{ app, page, root, tmuxSocket, tmux(args), shot(name), waitForTerminal(re), close() }`.
+(`COCKPIT_USER_DATA`), a temp session-records file and Claude session dir (`COCKPIT_SESSION_RECORDS`,
+`COCKPIT_CLAUDE_SESSIONS`) and port 0. It returns `{ app, page, root, configPath, sessionRecords,
+claudeSessions, tmuxSocket, tmux(args), shot(name), waitForTerminal(re), close() }`.
 `claude` and `cw` are failing stubs, so your real sessions never appear. Other helpers:
 `assertAccessible(page, label)` in `test/e2e/axe.mjs` (allowlist entries are per label; the list is empty);
 `axNodesWithRole(page, role)` in `test/e2e/ax-tree.mjs` reads Chromium's accessibility tree (parentage after

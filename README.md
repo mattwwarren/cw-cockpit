@@ -100,6 +100,22 @@ ships with the font). The license reserves the name "Monaspace", so the file mus
 no subsetting or editing it. To change families (Argon, Xenon, Radon and Krypton share its metrics
 and axes), replace the file and the `font-family` name in `public/styles/fonts.css`.
 
+**Your own font and terminal size.** Set them in `config.json`, or in the launcher editor's
+**General** item (**Font**, **Terminal text size**):
+
+```json
+"appearance": { "fontFamily": "JetBrains Mono", "fontSize": 16 }
+```
+
+- **fontFamily** is an installed font's name. It takes Monaspace Neon's place everywhere the app
+  uses it (its monospace text and every terminal), with Monaspace Neon and the system stack behind
+  it, so a font that is not installed falls back cleanly. Choose a monospaced font, or terminals
+  will not line up.
+- **fontSize** is the terminal text size in pixels, from 10 to 28; the default is 15.
+
+Saving applies both at once, open terminals included. A value the cockpit cannot use (a name with
+quotes or semicolons, a size out of range) is explained on its field and not saved.
+
 Not covered: Monaspace's ligatures and "texture healing" come from the `calt` feature, which xterm
 does not apply across cells, so they show in the page's own text (the tree, the "Will run:" line)
 but not in the terminal. The font has no braille glyphs; those come from the fallback stack.
@@ -190,6 +206,30 @@ Group disclosure state survives reload. A split tab belongs to its first pane's
 directory; collapsing its group leaves the active terminal on screen. Server terminals
 stay in the separate **Servers** panel. Your own tmux server is never touched.
 Needs `tmux` installed.
+
+A reboot ends the tmux server, and every terminal with it. While terminals run, the cockpit server
+keeps a record of each one: its directory, its launcher, and the Claude Code conversation running in
+it, taken from the file Claude Code keeps in `~/.claude/sessions/` while it runs (read only for the
+cockpit's own terminals). The record is `$XDG_STATE_HOME/cw-cockpit/sessions.json`
+(`~/.local/state/cw-cockpit/sessions.json` by default, 0600). Every change to it is
+read-modify-write under a lock file, so the desktop app and a LAN server can share it. A record unseen
+for a month while a cockpit ran is dropped. A file that cannot be parsed is moved aside, never
+overwritten.
+
+After a reboot the saved tabs come back with a banner on each such pane. Pressing it starts the
+terminal again under the same name:
+- A Claude terminal resumes its conversation with `claude --resume <id>`, in the worktree it ran in,
+  without the launcher's `-w`. So does a plain terminal where Claude was started by hand.
+- Any other terminal starts its launcher again.
+- Launchers that ask for values at start are started from the directory menu instead.
+
+A terminal killed from the cockpit is forgotten. One whose shell you exit closes its pane, so nothing
+offers it again, and its record ages out. Records are never dropped just because a terminal is
+missing: a tmux that died looks the same.
+A shutdown that stops tmux while the app is open leaves the panes in place with the same banner. Only
+terminals that ran under a cockpit with this feature can be resumed. `COCKPIT_SESSION_RECORDS` and
+`COCKPIT_CLAUDE_SESSIONS` redirect the two paths. A cockpit on any tmux socket but the default one
+(every test) keeps no records unless they are set.
 
 Cockpit shows cw queues and attachable Claude background sessions. Claude's
 busy state is labeled **reported busy**: the feed does not verify model progress

@@ -9,6 +9,7 @@ import {
   moveItem,
   removeItem,
   removeUnsupported,
+  setAppearance,
   setItemId,
   setItemLabel,
   toText,
@@ -45,13 +46,13 @@ export function createEditorState(modeName) {
     path: "",
     exists: true,
     /** @type {import("../../lib/config-doc.js").Doc} */
-    doc: { root: "", default: "", items: [], extras: {} },
+    doc: { root: "", default: "", items: [], appearance: {}, extras: {} },
     /** @type {Map<string, string>} */
     argumentDrafts: new Map(),
     /** @type {Map<string, string>} */
     argumentErrors: new Map(),
     /** @type {import("../../lib/config-doc.js").Doc} */
-    baselineDoc: { root: "", default: "", items: [], extras: {} },
+    baselineDoc: { root: "", default: "", items: [], appearance: {}, extras: {} },
     baselineText: "",
     forceDirty: false, // an unreadable file was replaced by defaults: saving is meaningful even if nothing was edited
     epoch: 0, // bumped when the document is replaced wholesale (load, Revert)
@@ -244,6 +245,11 @@ export function createEditorState(modeName) {
       s.doc.default = id;
       s.notice = "";
       edited(true);
+    },
+    /** One appearance value (launchers only). @param {"fontFamily" | "fontSize"} key @param {string} text */
+    setAppearance(key, text) {
+      setAppearance(s.doc, key, text);
+      edited();
     },
 
     revert() {

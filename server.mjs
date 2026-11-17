@@ -14,7 +14,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -23,21 +23,14 @@ import { WebSocketServer } from "ws";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
-import {
-  commandAvailable,
-  createTmux,
-  listDir,
-  loadConfig,
-  RequestError,
-  resolveInRoot,
-  SESSION_RE,
-} from "./launcher.mjs";
-import { launcherSummaries } from "./launcher-summaries.mjs";
+import { createTmux, DEFAULT_TMUX_SOCKET, listDir, loadConfig, RequestError, SESSION_RE } from "./launcher.mjs";
 import { createPreviewApi } from "./preview-api.mjs";
 import { createPtyInput } from "./pty-input.mjs";
+import { recordsFor } from "./records-config.mjs";
 import { defaultServerConfigText, SERVER_CONFIG_SCHEMA, validateServerConfigText } from "./server-config.mjs";
 import { createServersApi } from "./servers-api.mjs";
 import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
+import { createTerminalsApi } from "./terminals-api.mjs";
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -57,7 +50,7 @@ const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
 const CONFIG_PATH = process.env.COCKPIT_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "config.json");
 const SERVER_CONFIG_PATH =
   process.env.COCKPIT_SERVER_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "servers.json");
-const TMUX_SOCKET = process.env.COCKPIT_TMUX_SOCKET ?? "cw-cockpit";
+const TMUX_SOCKET = process.env.COCKPIT_TMUX_SOCKET ?? DEFAULT_TMUX_SOCKET;
 const IS_LOOPBACK = HOST === "localhost" || HOST === "::1" || HOST.startsWith("127.");
 // A plain-terminal launch is a shell. Over the LAN that is one leaked token
 // away from a stranger's shell, so it is opt-in there.
@@ -206,6 +199,17 @@ const serversApi = createServersApi({
   requireShellAccess,
   sendJson,
 });
+const terminalsApi = createTerminalsApi({
+  configPath: CONFIG_PATH,
+  tmux,
+  ...recordsFor(process.env, TMUX_SOCKET),
+  shellAccess: SHELL_ACCESS,
+  readJson,
+  requireSameOriginJsonPost,
+  requireShellAccess,
+  sendJson,
+});
+terminalsApi.startRecording();
 const previewApi = createPreviewApi({
   getRoot: async () => (await loadConfig(CONFIG_PATH)).root,
   sendJson,
@@ -262,35 +266,16 @@ async function handleLauncherApi(req, res, url) {
       );
       sendJson(res, saved ? 200 : 400, { saved, ...validation });
     } else if (path === "/api/launchers") {
-      const cfg = await loadConfig(CONFIG_PATH);
-      const launchers = await launcherSummaries(cfg.launchers);
-      sendJson(res, 200, {
-        root: cfg.root,
-        // tmux records each session's directory as a realpath, so a UI that turns a session's
-        // directory back into a root-relative path needs to match this form as well.
-        rootReal: await realpath(cfg.root).catch(() => cfg.root),
-        default: cfg.default,
-        launchers,
-        warnings: cfg.warnings,
-        shellAccess: SHELL_ACCESS,
-        source: cfg.source,
-      });
+      await terminalsApi.launchers(req, res);
     } else if (path === "/api/tree") {
       const cfg = await loadConfig(CONFIG_PATH);
       sendJson(res, 200, await listDir(cfg.root, url.searchParams.get("path") ?? ""));
     } else if (path === "/api/terminals") {
-      sendJson(res, 200, { terminals: SHELL_ACCESS ? await tmux.list() : [] });
+      await terminalsApi.list(req, res);
+    } else if (path === "/api/terminals/resume") {
+      await terminalsApi.resume(req, res);
     } else if (path === "/api/launch") {
-      requireSameOriginJsonPost(req);
-      requireShellAccess();
-      const body = await readJson(req);
-      const cfg = await loadConfig(CONFIG_PATH);
-      const launcher = cfg.launchers.find((l) => l.id === body.launcher);
-      if (!launcher) throw new RequestError(`unknown launcher ${JSON.stringify(body.launcher)}`);
-      if (!(await commandAvailable(launcher.command)))
-        throw new RequestError(`${launcher.command?.[0] ?? launcher.label} was not found on PATH`);
-      const { abs } = await resolveInRoot(cfg.root, body.path ?? "");
-      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher, values: body.values }));
+      await terminalsApi.launch(req, res);
     } else if (path === "/api/config" && req.method !== "POST") {
       // The config defines what the launcher runs (and may hold env secrets): same gate as launching.
       requireShellAccess();
@@ -306,11 +291,7 @@ async function handleLauncherApi(req, res, url) {
       if (saved) sendJson(res, 200, { saved: true, ...validation });
       else sendJson(res, 400, { error: "config has problems; nothing was saved", saved: false, ...validation });
     } else if (path === "/api/terminals/kill") {
-      requireSameOriginJsonPost(req);
-      requireShellAccess();
-      const body = await readJson(req);
-      await tmux.kill(typeof body.name === "string" ? body.name : "");
-      sendJson(res, 200, { ok: true });
+      await terminalsApi.kill(req, res);
     } else {
       sendJson(res, 404, { error: "not found" });
     }
@@ -404,10 +385,12 @@ function attach(ws, kind, id, url) {
   };
   let stderr = "";
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-500)));
+  const attachEnded = kind === "tmux" ? terminalsApi.watchAttach(child.stdout, id) : null;
   child.stdout.on("data", (d) => ws.readyState === ws.OPEN && ws.send(d, { binary: true }));
-  child.on("exit", (code) => {
+  child.on("exit", async (code) => {
+    const serverGone = attachEnded && ws.readyState === ws.OPEN ? await attachEnded() : false;
     if (ws.readyState === ws.OPEN) {
-      ws.send(JSON.stringify({ type: "exit", code, stderr: stderr.trim() }));
+      ws.send(JSON.stringify({ type: "exit", code, stderr: stderr.trim(), serverGone }));
       ws.close();
     }
   });

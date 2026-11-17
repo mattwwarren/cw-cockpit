@@ -62,11 +62,14 @@ function suiteName() {
 }
 
 /**
- * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, env?: Record<string, string>}} [opts]
+ * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, stubs?: Record<string, string>, appearance?: object, env?: Record<string, string>}} [opts]
  * @returns {Promise<{
  *   app: import("playwright-core").ElectronApplication,
  *   page: import("playwright-core").Page,
  *   root: string,
+ *   configPath: string,
+ *   sessionRecords: string,
+ *   claudeSessions: string,
  *   tmuxSocket: string,
  *   tmux: (args: string[]) => string,
  *   shot: (name: string) => Promise<string>,
@@ -131,6 +134,8 @@ export async function launchCockpit(opts = {}) {
       COCKPIT_SERVER_CONFIG: home.servers,
       COCKPIT_TMUX_SOCKET: tmuxSocket,
       COCKPIT_USER_DATA: home.userData,
+      COCKPIT_SESSION_RECORDS: home.sessionRecords,
+      COCKPIT_CLAUDE_SESSIONS: home.claudeSessions,
       LANG: "C", // proves tmux is always run with -u
     };
     // A suite's own switches (e.g. COCKPIT_REMOTE_DEBUG_PORT). Never the isolation above: a
@@ -194,6 +199,9 @@ export async function launchCockpit(opts = {}) {
       app,
       page,
       root: home.workspace,
+      configPath: home.config,
+      sessionRecords: home.sessionRecords,
+      claudeSessions: home.claudeSessions,
       tmuxSocket,
       tmux: (args) => tmux(args).stdout,
       async shot(name) {

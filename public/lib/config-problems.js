@@ -3,6 +3,7 @@
 // The server stays the only validator; the one check made here is for environment variable rows,
 // which the saved JSON (an object) cannot express while they are being typed.
 
+import { APPEARANCE_KEYS } from "./appearance.js";
 import { MODES } from "./config-doc.js";
 import { ENV_NAME_RE } from "./identifiers.js";
 
@@ -45,6 +46,9 @@ function put(target, field, message) {
   target[field] = list;
 }
 
+// The General item's fields a problem can name: the root, the default launcher, each appearance key.
+const GENERAL_FIELD = new RegExp(`^(root|default|${APPEARANCE_KEYS.map((k) => `appearance\\.${k}`).join("|")})\\b`);
+
 /**
  * Places each server problem on the item and field it names; everything else is "general".
  * @param {string[]} problems
@@ -68,7 +72,7 @@ export function placeProblems(problems, doc, modeName) {
       result.items[item.key] ??= {};
       put(result.items[item.key] ?? {}, field, message);
     } else {
-      const field = /^(root|default|appearance\.fontFamily|appearance\.fontSize)\b/.exec(problem)?.[1] ?? "other";
+      const field = GENERAL_FIELD.exec(problem)?.[1] ?? "other";
       put(result.general, field, field === "other" ? tidy(problem) : tidy(problem.slice(field.length)));
     }
   }

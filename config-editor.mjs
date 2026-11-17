@@ -28,9 +28,9 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { appearanceProblems } from "./appearance.mjs";
 import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs";
+import { appearanceProblems } from "./public/lib/appearance.js";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
 /** @type {Record<string, unknown>} */

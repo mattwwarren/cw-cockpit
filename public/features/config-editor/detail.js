@@ -66,7 +66,7 @@ export function createDetail(editor, { onBack }) {
       // How the app draws its text (config.json `appearance`): applied when saved.
       const fontField = field({
         label: "Font",
-        hint: editor.s.hints.font,
+        hint: editor.s.hints.fontFamily,
         control: (id) =>
           textInput({
             id,

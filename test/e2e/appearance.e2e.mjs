@@ -1,11 +1,12 @@
 // The configured font and terminal text size (config.json `appearance`, UX-CONVENTIONS.md "Panes").
 //
 // Acceptance criteria:
-//  - A font family set in the config is the one font of the app's monospace text and of every
-//    terminal, with the bundled face behind it; a terminal text size sets the terminals' size.
+//  - A font family set in the config is the font of the app's monospace text and of every terminal,
+//    with the bundled face behind it; a terminal text size sets the terminals' size.
 //  - Both can be changed in the launcher editor's General item; on Save, open terminals take the new
-//    font and size at once, without a reload. Clearing them brings back the defaults.
-//  - A value the cockpit cannot use is explained on its field and nothing is saved.
+//    font and size at once and refit, without a reload, background tabs included. Clearing them
+//    brings back the defaults.
+//  - A value the cockpit cannot use is explained on its own field and nothing is saved.
 //  - The General item with its new fields passes the axe scan.
 
 import assert from "node:assert/strict";
@@ -17,7 +18,7 @@ import { launchCockpit } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
-/** The family and size an open terminal measures its cell with, and the tree's family. */
+/** The family, size and row count the active terminal draws with, and the tree's family. */
 const drawn = (/** @type {Cockpit} */ c) =>
   c.page.evaluate(() => {
     const probe = document.querySelector(".tabview.active .xterm-char-measure-element");
@@ -26,11 +27,32 @@ const drawn = (/** @type {Cockpit} */ c) =>
     return {
       term: style?.fontFamily ?? "",
       size: style?.fontSize ?? "",
+      rows: document.querySelectorAll(".tabview.active .xterm-rows > div").length,
       tree: tree ? getComputedStyle(tree).fontFamily : "",
     };
   });
 
-test("the configured font and terminal size apply everywhere, and change live from the editor", async () => {
+/** Opens the launcher editor on its General item; returns its Save button and the two fields. */
+async function general(/** @type {Cockpit} */ c) {
+  await c.page.locator("#treeconfig").click();
+  const dialog = c.page.getByRole("dialog", { name: "Launchers" });
+  await dialog.locator(".ce-item-name", { hasText: "General" }).first().click();
+  return {
+    save: dialog.getByRole("button", { name: "Save", exact: true }),
+    close: dialog.getByRole("button", { name: "Close", exact: true }),
+    font: dialog.getByLabel("Font", { exact: true }),
+    size: dialog.getByLabel("Terminal text size", { exact: true }),
+  };
+}
+
+/** The error text shown on a field (its own error list), once the field is marked invalid. */
+async function fieldError(/** @type {import("playwright-core").Locator} */ input) {
+  await until("the field to be marked invalid", async () => (await input.getAttribute("aria-invalid")) === "true");
+  const id = await input.getAttribute("id");
+  return (await input.page().locator(`#${id}-errors`).textContent()) ?? "";
+}
+
+test("a configured font and size reach the tree and every terminal", async () => {
   const c = await launchCockpit({
     workspaceDirs: ["alpha"],
     appearance: { fontFamily: "DejaVu Sans Mono", fontSize: 18 },
@@ -46,56 +68,72 @@ test("the configured font and terminal size apply everywhere, and change live fr
       );
     });
     await c.shot("configured-font");
-
-    // The editor's General item shows the values; change them and save.
-    await c.page.locator("#treeconfig").click();
-    const dialog = c.page.getByRole("dialog", { name: "Launchers" });
-    await dialog.locator(".ce-item-name", { hasText: "General" }).first().click();
-    const font = dialog.getByLabel("Font", { exact: true });
-    const size = dialog.getByLabel("Terminal text size", { exact: true });
+    const { font, size } = await general(c);
     assert.equal(await font.inputValue(), "DejaVu Sans Mono");
     assert.equal(await size.inputValue(), "18");
     await assertAccessible(c.page, "appearance-fields", { within: "dialog[open]" });
     await c.shot("appearance-fields");
+  } finally {
+    await c.close();
+  }
+});
 
-    // A size the cockpit cannot use is explained on its field, and Save stays off.
+test("a value the cockpit cannot use is explained on its own field, and nothing is saved", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha"], appearance: { fontSize: 18 } });
+  try {
+    const before = readFileSync(c.configPath, "utf8");
+    const { save, font, size } = await general(c);
+    await font.fill('Evil"; }');
+    assert.match(await fieldError(font), /plain name/);
     await size.fill("40");
-    await until("the size to be refused", async () => /from 10 to 28/.test((await dialog.textContent()) ?? ""));
-    assert.equal(await dialog.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    assert.match(await fieldError(size), /from 10 to 28/);
+    assert.equal(await save.isDisabled(), true);
+    assert.equal(readFileSync(c.configPath, "utf8"), before, "the file is untouched");
     await c.shot("appearance-invalid");
+  } finally {
+    await c.close();
+  }
+});
 
-    // Cleared: the defaults come back in the open terminal, without a reload.
-    await font.fill("");
-    await size.fill("");
-    await until("Save to enable", async () => dialog.getByRole("button", { name: "Save", exact: true }).isEnabled());
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+test("saved changes apply at once to open terminals, background tabs included; clearing restores the defaults", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha", "beta"] });
+  try {
+    await openShell(c, "alpha");
+    await openShell(c, "beta"); // alpha's terminal is now in a background tab
+    await until("the defaults", async () => (await drawn(c)).size === "15px");
+    const rowsBefore = (await drawn(c)).rows;
+
+    const editor = await general(c);
+    await editor.font.fill("DejaVu Sans Mono");
+    await editor.size.fill("12");
+    await until("Save to enable", () => editor.save.isEnabled());
+    await editor.save.click();
     await until(
-      "the cleared block to leave the file",
-      () => !("appearance" in JSON.parse(readFileSync(c.configPath, "utf8"))),
+      "the values to be saved",
+      () => JSON.parse(readFileSync(c.configPath, "utf8")).appearance?.fontSize === 12,
     );
-    await until("the defaults in the open terminal", async () => {
+    await until("the open terminal to take them and refit", async () => {
+      const d = await drawn(c);
+      return d.size === "12px" && /^"?DejaVu Sans Mono"?,/.test(d.term) && d.rows > rowsBefore;
+    });
+    await c.shot("changed-live");
+
+    // The background tab's terminal took them too, with no reload.
+    await editor.close.click();
+    await c.page.keyboard.press("Control+1");
+    await until("the background terminal to have them", async () => (await drawn(c)).size === "12px");
+
+    // Cleared: the defaults come back.
+    const again = await general(c);
+    await again.font.fill("");
+    await again.size.fill("");
+    await until("Save to enable", () => again.save.isEnabled());
+    await again.save.click();
+    await until("the block to leave the file", () => !("appearance" in JSON.parse(readFileSync(c.configPath, "utf8"))));
+    await until("the defaults again", async () => {
       const d = await drawn(c);
       return d.size === "15px" && /^"?Monaspace Neon"?,/.test(d.term) && /^"?Monaspace Neon"?,/.test(d.tree);
     });
-
-    // Set again in the editor (still open after Save): applied live.
-    await font.fill("DejaVu Sans Mono");
-    await size.fill("13");
-    await until("Save to enable", async () => dialog.getByRole("button", { name: "Save", exact: true }).isEnabled());
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await until(
-      "the new values to be saved",
-      () => JSON.parse(readFileSync(c.configPath, "utf8")).appearance?.fontSize === 13,
-    );
-    assert.deepEqual(JSON.parse(readFileSync(c.configPath, "utf8")).appearance, {
-      fontFamily: "DejaVu Sans Mono",
-      fontSize: 13,
-    });
-    await until("the new font and size in the open terminal", async () => {
-      const d = await drawn(c);
-      return d.size === "13px" && /^"?DejaVu Sans Mono"?,/.test(d.term);
-    });
-    await c.shot("changed-live");
   } finally {
     await c.close();
   }

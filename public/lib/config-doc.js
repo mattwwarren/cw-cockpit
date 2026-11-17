@@ -2,6 +2,7 @@
 // read from and written back to the saved JSON, and the list operations (add, duplicate, remove,
 // reorder, rename). Pure: no DOM, no network. Validation stays on the server (config-editor.mjs).
 
+import { APPEARANCE_KEYS } from "./appearance.js";
 import { CONFIG_SAVED_EVENT, SERVER_CONFIG_SAVED_EVENT } from "./events.js";
 import { ID_MAX_LENGTH } from "./identifiers.js";
 import { isObject } from "./values.js";
@@ -14,12 +15,13 @@ const DEFAULT_ROOT = "~/workspace";
  *   key: string, id: string, label: string, command: string[] | null, env: EnvRow[], path: string,
  *   idAuto: boolean, extras: Record<string, unknown>,
  * }} Item
- * @typedef {{ root: string, default: string, items: Item[], extras: Record<string, unknown> }} Doc
+ * @typedef {{ root: string, default: string, items: Item[], appearance: Record<string, unknown>, extras: Record<string, unknown> }} Doc
+ *   `appearance`: the launcher config's appearance block as written (lib/appearance.js); empty when absent.
  * @typedef {{ id: string, label: string, menu: string, command: string[], env?: Record<string, string>, path?: string }} Preset
  * @typedef {"launchers" | "servers"} ModeName
  * @typedef {{
  *   collection: string, noun: string, plural: string, title: string, endpoint: string, savedEvent: string,
- *   topKeys: string[], itemKeys: string[], hasDefault: boolean, allowShell: boolean, minItems: number,
+ *   topKeys: string[], itemKeys: string[], hasDefault: boolean, hasAppearance: boolean, allowShell: boolean, minItems: number,
  *   presets: Preset[],
  * }} Mode
  */
@@ -33,9 +35,10 @@ export const MODES = {
     title: "Launchers",
     endpoint: "/api/config",
     savedEvent: CONFIG_SAVED_EVENT,
-    topKeys: ["root", "default", "launchers", "appearance"],
+    topKeys: ["root", "default", "launchers"],
     itemKeys: ["id", "label", "command", "env"],
     hasDefault: true,
+    hasAppearance: true,
     allowShell: true,
     minItems: 1,
     presets: [
@@ -64,6 +67,7 @@ export const MODES = {
     topKeys: ["$schema", "root", "servers"],
     itemKeys: ["id", "label", "command", "env", "path"],
     hasDefault: false,
+    hasAppearance: false,
     allowShell: false,
     minItems: 0,
     presets: [
@@ -191,6 +195,9 @@ export function hydrate(raw, modeName) {
   let root = DEFAULT_ROOT;
   if (typeof source.root === "string") root = source.root;
   else if (source.root !== undefined) notes.push("root");
+  /** @type {Record<string, unknown>} */
+  let appearance = {};
+  if (mode.hasAppearance && isObject(source.appearance)) appearance = { ...source.appearance };
   let def = items[0]?.id ?? "";
   if (mode.hasDefault) {
     if (typeof source.default === "string") def = source.default;
@@ -199,9 +206,11 @@ export function hydrate(raw, modeName) {
   /** @type {Record<string, unknown>} */
   const extras = {};
   for (const [k, v] of Object.entries(source)) {
+    // An appearance that is not an object stays an extra: unsupported, so the editor offers to remove it.
+    if (k === "appearance" && mode.hasAppearance && isObject(v)) continue;
     if (k !== "root" && k !== "default" && k !== mode.collection) extras[k] = v;
   }
-  return { doc: { root, default: mode.hasDefault ? def : "", items, extras }, notes };
+  return { doc: { root, default: mode.hasDefault ? def : "", items, appearance, extras }, notes };
 }
 
 /** @param {EnvRow[]} rows  rows with a name, in order; a repeated name keeps its last value */
@@ -233,6 +242,7 @@ export function toDocument(doc, modeName) {
   out.root = doc.root;
   if (mode.hasDefault) out.default = doc.default;
   out[mode.collection] = doc.items.map((item) => itemDocument(item, mode));
+  if (mode.hasAppearance && Object.keys(doc.appearance).length) out.appearance = { ...doc.appearance };
   for (const [k, v] of Object.entries(doc.extras)) if (!(k in out)) out[k] = v;
   return out;
 }
@@ -249,13 +259,18 @@ export function unsupportedPaths(doc, modeName) {
   const mode = MODES[modeName];
   const top = Object.keys(doc.extras).filter((k) => !mode.topKeys.includes(k));
   const items = doc.items.flatMap((item, i) => Object.keys(item.extras).map((k) => `${mode.collection}[${i}].${k}`));
-  return [...top, ...items];
+  const look = Object.keys(doc.appearance)
+    .filter((k) => !APPEARANCE_KEYS.includes(/** @type {any} */ (k)))
+    .map((k) => `appearance.${k}`);
+  return [...top, ...look, ...items];
 }
 
 /** Drops the settings `unsupportedPaths` lists. @param {Doc} doc @param {ModeName} modeName */
 export function removeUnsupported(doc, modeName) {
   const mode = MODES[modeName];
   for (const k of Object.keys(doc.extras)) if (!mode.topKeys.includes(k)) delete doc.extras[k];
+  for (const k of Object.keys(doc.appearance))
+    if (!APPEARANCE_KEYS.includes(/** @type {any} */ (k))) delete doc.appearance[k];
   for (const item of doc.items) item.extras = {};
 }
 
@@ -346,24 +361,19 @@ export function setItemLabel(doc, item, label, modeName) {
 }
 
 /**
- * Sets one `appearance` value (launchers mode). Blank removes it, and an empty block is removed, so
- * the file only ever holds what was set. A whole number is stored as a number; anything else as the
- * typed text, for the server's validation to explain.
- * @param {Doc} doc @param {"fontFamily" | "fontSize"} key @param {string} text
+ * Sets one appearance value (launchers mode). Blank removes it, so the file only ever holds what was
+ * set. A whole number is stored as a number; anything else as the typed text, for the validator to
+ * explain on its field.
+ * @param {Doc} doc @param {import("./appearance.js").AppearanceKey} key @param {string} text
  */
 export function setAppearance(doc, key, text) {
   const value = text.trim();
-  /** @type {Record<string, unknown>} */
-  const block = isObject(doc.extras.appearance) ? { ...doc.extras.appearance } : {};
-  if (!value) delete block[key];
-  else block[key] = key === "fontSize" && /^\d+$/.test(value) ? Number(value) : value;
-  if (Object.keys(block).length) doc.extras.appearance = block;
-  else delete doc.extras.appearance;
+  if (!value) delete doc.appearance[key];
+  else doc.appearance[key] = key === "fontSize" && /^\d+$/.test(value) ? Number(value) : value;
 }
 
-/** The text an appearance field shows. @param {Doc} doc @param {"fontFamily" | "fontSize"} key */
+/** The text an appearance field shows. @param {Doc} doc @param {import("./appearance.js").AppearanceKey} key */
 export function appearanceText(doc, key) {
-  const block = doc.extras.appearance;
-  const value = isObject(block) ? block[key] : undefined;
+  const value = doc.appearance[key];
   return value === undefined || value === null ? "" : String(value);
 }

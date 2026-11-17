@@ -5,7 +5,7 @@
 
 import { isObject } from "./values.js";
 
-/** @typedef {"root" | "default" | "id" | "label" | "program" | "path" | "font" | "fontSize"} HintName */
+/** @typedef {"root" | "default" | "id" | "label" | "program" | "path" | "fontFamily" | "fontSize"} HintName */
 
 /** @type {Record<HintName, string>} */
 export const FALLBACK_HINTS = {
@@ -15,7 +15,7 @@ export const FALLBACK_HINTS = {
   label: "Shown in menus. Leave blank to use the ID.",
   program: "The configured argv runs directly, without shell expansion.",
   path: "Relative to the workspace root. Leave blank to use the root itself.",
-  font: "One font for all text, terminals included. Leave blank for the bundled font.",
+  fontFamily: "The font of the app's fixed-width text and every terminal. Leave blank for the bundled font.",
   fontSize: "Terminal text size in pixels (10 to 28). Leave blank for 15.",
 };
 
@@ -28,8 +28,8 @@ export function hintsFrom(schema, collection) {
   const props = isObject(schema) && isObject(schema.properties) ? schema.properties : {};
   const items = isObject(props[collection]) ? props[collection].items : undefined;
   const itemProps = isObject(items) && isObject(items.properties) ? items.properties : {};
-  const look = props.appearance;
-  const lookProps = isObject(look) && isObject(look.properties) ? look.properties : {};
+  const appearance = props.appearance;
+  const appearanceProps = isObject(appearance) && isObject(appearance.properties) ? appearance.properties : {};
   /** @param {unknown} node @param {HintName} name */
   const pick = (node, name) =>
     isObject(node) && typeof node.description === "string" && node.description.trim()
@@ -42,7 +42,7 @@ export function hintsFrom(schema, collection) {
     label: pick(itemProps.label, "label"),
     program: pick(itemProps.command, "program"),
     path: pick(itemProps.path, "path"),
-    font: pick(lookProps.fontFamily, "font"),
-    fontSize: pick(lookProps.fontSize, "fontSize"),
+    fontFamily: pick(appearanceProps.fontFamily, "fontFamily"),
+    fontSize: pick(appearanceProps.fontSize, "fontSize"),
   };
 }

@@ -112,6 +112,7 @@ export function createTerminalsApi({
   /** The configured launchers, with whether each is installed here. @param {IncomingMessage} _req @param {ServerResponse} res */
   async function launchers(_req, res) {
     const cfg = await loadConfig(configPath);
+    const look = await readAppearance(configPath);
     sendJson(res, 200, {
       root: cfg.root,
       // tmux records each session's directory as a realpath, so a UI that turns a session's
@@ -119,10 +120,10 @@ export function createTerminalsApi({
       rootReal: await realpath(cfg.root).catch(() => cfg.root),
       default: cfg.default,
       launchers: await launcherSummaries(cfg.launchers),
-      warnings: cfg.warnings,
+      warnings: [...cfg.warnings, ...look.problems],
       shellAccess,
       source: cfg.source,
-      appearance: await readAppearance(configPath),
+      appearance: look.appearance,
     });
   }
 

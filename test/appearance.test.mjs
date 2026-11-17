@@ -1,12 +1,27 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { appearanceProblems, cleanAppearance, readAppearance } from "../appearance.mjs";
-import { validateConfigText } from "../config-editor.mjs";
-import { fontStack, termSize } from "../public/lib/appearance.js";
-import { appearanceText, hydrate, setAppearance, toDocument } from "../public/lib/config-doc.js";
+import { readAppearance } from "../appearance.mjs";
+import { CONFIG_SCHEMA, validateConfigText } from "../config-editor.mjs";
+import {
+  appearanceProblems,
+  cleanAppearance,
+  FONT_FAMILY_RE,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  fontStack,
+  termSize,
+} from "../public/lib/appearance.js";
+import {
+  appearanceText,
+  hydrate,
+  removeUnsupported,
+  setAppearance,
+  toDocument,
+  unsupportedPaths,
+} from "../public/lib/config-doc.js";
 import { hintsFrom } from "../public/lib/config-hints.js";
 import { placeProblems } from "../public/lib/config-problems.js";
 
@@ -14,75 +29,109 @@ const tmp = mkdtempSync(join(tmpdir(), "appearance-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const config = (/** @type {unknown} */ appearance) =>
   JSON.stringify({ root: "~/workspace", default: "c", launchers: [{ id: "c", command: ["claude"] }], appearance });
+const HOSTILE = ['Evil"; } body { display: none', "a;b", "x\\", "{x}", "", " Fira", "x".repeat(70)];
 
-test("cleanAppearance keeps a plain font name and a size in range, and drops anything else", () => {
-  assert.deepEqual(cleanAppearance({ fontFamily: " JetBrains Mono ", fontSize: 18 }), {
+test("the schema states the same rules the code enforces", () => {
+  const props = /** @type {any} */ (CONFIG_SCHEMA).properties.appearance.properties;
+  assert.equal(props.fontFamily.pattern, FONT_FAMILY_RE.source);
+  assert.equal(props.fontSize.minimum, FONT_SIZE_MIN);
+  assert.equal(props.fontSize.maximum, FONT_SIZE_MAX);
+});
+
+test("cleanAppearance keeps a plain font name and a size in range, boundaries included, and drops the rest", () => {
+  assert.deepEqual(cleanAppearance({ fontFamily: "JetBrains Mono", fontSize: 18 }), {
     fontFamily: "JetBrains Mono",
     fontSize: 18,
   });
-  for (const fontFamily of ['Evil"; } body { color: red', "a;b", "", 3, "x".repeat(70)])
-    assert.equal(cleanAppearance({ fontFamily }).fontFamily, null, JSON.stringify(fontFamily));
+  for (const fontSize of [FONT_SIZE_MIN, FONT_SIZE_MAX]) assert.equal(cleanAppearance({ fontSize }).fontSize, fontSize);
+  for (const fontFamily of [...HOSTILE, 3, null]) assert.equal(cleanAppearance({ fontFamily }).fontFamily, null);
   for (const fontSize of [9, 29, 15.5, "15", null]) assert.equal(cleanAppearance({ fontSize }).fontSize, null);
   assert.deepEqual(cleanAppearance(undefined), { fontFamily: null, fontSize: null });
 });
 
-test("readAppearance reads the config file's block, and nothing from a missing or broken file", async () => {
+test("readAppearance serves only clean values and reports the rest; a broken file gives the defaults", async () => {
   const file = join(tmp, "config.json");
   writeFileSync(file, config({ fontFamily: "Fira Code", fontSize: 16 }));
-  assert.deepEqual(await readAppearance(file), { fontFamily: "Fira Code", fontSize: 16 });
+  assert.deepEqual(await readAppearance(file), { appearance: { fontFamily: "Fira Code", fontSize: 16 }, problems: [] });
+  writeFileSync(file, config({ fontFamily: HOSTILE[0], fontSize: 99 }));
+  const hostile = await readAppearance(file);
+  assert.deepEqual(hostile.appearance, { fontFamily: null, fontSize: null }, "nothing hostile is served");
+  assert.equal(hostile.problems.length, 2);
   writeFileSync(file, "{ nope");
-  assert.deepEqual(await readAppearance(file), { fontFamily: null, fontSize: null });
-  assert.deepEqual(await readAppearance(join(tmp, "missing.json")), { fontFamily: null, fontSize: null });
+  assert.deepEqual(await readAppearance(file), { appearance: { fontFamily: null, fontSize: null }, problems: [] });
+  assert.deepEqual((await readAppearance(join(tmp, "missing.json"))).problems, []);
 });
 
-test("the config validator explains a bad appearance and accepts a good one", async () => {
+test("the config validator explains a bad appearance and accepts good ones, boundaries included", async () => {
   assert.deepEqual(appearanceProblems(undefined), []);
-  assert.deepEqual((await validateConfigText(config({ fontFamily: "Fira Code", fontSize: 16 }))).problems, []);
-  const bad = await validateConfigText(config({ fontFamily: "a;b", fontSize: 99, colour: "red" }));
+  for (const fontSize of [FONT_SIZE_MIN, FONT_SIZE_MAX])
+    assert.deepEqual((await validateConfigText(config({ fontFamily: "Fira Code", fontSize }))).problems, []);
+  const bad = await validateConfigText(config({ fontFamily: 'x"y', fontSize: 99, colour: "red" }));
   assert.equal(bad.ok, false);
   assert.deepEqual(bad.problems, [
     'appearance: unknown key "colour" (expected fontFamily, fontSize)',
     "appearance.fontFamily: use the font's plain name: letters, digits, spaces, “.”, “_” and “-”",
     "appearance.fontSize: a whole number of pixels from 10 to 28",
   ]);
+  assert.equal((await validateConfigText(config({ fontFamily: null }))).ok, false, "null is not a name");
   assert.deepEqual(appearanceProblems("big"), ["appearance: must be an object with fontFamily and fontSize"]);
 });
 
-test("the page's tokens: the configured family first, the bundled stack behind it", () => {
-  const token = ' "Monaspace Neon", ui-monospace, "DejaVu Sans Mono", monospace ';
-  assert.equal(
-    fontStack("Fira Code", token),
-    '"Fira Code", "Monaspace Neon", ui-monospace, "DejaVu Sans Mono", monospace',
-  );
+test("the page's values: the configured family first, then the token; never a hostile one", () => {
+  const token = ' "Monaspace Neon", ui-monospace, monospace ';
+  assert.equal(fontStack("Fira Code", token), '"Fira Code", "Monaspace Neon", ui-monospace, monospace');
+  assert.equal(fontStack("Fira Code", "  "), '"Fira Code"', "a blank token leaves no trailing comma");
+  for (const family of HOSTILE) assert.equal(fontStack(family, token), null, JSON.stringify(family));
   assert.equal(fontStack(null, token), null);
   assert.equal(termSize(18), "18px");
+  assert.equal(termSize(99), null);
   assert.equal(termSize(null), null);
 });
 
-test("the editor sets and clears appearance values, and drops an emptied block from the file", () => {
-  const { doc } = hydrate(JSON.parse(config(undefined)), "launchers");
+test("the editor sets and clears appearance values, keeps other settings, and drops an emptied block", () => {
+  const { doc } = hydrate({ ...JSON.parse(config(undefined)), $schema: "x" }, "launchers");
   setAppearance(doc, "fontFamily", "  Fira Code ");
   setAppearance(doc, "fontSize", "16");
   assert.equal(appearanceText(doc, "fontFamily"), "Fira Code");
-  assert.deepEqual(toDocument(doc, "launchers").appearance, { fontFamily: "Fira Code", fontSize: 16 });
+  const saved = toDocument(doc, "launchers");
+  assert.deepEqual(saved.appearance, { fontFamily: "Fira Code", fontSize: 16 });
+  assert.equal(saved.$schema, "x", "other settings are kept");
   setAppearance(doc, "fontSize", "16px");
-  assert.deepEqual(
-    toDocument(doc, "launchers").appearance,
-    { fontFamily: "Fira Code", fontSize: "16px" },
-    "kept as typed, for the validator",
-  );
+  assert.deepEqual(toDocument(doc, "launchers").appearance, { fontFamily: "Fira Code", fontSize: "16px" }, "as typed");
   setAppearance(doc, "fontFamily", "");
   setAppearance(doc, "fontSize", " ");
   assert.equal("appearance" in toDocument(doc, "launchers"), false);
 });
 
-test("appearance problems land on their fields, and the hints come from the schema", async () => {
-  const { doc } = hydrate(JSON.parse(config({ fontSize: 99 })), "launchers");
-  const placed = placeProblems(["appearance.fontSize: a whole number of pixels from 10 to 28"], doc, "launchers");
-  assert.deepEqual(Object.keys(placed.general), ["appearance.fontSize"]);
-  const { readFileSync } = await import("node:fs");
+test("unknown appearance settings are offered for removal, not a dead end", () => {
+  const { doc } = hydrate(JSON.parse(config({ fontSize: 16, colour: "red" })), "launchers");
+  assert.deepEqual(unsupportedPaths(doc, "launchers"), ["appearance.colour"]);
+  removeUnsupported(doc, "launchers");
+  assert.deepEqual(toDocument(doc, "launchers").appearance, { fontSize: 16 });
+  const { doc: notObject } = hydrate(JSON.parse(config("big")), "launchers");
+  assert.deepEqual(unsupportedPaths(notObject, "launchers"), ["appearance"]);
+  removeUnsupported(notObject, "launchers");
+  assert.equal("appearance" in toDocument(notObject, "launchers"), false);
+});
+
+test("appearance problems land on their own fields, with their message", () => {
+  const { doc } = hydrate(JSON.parse(config({ fontFamily: "a;b", fontSize: 99 })), "launchers");
+  const placed = placeProblems(
+    [
+      "appearance.fontFamily: use the font's plain name: letters, digits, spaces, “.”, “_” and “-”",
+      "appearance.fontSize: a whole number of pixels from 10 to 28",
+    ],
+    doc,
+    "launchers",
+  );
+  assert.deepEqual(Object.keys(placed.general).sort(), ["appearance.fontFamily", "appearance.fontSize"]);
+  assert.match(placed.general["appearance.fontFamily"]?.[0] ?? "", /plain name/);
+  assert.match(placed.general["appearance.fontSize"]?.[0] ?? "", /from 10 to 28/);
+});
+
+test("the hints come from the schema", () => {
   const schema = JSON.parse(readFileSync(new URL("../config.schema.json", import.meta.url), "utf8"));
   const hints = hintsFrom(schema, "launchers");
-  assert.match(hints.font, /installed name/);
+  assert.match(hints.fontFamily, /installed name/);
   assert.match(hints.fontSize, /10 to 28/);
 });

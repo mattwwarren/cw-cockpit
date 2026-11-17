@@ -41,7 +41,12 @@ function clocked(file = freshFile()) {
   const clock = { now: 1_000_000 };
   /** @type {string[]} */
   const logs = [];
-  return { clock, logs, file, records: createSessionRecords({ file, now: () => clock.now, log: (m) => logs.push(m) }) };
+  return {
+    clock,
+    logs,
+    file,
+    records: createSessionRecords({ file, now: () => clock.now, log: (m) => logs.push(m), lockWaitMs: 100 }),
+  };
 }
 
 test("records each live terminal and its conversation, privately, and lists them once ended", async () => {
@@ -268,4 +273,41 @@ test("a lock file with no readable holder counts as abandoned only once it is ol
   utimesSync(`${file}.lock`, old, old);
   await records.observe([term({ name: "cockpit-proj-0002" })], none);
   assert.equal(existsSync(`${file}.lock`), false);
+});
+
+test("a young lock file with no readable holder (being created) is waited for, never broken", async () => {
+  const { records, file } = clocked();
+  await records.observe([term()], none);
+  writeFileSync(`${file}.lock`, "");
+  await assert.rejects(records.observe([term({ name: "cockpit-proj-0002" })], none), /held by another cockpit/);
+  assert.equal(existsSync(`${file}.lock`), true, "left in place");
+  rmSync(`${file}.lock`);
+});
+
+test("a lock older than any real hold is abandoned whatever its pid (a reboot reused it)", async () => {
+  const { records, file } = clocked();
+  await records.observe([term()], none);
+  writeFileSync(`${file}.lock`, `${process.pid} from-before-a-reboot`);
+  const old = new Date(Date.now() - 5 * 60_000);
+  utimesSync(`${file}.lock`, old, old);
+  await records.observe([term({ name: "cockpit-proj-0002" })], none);
+  assert.equal((await records.ended(new Set())).length, 2);
+});
+
+test("a write releases only its own lock", async () => {
+  const file = freshFile();
+  let steal = false;
+  const records = createSessionRecords({
+    file,
+    lockWaitMs: 100,
+    now: () => {
+      // Runs inside the write, while the lock is held: another holder replaces it (as a takeover would).
+      if (steal) writeFileSync(`${file}.lock`, "4242 another-holder");
+      return 1_000_000;
+    },
+  });
+  await records.observe([term()], none);
+  steal = true;
+  await records.observe([term({ name: "cockpit-proj-0002" })], none);
+  assert.equal(readFileSync(`${file}.lock`, "utf8"), "4242 another-holder", "not removed by the old holder");
 });

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -88,24 +88,26 @@ test("a file started within tmux's one-second rounding of the session counts; ol
   assert.equal(await read(null), 1, "no created time: not judged stale");
 });
 
-test("trusted: an answer that can say a conversation is gone, and one that cannot", async () => {
-  const trusted = async (/** @type {string} */ dir) =>
-    (await readClaudeSessions(live, { dir, isAlive: alive })).trusted;
-  assert.equal(await trusted(sessionsDir({ "4242.json": interactive })), true);
-  assert.equal(await trusted(sessionsDir({ "1.json": background })), true, "files understood, none for us");
-  assert.equal(await trusted(sessionsDir({})), true, "no Claude running anywhere");
-  assert.equal(await trusted(join(tmp, "missing")), true, "no Claude Code here");
-  assert.equal(
-    await trusted(sessionsDir({ "1.json": { pid: 1, id: "renamed-field" }, "2.json": "{ nope" })),
-    false,
-    "files none of which this reader understands: a format change",
-  );
-  const unreadable = sessionsDir({ "4242.json": interactive });
-  const { chmodSync } = await import("node:fs");
-  chmodSync(unreadable, 0o000);
-  try {
-    if (process.getuid?.() !== 0) assert.equal(await trusted(unreadable), false, "a directory that cannot be read");
-  } finally {
-    chmodSync(unreadable, 0o700);
-  }
+test("trusted only when the read found a live conversation: proof it still works here", (t) => {
+  const trusted = async (/** @type {string} */ dir, isAlive = alive) =>
+    (await readClaudeSessions(live, { dir, isAlive })).trusted;
+  return (async () => {
+    assert.equal(await trusted(sessionsDir({ "4242.json": interactive })), true);
+    assert.equal(await trusted(sessionsDir({ "1.json": background })), false, "files, none for our terminals");
+    assert.equal(await trusted(sessionsDir({})), false, "no Claude running anywhere");
+    assert.equal(await trusted(join(tmp, "missing")), false, "no directory (or a moved one)");
+    assert.equal(await trusted(sessionsDir({ "1.json": { pid: 1, id: "renamed-field" } })), false, "a format change");
+    assert.equal(await trusted(sessionsDir({ "4242.json": interactive }), () => false), false, "pids not visible here");
+    if (process.getuid?.() === 0) {
+      t.skip("root reads any directory");
+      return;
+    }
+    const unreadable = sessionsDir({ "4242.json": interactive });
+    chmodSync(unreadable, 0o000);
+    try {
+      assert.equal(await trusted(unreadable), false, "a directory that cannot be read");
+    } finally {
+      chmodSync(unreadable, 0o700);
+    }
+  })();
 });

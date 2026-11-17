@@ -34,7 +34,9 @@ const CLAUDE_GRACE_MS = 5 * 60 * 1000;
 const TOMBSTONE_MS = 60 * 60 * 1000;
 // A lock whose holder's pid cannot be read (a crash mid-create) counts as abandoned after this long.
 const LOCK_UNREADABLE_MS = 10_000;
-const LOCK_WAIT_MS = 3000;
+// A lock is held for milliseconds. One older than this is abandoned whatever its pid says: the file
+// survives a reboot, and the pid of a holder that died then may belong to another process now.
+const LOCK_MAX_HOLD_MS = 60_000;
 
 /** @typedef {import("./claude-sessions.mjs").ClaudeLink} ClaudeLink */
 /**
@@ -87,9 +89,14 @@ function pidDead(pid) {
 /**
  * The records file. `file: null` keeps nothing (a server on a test's tmux socket that was given no
  * file of its own): `enabled` is false, reads are empty, writes are dropped.
- * @param {{ file: string | null, now?: () => number, log?: (message: string) => void }} opts
+ * @param {{ file: string | null, now?: () => number, log?: (message: string) => void, lockWaitMs?: number }} opts
  */
-export function createSessionRecords({ file, now = Date.now, log = (m) => console.error(`cw-cockpit: ${m}`) }) {
+export function createSessionRecords({
+  file,
+  now = Date.now,
+  log = (m) => console.error(`cw-cockpit: ${m}`),
+  lockWaitMs = 3000,
+}) {
   let queue = Promise.resolve();
 
   /**
@@ -130,42 +137,73 @@ export function createSessionRecords({ file, now = Date.now, log = (m) => consol
   }
 
   /**
+   * Creates `path` exclusively holding `content`. False when it already exists. A failed write
+   * leaves no file behind (an empty lock would block every writer).
+   * @param {string} path @param {string} content
+   */
+  async function createExclusive(path, content) {
+    /** @type {import("node:fs/promises").FileHandle} */
+    let handle;
+    try {
+      handle = await open(path, "wx", 0o600);
+    } catch (err) {
+      if (errCode(err) === "EEXIST") return false;
+      throw err;
+    }
+    try {
+      await handle.writeFile(content);
+    } catch (err) {
+      await handle.close();
+      await rm(path, { force: true });
+      throw err;
+    } finally {
+      await handle.close().catch(() => {});
+    }
+    return true;
+  }
+
+  /** Whether the lock (or takeover) file at `path` was left by a process that is gone. @param {string} path */
+  async function abandoned(path) {
+    const held = await readFile(path, "utf8").catch(() => null);
+    if (held === null) return { gone: false, held };
+    const age = await stat(path).then(
+      (s) => Date.now() - s.mtimeMs,
+      () => 0,
+    );
+    if (age > LOCK_MAX_HOLD_MS) return { gone: true, held };
+    const pid = Number(held.split(" ")[0]);
+    if (Number.isInteger(pid) && pid > 0) return { gone: pidDead(pid), held };
+    return { gone: age > LOCK_UNREADABLE_MS, held };
+  }
+
+  /**
    * Takes the lock file: created exclusively, holding this process's pid and a token. A lock whose
-   * holder is dead is taken over by renaming it away (only one waiter can win that rename).
+   * holder is dead is removed by one waiter at a time (under a `.takeover` file of its own), and only
+   * if it still holds what that waiter judged dead, so a live lock is never broken.
    * @param {string} path
    * @returns {Promise<() => Promise<void>>} unlock: removes the lock only while it is still ours
    */
   async function lock(path) {
     const token = `${process.pid} ${randomBytes(8).toString("hex")}`;
-    const deadline = Date.now() + LOCK_WAIT_MS;
+    const takeover = `${path}.takeover`;
+    const deadline = Date.now() + lockWaitMs;
     for (;;) {
-      try {
-        const handle = await open(path, "wx", 0o600);
-        await handle.writeFile(token);
-        await handle.close();
+      if (await createExclusive(path, token)) {
         return async () => {
           if ((await readFile(path, "utf8").catch(() => "")) === token) await rm(path, { force: true });
         };
-      } catch (err) {
-        if (errCode(err) !== "EEXIST") throw err;
       }
-      const held = await readFile(path, "utf8").catch(() => null);
-      const pid = Number(held?.split(" ")[0]);
-      const age = await stat(path).then(
-        (s) => Date.now() - s.mtimeMs,
-        () => 0,
-      );
-      const abandoned = Number.isInteger(pid) && pid > 0 ? pidDead(pid) : age > LOCK_UNREADABLE_MS;
-      if (abandoned) {
-        const away = `${path}.stale-${randomBytes(4).toString("hex")}`;
-        if (
-          await rename(path, away).then(
-            () => true,
-            () => false,
-          )
-        )
-          await rm(away, { force: true });
-      } else if (Date.now() > deadline) throw new Error(`${path} is held by another cockpit`);
+      const judged = await abandoned(path);
+      if (judged.gone && (await createExclusive(takeover, token))) {
+        try {
+          if ((await readFile(path, "utf8").catch(() => null)) === judged.held) await rm(path, { force: true });
+        } finally {
+          await rm(takeover, { force: true });
+        }
+        continue;
+      }
+      if (judged.gone && (await abandoned(takeover)).gone) await rm(takeover, { force: true });
+      else if (Date.now() > deadline) throw new Error(`${path} is held by another cockpit`);
       else await new Promise((resolve) => setTimeout(resolve, 25));
     }
   }
@@ -289,5 +327,5 @@ export function createSessionRecords({ file, now = Date.now, log = (m) => consol
       .map(([name, r]) => ({ name, dir: r.dir, label: r.label, claude: r.claude !== null }));
   }
 
-  return { enabled: file !== null, observe, forget, get, ended };
+  return { enabled: file !== null, file, observe, forget, get, ended };
 }

@@ -39,6 +39,7 @@ const RECORD_EVERY_MS = 10_000;
  * @param {(req: IncomingMessage) => void} deps.requireSameOriginJsonPost
  * @param {() => void} deps.requireShellAccess
  * @param {(res: ServerResponse, status: number, body: unknown) => void} deps.sendJson
+ * @param {number} [deps.drainMs]  how long an ended attach's output may take to drain
  */
 export function createTerminalsApi({
   configPath,
@@ -50,6 +51,7 @@ export function createTerminalsApi({
   requireSameOriginJsonPost,
   requireShellAccess,
   sendJson,
+  drainMs = 1000,
 }) {
   // The same trouble (an unreadable records file) is logged once until it clears, not every poll.
   let lastLogged = "";
@@ -60,36 +62,30 @@ export function createTerminalsApi({
   };
   /** @type {Map<string, Promise<unknown>>} */
   const resuming = new Map();
-  // Terminals this server saw running on its last pass, and those missing on one pass so far.
-  /** @type {Set<string>} */
-  let wasLive = new Set();
-  /** @type {Set<string>} */
-  let missingOnce = new Set();
+  let recording = Promise.resolve();
 
   /**
-   * Records the live terminals and the conversation in each. A terminal this server saw running
-   * that is gone on two passes in a row while tmux keeps other sessions ended while the cockpit
-   * watched (an `exit`, a kill), not with tmux, so it is forgotten. A shutdown never gets that
-   * second pass, and terminals from before a reboot were never seen running here. Never throws.
+   * Records the live terminals and the conversation in each. Passes run one at a time. A terminal
+   * is never forgotten for being absent (a tmux that died, or a shutdown ending sessions one by one,
+   * looks the same): only a kill from the cockpit forgets one, and an exited terminal's record ages
+   * out. Never throws.
    */
-  async function record() {
-    if (!records.enabled) return;
-    try {
-      const live = await tmux.list();
-      const names = new Set(live.map((t) => t.name));
-      const created = new Map(live.map((t) => [t.name, t.created ?? null]));
-      const claude = claudeSessions
-        ? await readClaudeSessions(created, { dir: claudeSessions })
-        : { links: new Map(), trusted: true };
-      await records.observe(live, claude);
-      const gone = live.length > 0 ? [...wasLive, ...missingOnce].filter((name) => !names.has(name)) : [];
-      for (const name of gone) if (missingOnce.has(name)) await records.forget(name);
-      missingOnce = new Set(gone.filter((name) => !missingOnce.has(name)));
-      wasLive = names;
-      lastLogged = "";
-    } catch (err) {
-      log(err);
-    }
+  function record() {
+    if (!records.enabled) return recording;
+    recording = recording.then(async () => {
+      try {
+        const live = await tmux.list();
+        const created = new Map(live.map((t) => [t.name, t.created ?? null]));
+        const claude = claudeSessions
+          ? await readClaudeSessions(created, { dir: claudeSessions })
+          : { links: new Map(), trusted: false };
+        await records.observe(live, claude);
+        lastLogged = "";
+      } catch (err) {
+        log(err);
+      }
+    });
+    return recording;
   }
 
   /** Keeps the records current on the server's own clock. @returns {() => void} stop */
@@ -157,12 +153,12 @@ export function createTerminalsApi({
 
   /**
    * Follows a page's attach to tmux session `name` (the tmux client's output). The returned function,
-   * called when the attach process has exited, tells whether the tmux server went, so the pane
-   * stays to be resumed: the client's last words say so, the attach was not stopped by us
-   * (`signal`: the page left), and tmux confirms the session is gone.
+   * called when the attach process has exited on its own (not when the page left: server.mjs does
+   * not ask then), tells whether the tmux server went, so the pane stays to be resumed: the client's
+   * last words say so, and tmux confirms the session is gone.
    * @param {import("node:stream").Readable} output
    * @param {string} name
-   * @returns {(signal: string | null) => Promise<boolean>} serverGone
+   * @returns {() => Promise<boolean>} serverGone
    */
   function watchAttach(output, name) {
     let tail = "";
@@ -175,9 +171,17 @@ export function createTerminalsApi({
       output.once("end", resolve);
       output.once("close", resolve);
     });
-    return async (signal) => {
-      await Promise.race([drained, new Promise((resolve) => setTimeout(resolve, 1000))]);
-      if (signal || !SERVER_EXITED.test(tail)) return false;
+    return async () => {
+      /** @type {(value?: unknown) => void} */
+      let timedOut = () => {};
+      const timeout = new Promise((resolve) => {
+        timedOut = resolve;
+      });
+      const timer = setTimeout(() => timedOut(), drainMs);
+      timer.unref();
+      await Promise.race([drained, timeout]);
+      clearTimeout(timer);
+      if (!SERVER_EXITED.test(tail)) return false;
       const live = await tmux.list().catch(() => null);
       return live !== null && !live.some((t) => t.name === name);
     };

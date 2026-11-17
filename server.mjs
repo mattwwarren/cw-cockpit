@@ -66,7 +66,8 @@ const SERVER_CONFIG_PATH =
   process.env.COCKPIT_SERVER_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "servers.json");
 const TMUX_SOCKET = process.env.COCKPIT_TMUX_SOCKET ?? DEFAULT_TMUX_SOCKET;
 const IS_LOOPBACK = HOST === "localhost" || HOST === "::1" || HOST.startsWith("127.");
-// A plain-terminal launch is a shell: over the LAN one leaked token from a stranger's, so opt-in there.
+// A plain-terminal launch is a shell. Over the LAN that is one leaked token
+// away from a stranger's shell, so it is opt-in there.
 const SHELL_ACCESS = IS_LOOPBACK || process.env.COCKPIT_ALLOW_LAN_LAUNCH === "1";
 // A 64KB config as JSON-escaped text; the default 4KB body cap would reject real configs.
 const CONFIG_BODY_MAX = 256 * 1024;
@@ -417,8 +418,8 @@ function attach(ws, kind, id, url) {
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-500)));
   const attachEnded = kind === "tmux" ? terminalsApi.watchAttach(child.stdout, id) : null;
   child.stdout.on("data", (d) => ws.readyState === ws.OPEN && ws.send(d, { binary: true }));
-  child.on("exit", async (code, signal) => {
-    const serverGone = attachEnded ? await attachEnded(signal) : false;
+  child.on("exit", async (code) => {
+    const serverGone = attachEnded && ws.readyState === ws.OPEN ? await attachEnded() : false;
     if (ws.readyState === ws.OPEN) {
       ws.send(JSON.stringify({ type: "exit", code, stderr: stderr.trim(), serverGone }));
       ws.close();

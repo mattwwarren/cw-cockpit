@@ -199,12 +199,12 @@ test("without shell access (a LAN bind) the route refuses and the list is empty"
 
 /** Attaches a page-like client to tmux session `name`; resolves its exit message when the attach ends. */
 function attachUntilExit(/** @type {string} */ name) {
-  return /** @type {Promise<{ type: string, serverGone: boolean }>} */ (
+  let text = "";
+  const exit = /** @type {Promise<{ type: string, serverGone: boolean }>} */ (
     new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/pty?kind=tmux&id=${name}&rows=24&cols=80&t=${TOKEN}`, {
         headers: { origin: base() },
       });
-      let text = "";
       ws.on("message", (data, binary) => {
         if (binary) text += data.toString();
         else resolve(JSON.parse(data.toString()));
@@ -219,6 +219,23 @@ function attachUntilExit(/** @type {string} */ name) {
       );
     })
   );
+  /** Waits until the attached screen shows `pattern` (what the shell printed, not what was typed). */
+  const shows = async (/** @type {RegExp} */ pattern) =>
+    assert.ok(
+      await until(() => pattern.test(text)),
+      `screen never showed ${pattern}: ${JSON.stringify(text.slice(-300))}`,
+    );
+  return { exit, shows };
+}
+
+/** Runs `command` in tmux session `name` and waits until its output reaches the attached screen. */
+async function runAndWait(
+  /** @type {ReturnType<typeof attachUntilExit>} */ attached,
+  /** @type {string} */ name,
+  /** @type {string} */ marker,
+) {
+  tmux("send-keys", "-t", `=${name}:`, `echo ${marker}$((6*7))`, "Enter");
+  await attached.shows(new RegExp(`${marker}42`));
 }
 
 test("an attach tells a dead tmux server from a session that ended (real tmux)", { skip }, async () => {
@@ -227,16 +244,17 @@ test("an attach tells a dead tmux server from a session that ended (real tmux)",
   // The tmux server is killed under an open attach: the pane is to stay.
   const first = await start();
   const killed = attachUntilExit(first);
-  await new Promise((r) => setTimeout(r, 500));
+  await runAndWait(killed, first, "up-a"); // attached and drawing
   tmux("kill-server");
-  assert.equal((await killed).serverGone, true);
+  assert.equal((await killed.exit).serverGone, true);
   // The session's own shell exits: the pane closes as before.
   const second = await start();
   const exited = attachUntilExit(second);
-  await new Promise((r) => setTimeout(r, 500));
+  await runAndWait(exited, second, "up-b");
   // The launcher's command, then the login shell the cockpit leaves after it.
   tmux("send-keys", "-t", `=${second}:`, "exit", "Enter");
-  await new Promise((r) => setTimeout(r, 500));
+  await exited.shows(/command exited with status/);
+  await runAndWait(exited, second, "login-shell");
   tmux("send-keys", "-t", `=${second}:`, "exit", "Enter");
-  assert.equal((await exited).serverGone, false);
+  assert.equal((await exited.exit).serverGone, false);
 });

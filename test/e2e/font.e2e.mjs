@@ -2,7 +2,7 @@
 //  1. The app serves Monaspace Neon itself, and it loads: no installed copy is needed.
 //  2. A terminal measures its cell from that face (0.62em wide, Monaspace's advance), not a
 //     fallback's: it was loaded before the pane existed.
-//  3. The tree, the tab labels and the other monospace text use the same face through --font-mono,
+//  3. All text in the app (tree, tabs, menus, dialogs, form controls) uses the same face through --font-mono,
 //     and bold keeps working (the file is a variable font whose default weight is 200).
 //  4. A face that cannot load changes nothing else: the app boots, a terminal opens and its cell
 //     is the fallback's. (font-fallback.e2e.mjs)
@@ -63,3 +63,61 @@ test("a terminal's cell is Monaspace's: 0.62em wide at the terminal size, and dr
   );
   await c.shot("terminal-font");
 });
+
+test("one face everywhere: every element with text, form controls included, uses --font-mono", async () => {
+  // Open the launcher editor too, so its headings, inputs and hints are on the page.
+  await c.page.locator("#treeconfig").click();
+  try {
+    await c.page.locator("dialog[open] input").first().waitFor();
+    const seen = new Set(await scanFaces("config-editor-font"));
+    // The General item holds the editor's <select> (the default launcher).
+    await c.page.locator("dialog[open]").getByText("General", { exact: true }).click();
+    await c.page.locator("dialog[open] select").waitFor();
+    for (const tag of await scanFaces("config-editor-general-font")) seen.add(tag);
+    // An empty program shows the "Will run:" hint in a <code> without .mono (the UA's monospace).
+    const dialog = c.page.locator("dialog[open]");
+    await dialog.locator(".ce-item-name", { hasText: "Shell" }).first().click();
+    await dialog.getByLabel("Program", { exact: true }).fill("");
+    await dialog.locator("code.ce-willrun-empty").waitFor();
+    for (const tag of await scanFaces("config-editor-empty-program-font")) seen.add(tag);
+    // The unsaved edit makes Escape ask to discard: that dialog's title and buttons are scanned too.
+    await c.page.keyboard.press("Escape");
+    const ask = c.page.getByRole("dialog", { name: "Discard changes?" });
+    await ask.waitFor();
+    for (const tag of await scanFaces("config-editor-discard-font")) seen.add(tag);
+    await ask.getByRole("button", { name: "Discard" }).click();
+    // The scan must have reached the controls the inherit rule exists for, not passed on an empty page.
+    for (const tag of ["input", "select", "button", "h3", "span", "code"])
+      assert.ok(seen.has(tag), `scanned a <${tag}>`);
+  } finally {
+    await c.page.evaluate(() => {
+      for (const d of document.querySelectorAll("dialog[open]")) if (d instanceof HTMLDialogElement) d.close();
+    });
+  }
+});
+
+/**
+ * Asserts every visible element with its own text, and every form control, is in the page's face.
+ * @param {string} shot  screenshot name
+ * @returns {Promise<string[]>} the tag names it inspected
+ */
+async function scanFaces(shot) {
+  const found = await c.page.evaluate(() => {
+    const mono = getComputedStyle(document.body).fontFamily;
+    const bad = [];
+    const seen = new Set();
+    for (const node of document.querySelectorAll("body *")) {
+      if (!(node instanceof HTMLElement) || node.closest(".xterm, svg") || !node.checkVisibility()) continue;
+      const hasText = [...node.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+      if (!hasText && !node.matches("input, select, textarea, button")) continue;
+      const family = getComputedStyle(node).fontFamily;
+      seen.add(node.tagName.toLowerCase());
+      if (family !== mono) bad.push(`${node.tagName.toLowerCase()}.${node.className}: ${family}`);
+    }
+    return { mono, bad, seen: [...seen] };
+  });
+  assert.match(found.mono, /^"?Monaspace Neon"?,/, "the page itself is set in the bundled face");
+  assert.deepEqual(found.bad, [], "elements drawn in a face other than --font-mono");
+  await c.shot(shot);
+  return found.seen;
+}

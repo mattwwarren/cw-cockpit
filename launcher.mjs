@@ -61,7 +61,7 @@ import { createServerRelauncher } from "./server-relaunch.mjs";
 // characters `\037` by tmux 3.4, so splitting on it silently found nothing on the CI runner.
 // U+241F (SYMBOL FOR UNIT SEPARATOR) survives both, given `tmux -u`.
 export const LIST_SEPARATOR = "\u241f";
-
+export const DEFAULT_TMUX_SOCKET = "cw-cockpit"; // the operator's own; tests run on sockets of their own
 export const SESSION_RE = /^cockpit-[a-z0-9-]{1,40}$/;
 export const SOCKET_RE = /^[a-z0-9-]{1,40}$/;
 const HIDDEN_DIRS = new Set(["node_modules", "__pycache__"]);
@@ -433,7 +433,7 @@ export function tmuxClientEnv(source) {
  * @param {string} opts.conf  tmux config file passed as `-f`.
  * @param {Run} [opts.run]
  */
-export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
+export function createTmux({ socket = DEFAULT_TMUX_SOCKET, conf, run = execP }) {
   if (!SOCKET_RE.test(socket)) throw new Error(`bad tmux socket name: ${socket}`);
   // -u forces UTF-8. Without it, in a locale-less environment (CI, containers, a
   // desktop-launched app) tmux replaces every non-ASCII character in its output,

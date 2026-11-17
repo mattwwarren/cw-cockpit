@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { WebSocket } from "ws";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "server.mjs");
 let hasTmux = true;
@@ -153,7 +154,8 @@ test("launch records at once; a dead tmux server leaves it resumable; resume kee
   skip,
 }, async () => {
   const launched = await (await api("/api/launch", { method: "POST", body: { path: "proj", launcher: "sh" } })).json();
-  assert.ok(await until(() => launched.name in recorded()), "recorded as it launched");
+  // Well inside the 10 s recording tick: only the record taken at launch can satisfy this.
+  assert.ok(await until(() => launched.name in recorded(), 2000), "recorded as it launched");
 
   tmux("kill-server"); // a reboot, as far as tmux is concerned
   const listing = await (await api("/api/terminals")).json();
@@ -193,4 +195,48 @@ test("without shell access (a LAN bind) the route refuses and the list is empty"
     await stopServer(lan);
     port = lanPort;
   }
+});
+
+/** Attaches a page-like client to tmux session `name`; resolves its exit message when the attach ends. */
+function attachUntilExit(/** @type {string} */ name) {
+  return /** @type {Promise<{ type: string, serverGone: boolean }>} */ (
+    new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/pty?kind=tmux&id=${name}&rows=24&cols=80&t=${TOKEN}`, {
+        headers: { origin: base() },
+      });
+      let text = "";
+      ws.on("message", (data, binary) => {
+        if (binary) text += data.toString();
+        else resolve(JSON.parse(data.toString()));
+      });
+      ws.on("error", reject);
+      ws.on("close", (code) =>
+        reject(new Error(`closed ${code} with no exit message; screen: ${JSON.stringify(text.slice(-300))}`)),
+      );
+      setTimeout(
+        () => reject(new Error(`no exit message in 10 s; screen: ${JSON.stringify(text.slice(-300))}`)),
+        10_000,
+      );
+    })
+  );
+}
+
+test("an attach tells a dead tmux server from a session that ended (real tmux)", { skip }, async () => {
+  const start = async () =>
+    (await (await api("/api/launch", { method: "POST", body: { path: "proj", launcher: "sh" } })).json()).name;
+  // The tmux server is killed under an open attach: the pane is to stay.
+  const first = await start();
+  const killed = attachUntilExit(first);
+  await new Promise((r) => setTimeout(r, 500));
+  tmux("kill-server");
+  assert.equal((await killed).serverGone, true);
+  // The session's own shell exits: the pane closes as before.
+  const second = await start();
+  const exited = attachUntilExit(second);
+  await new Promise((r) => setTimeout(r, 500));
+  // The launcher's command, then the login shell the cockpit leaves after it.
+  tmux("send-keys", "-t", `=${second}:`, "exit", "Enter");
+  await new Promise((r) => setTimeout(r, 500));
+  tmux("send-keys", "-t", `=${second}:`, "exit", "Enter");
+  assert.equal((await exited).serverGone, false);
 });

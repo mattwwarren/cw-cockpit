@@ -33,24 +33,34 @@ function pidAlive(pid) {
 }
 
 /**
- * The live Claude Code conversation in each cockpit tmux session.
+ * The live Claude Code conversation in each cockpit tmux session. `trusted` is false when the
+ * answer cannot be relied on to say a conversation is gone: the directory could not be read, or it
+ * holds session files none of which could be understood (a Claude Code format change). A caller
+ * then keeps the conversations it knew.
  * @param {Map<string, number | null>} sessions  live cockpit session name -> its tmux `created` (ms)
  * @param {{ dir?: string, isAlive?: (pid: number) => boolean }} [opts]
- * @returns {Promise<Map<string, ClaudeLink>>}
+ * @returns {Promise<{ links: Map<string, ClaudeLink>, trusted: boolean }>}
  */
 export async function readClaudeSessions(sessions, { dir = DEFAULT_CLAUDE_SESSIONS, isAlive = pidAlive } = {}) {
   /** @type {Map<string, ClaudeLink & { startedAt: number }>} */
   const found = new Map();
-  if (sessions.size === 0) return found;
+  const result = (/** @type {boolean} */ trusted) => ({
+    links: new Map([...found].map(([name, { sessionId, cwd }]) => [name, { sessionId, cwd }])),
+    trusted,
+  });
+  if (sessions.size === 0) return result(true);
   /** @type {string[]} */
   let files;
   try {
     files = await readdir(dir);
-  } catch {
-    return found;
+  } catch (err) {
+    return result(errCode(err) === "ENOENT"); // no Claude Code here: nothing to lose
   }
+  let candidates = 0;
+  let understood = 0;
   for (const file of files) {
     if (!/^\d+\.json$/.test(file)) continue;
+    candidates++;
     /** @type {unknown} */
     let data;
     try {
@@ -61,6 +71,7 @@ export async function readClaudeSessions(sessions, { dir = DEFAULT_CLAUDE_SESSIO
     if (!isObject(data)) continue;
     const { pid, sessionId, cwd, tmux, startedAt } = data;
     if (typeof pid !== "number" || typeof sessionId !== "string" || !CLAUDE_SESSION_RE.test(sessionId)) continue;
+    understood++; // a session file this reader understands (a background one has no tmux key)
     if (typeof cwd !== "string" || !cwd.startsWith("/") || typeof tmux !== "string") continue;
     const name = tmux.split(":")[0] ?? "";
     if (!SESSION_RE.test(name) || !sessions.has(name)) continue;
@@ -72,5 +83,5 @@ export async function readClaudeSessions(sessions, { dir = DEFAULT_CLAUDE_SESSIO
     const prior = found.get(name);
     if (!prior || prior.startedAt < started) found.set(name, { sessionId, cwd, startedAt: started });
   }
-  return new Map([...found].map(([name, { sessionId, cwd }]) => [name, { sessionId, cwd }]));
+  return result(candidates === 0 || understood > 0);
 }

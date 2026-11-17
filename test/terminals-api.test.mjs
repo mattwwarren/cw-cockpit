@@ -35,6 +35,20 @@ writeFileSync(
   }),
 );
 const NAME = "cockpit-proj-0001";
+const FIXTURE = JSON.parse(readFileSync(new URL("./fixtures/claude_session_file.json", import.meta.url), "utf8"));
+/** Claude Code's session file for a conversation running in `name` (the capture, values replaced). */
+const claudeFile = (/** @type {string} */ dir, /** @type {string} */ name, /** @type {string} */ cwd) =>
+  writeFileSync(
+    join(dir, `${process.pid}.json`),
+    JSON.stringify({
+      ...FIXTURE,
+      pid: process.pid,
+      sessionId: SESSION,
+      cwd,
+      tmux: `${name}:@1.%1`,
+      startedAt: Date.now(),
+    }),
+  );
 const SESSION = "00000000-0000-4000-8000-000000000001";
 let serial = 0;
 
@@ -52,12 +66,20 @@ const session = (name, launcher = "claude") => ({
 /**
  * The API over a stub tmux that behaves like tmux (a launch adds a live session) and a real records
  * file. `guards: false` makes the request guards refuse.
- * @param {{ shellAccess?: boolean, guards?: boolean, gate?: Promise<unknown>, claudeDir?: string | null }} [opts]
+ * @param {{ shellAccess?: boolean, guards?: boolean, gate?: Promise<unknown>, claudeDir?: string | null, file?: string }} [opts]
  */
-function setup({ shellAccess = true, guards = true, gate, claudeDir = null } = {}) {
+function setup({
+  shellAccess = true,
+  guards = true,
+  gate,
+  claudeDir = null,
+  file = join(root, `records-${++serial}.json`),
+} = {}) {
   /** @type {any[]} */
   const live = [];
   const calls = { list: 0, launch: 0 };
+  /** @type {any[]} */
+  const launches = [];
   const tmux = {
     list: async () => {
       calls.list++;
@@ -65,6 +87,7 @@ function setup({ shellAccess = true, guards = true, gate, claudeDir = null } = {
     },
     launch: async (/** @type {any} */ target) => {
       calls.launch++;
+      launches.push(target);
       await gate;
       if (live.some((t) => t.name === target.name)) throw new Error("duplicate session");
       const started = {
@@ -73,7 +96,7 @@ function setup({ shellAccess = true, guards = true, gate, claudeDir = null } = {
         dir: target.cwd,
       };
       live.push(started);
-      return { name: started.name, label: started.label, command: target.launcher.command };
+      return { name: started.name, label: started.label };
     },
     kill: async (/** @type {string} */ name) => {
       const index = live.findIndex((t) => t.name === name);
@@ -81,7 +104,6 @@ function setup({ shellAccess = true, guards = true, gate, claudeDir = null } = {
       live.splice(index, 1);
     },
   };
-  const file = join(root, `records-${++serial}.json`);
   const records = createSessionRecords({ file });
   /** @type {{ status: number, body: any }[]} */
   const sent = [];
@@ -101,7 +123,7 @@ function setup({ shellAccess = true, guards = true, gate, claudeDir = null } = {
     sendJson: (_res, status, body) => sent.push({ status, body }),
   });
   const post = (/** @type {object} */ body) => /** @type {any} */ ({ body });
-  return { api, live, calls, records, sent, post, file, res: /** @type {any} */ ({}) };
+  return { api, live, calls, launches, records, sent, post, file, res: /** @type {any} */ ({}) };
 }
 
 /** A terminal that ran, was recorded, and was lost with its tmux server. */
@@ -116,10 +138,7 @@ async function endedTerminal(opts = {}) {
 test("recording keeps each terminal and the Claude conversation running in it", async () => {
   const claudeDir = join(root, "claude-sessions");
   mkdirSync(claudeDir, { recursive: true });
-  writeFileSync(
-    join(claudeDir, `${process.pid}.json`),
-    JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: proj, tmux: `${NAME}:@1.%1`, startedAt: Date.now() }),
-  );
+  claudeFile(claudeDir, NAME, proj);
   const t = await endedTerminal({ claudeDir });
   assert.deepEqual((await t.records.get(NAME))?.claude, { sessionId: SESSION, cwd: proj });
   await t.api.list(/** @type {any} */ ({}), t.res);
@@ -137,13 +156,8 @@ test("resume starts the terminal again under its own name and label", async () =
     t.live.map((s) => [s.name, s.label, s.dir]),
     [[NAME, "Claude · proj", proj]],
   );
-  assert.deepEqual(t.sent.at(-1)?.body, {
-    name: NAME,
-    label: "Claude · proj",
-    command: ["claude", "-w"],
-    resumed: true,
-    conversation: false,
-  });
+  assert.deepEqual(t.launches[0].launcher.command, ["claude", "-w"], "no conversation: as configured");
+  assert.deepEqual(t.sent.at(-1)?.body, { name: NAME, label: "Claude · proj", resumed: true, conversation: false });
 });
 
 test("a terminal that is still running is not started again", async () => {
@@ -162,7 +176,10 @@ test("two presses at once (two windows) start it once", async () => {
   });
   const t = await endedTerminal({ gate });
   const both = Promise.all([t.api.resume(t.post({ name: NAME }), t.res), t.api.resume(t.post({ name: NAME }), t.res)]);
-  while (t.calls.launch === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let waited = 0; t.calls.launch === 0; waited += 5) {
+    assert.ok(waited < 2000, "the first press reached tmux");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
   open();
   await both;
   assert.equal(t.calls.launch, 1);
@@ -220,22 +237,91 @@ test("killing a terminal forgets it; a failed kill keeps the record", async () =
   assert.equal(await t.records.get(NAME), null);
 });
 
-test("how an attach ended: the tmux server went, or the session ended by itself (and is forgotten)", async () => {
+test("resuming a terminal with a conversation runs claude --resume in its worktree", async () => {
+  const claudeDir = join(root, "claude-sessions-2");
+  const worktree = join(proj, ".claude", "worktrees", "wt");
+  mkdirSync(claudeDir, { recursive: true });
+  mkdirSync(worktree, { recursive: true });
+  claudeFile(claudeDir, NAME, worktree);
+  const t = await endedTerminal({ claudeDir });
+  await t.api.resume(t.post({ name: NAME }), t.res);
+  assert.equal(t.launches[0].cwd, worktree);
+  assert.deepEqual(t.launches[0].launcher.command, ["claude", "--resume", SESSION]);
+  assert.equal(t.sent.at(-1)?.body.conversation, true);
+});
+
+test("how an attach ended: only a confirmed death of the tmux server keeps the pane", async () => {
   const t = await endedTerminal();
-  /** @param {string} output */
-  const ended = async (output) => {
+  /** @param {string[]} chunks @param {string | null} [signal] */
+  const ended = async (chunks, signal = null) => {
     const stream = new EventEmitter();
     const done = t.api.watchAttach(/** @type {any} */ (stream), NAME);
-    for (const chunk of [`some output\r\n${"x".repeat(400)}`, output]) stream.emit("data", Buffer.from(chunk));
-    return done();
+    for (const chunk of chunks) stream.emit("data", Buffer.from(chunk));
+    return done(signal);
   };
-  assert.equal(await ended("\x1b[?1049l[server exited]\r\n"), true, "kill-server / SIGTERM");
-  assert.equal(await ended("[server exited unexpectedly]\n"), true, "SIGKILL");
-  assert.notEqual(await t.records.get(NAME), null, "a lost server keeps the record");
-  assert.equal(await ended("[detached (from session cockpit-proj-0001)]\r\n"), false);
-  assert.notEqual(await t.records.get(NAME), null, "a detach keeps the record");
-  assert.equal(await ended("\x1b[?1049l[exited]\r\n"), false, "an exit");
-  assert.equal(await t.records.get(NAME), null, "an exit forgets the terminal");
+  const screen = `some output\r\n${"x".repeat(400)}`;
+  assert.equal(await ended([screen, "\x1b[?1049l[server exited]\r\n"]), true, "kill-server / SIGTERM");
+  assert.equal(await ended([screen, "[server exited unexpectedly]\n"]), true, "SIGKILL");
+  assert.equal(await ended([screen, "\x1b[?1049l[exited]\r\n"]), false, "the session ended by itself");
+  assert.equal(
+    await ended(["cat notes: [server exited] means the server died\r\n$ exit\r\n", "[exited]\r\n"]),
+    false,
+    "screen text earlier",
+  );
+  assert.equal(await ended([screen, "[server exited]\r\n"], "SIGTERM"), false, "we stopped the attach: the page left");
+  t.live.push(session(NAME));
+  assert.equal(await ended([screen, "[server exited]\r\n"]), false, "tmux still has the session");
+  t.live.length = 0;
+  assert.notEqual(await t.records.get(NAME), null, "no ending forgets a record");
+});
+
+test("a terminal that vanishes while tmux runs on is forgotten after two passes; a reboot's are not", async () => {
+  // NAME was recorded before a "reboot" by an earlier server; this one never saw it running.
+  const t = setup({ file: (await endedTerminal()).file });
+  const other = session("cockpit-proj-0009");
+  const gone = session("cockpit-proj-0002");
+  t.live.push(other, gone);
+  await t.api.record();
+  t.live.splice(t.live.indexOf(gone), 1); // its shell exited
+  await t.api.record();
+  assert.notEqual(await t.records.get(gone.name), null, "one pass is not enough (a shutdown in progress)");
+  await t.api.record();
+  assert.equal(await t.records.get(gone.name), null, "gone two passes while tmux ran on: forgotten");
+  assert.notEqual(await t.records.get(NAME), null, "the terminal from before the reboot is untouched");
+});
+
+test("a shutdown in progress (tmux gone, nothing listed) forgets nothing", async () => {
+  const t = setup();
+  t.live.push(session(NAME), session("cockpit-proj-0002"));
+  await t.api.record();
+  t.live.length = 0;
+  await t.api.record();
+  await t.api.record();
+  assert.equal((await t.records.ended(new Set())).length, 2);
+});
+
+test("with records turned off (a test's tmux socket), recording never asks tmux", async () => {
+  const t = setup();
+  const off = createTerminalsApi({
+    configPath,
+    tmux: {
+      list: async () => assert.fail("tmux was asked"),
+      launch: async () => ({ name: "", label: "" }),
+      kill: async () => {},
+    },
+    records: createSessionRecords({ file: null }),
+    claudeSessions: null,
+    shellAccess: true,
+    readJson: async () => ({}),
+    requireSameOriginJsonPost: () => {},
+    requireShellAccess: () => {},
+    sendJson: () => {},
+  });
+  await off.record();
+  const stop = off.startRecording(5);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  stop();
+  assert.equal(t.calls.list, 0);
 });
 
 test("a records file that cannot be trusted is logged and left alone, and the list still answers", async () => {

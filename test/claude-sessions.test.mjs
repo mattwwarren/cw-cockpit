@@ -27,7 +27,10 @@ const alive = () => true;
 const live = new Map([[NAME, CREATED]]);
 
 test("maps a cockpit tmux session to the live conversation in it (captured file)", async () => {
-  const found = await readClaudeSessions(live, { dir: sessionsDir({ "4242.json": interactive }), isAlive: alive });
+  const { links: found } = await readClaudeSessions(live, {
+    dir: sessionsDir({ "4242.json": interactive }),
+    isAlive: alive,
+  });
   assert.deepEqual([...found], [[NAME, { sessionId: interactive.sessionId, cwd: interactive.cwd }]]);
 });
 
@@ -42,15 +45,15 @@ test("ignores background sessions, dead pids, other tmux, sessions not running, 
     "7.json.tmp": interactive,
     "notes.txt": "hello",
   });
-  const found = await readClaudeSessions(live, { dir, isAlive: (pid) => pid !== 2 });
+  const { links: found } = await readClaudeSessions(live, { dir, isAlive: (pid) => pid !== 2 });
   assert.deepEqual([...found], []);
-  assert.deepEqual([...(await readClaudeSessions(live, { dir: join(tmp, "missing"), isAlive: alive }))], []);
+  assert.deepEqual([...(await readClaudeSessions(live, { dir: join(tmp, "missing"), isAlive: alive })).links], []);
 });
 
 test("a file from before the tmux session was created is stale (a reboot, a reused pid)", async () => {
   const dir = sessionsDir({ "4242.json": interactive });
   const recreated = new Map([[NAME, interactive.startedAt + 60_000]]);
-  assert.deepEqual([...(await readClaudeSessions(recreated, { dir, isAlive: alive }))], []);
+  assert.deepEqual([...(await readClaudeSessions(recreated, { dir, isAlive: alive })).links], []);
 });
 
 test("keeps the newest of two live conversations in one tmux session", async () => {
@@ -61,7 +64,7 @@ test("keeps the newest of two live conversations in one tmux session", async () 
     sessionId: "00000000-0000-4000-8000-00000000000b",
     startedAt: interactive.startedAt + 1,
   };
-  const found = await readClaudeSessions(live, {
+  const { links: found } = await readClaudeSessions(live, {
     dir: sessionsDir({ "11.json": newer, "10.json": older }),
     isAlive: alive,
   });
@@ -69,6 +72,40 @@ test("keeps the newest of two live conversations in one tmux session", async () 
 });
 
 test("reads nothing when no cockpit terminal is running", async () => {
-  const found = await readClaudeSessions(new Map(), { dir: sessionsDir({ "4242.json": interactive }), isAlive: alive });
+  const { links: found } = await readClaudeSessions(new Map(), {
+    dir: sessionsDir({ "4242.json": interactive }),
+    isAlive: alive,
+  });
   assert.equal(found.size, 0);
+});
+
+test("a file started within tmux's one-second rounding of the session counts; older ones do not", async () => {
+  const dir = sessionsDir({ "4242.json": interactive });
+  const read = async (/** @type {number | null} */ created) =>
+    (await readClaudeSessions(new Map([[NAME, created]]), { dir, isAlive: alive })).links.size;
+  assert.equal(await read(interactive.startedAt + 1500), 1, "1.5 s before created: same session");
+  assert.equal(await read(interactive.startedAt + 3000), 0, "3 s before created: an earlier session");
+  assert.equal(await read(null), 1, "no created time: not judged stale");
+});
+
+test("trusted: an answer that can say a conversation is gone, and one that cannot", async () => {
+  const trusted = async (/** @type {string} */ dir) =>
+    (await readClaudeSessions(live, { dir, isAlive: alive })).trusted;
+  assert.equal(await trusted(sessionsDir({ "4242.json": interactive })), true);
+  assert.equal(await trusted(sessionsDir({ "1.json": background })), true, "files understood, none for us");
+  assert.equal(await trusted(sessionsDir({})), true, "no Claude running anywhere");
+  assert.equal(await trusted(join(tmp, "missing")), true, "no Claude Code here");
+  assert.equal(
+    await trusted(sessionsDir({ "1.json": { pid: 1, id: "renamed-field" }, "2.json": "{ nope" })),
+    false,
+    "files none of which this reader understands: a format change",
+  );
+  const unreadable = sessionsDir({ "4242.json": interactive });
+  const { chmodSync } = await import("node:fs");
+  chmodSync(unreadable, 0o000);
+  try {
+    if (process.getuid?.() !== 0) assert.equal(await trusted(unreadable), false, "a directory that cannot be read");
+  } finally {
+    chmodSync(unreadable, 0o700);
+  }
 });

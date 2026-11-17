@@ -15,11 +15,13 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     (mouse, focus and terminal replies are not keys) and leaves tmux copy-mode before a typed key.
   - `terminals-api.mjs` is the launch-and-terminals API (`/api/launchers`, `/api/launch`, `/api/terminals`
     with its `ended` list, `/kill`, `/resume`). It records the terminals on the server's own clock
-    and tells, from the tmux client's last words (`[server exited` vs `[exited]`), whether an attach
-    ended because the tmux server went (the pane stays) or the session ended (it is forgotten).
-    `session-records.mjs` is the record store (read-modify-write under a lock file, corrupt files
-    moved aside, age counted from the last time a cockpit was alive, tombstones for forgets);
-    `recordsFor` keeps a test socket away from the operator's files. `claude-sessions.mjs` reads Claude
+    and tells whether an attach ended because the tmux server went (the pane stays): the tmux client's
+    last words end in `[server exited`, the page did not stop it, and tmux confirms. A terminal it
+    saw running that is gone on two passes while tmux keeps other sessions is forgotten.
+    `session-records.mjs` is the record store (reads never write; read-modify-write under a pid/token
+    lock file; corrupt files moved aside under the lock; age counted from the last time a cockpit was
+    alive; tombstones for forgets). `records-config.mjs` picks its file: the operator's only on the
+    default tmux socket (`DEFAULT_TMUX_SOCKET` in launcher.mjs). `claude-sessions.mjs` reads Claude
     Code's per-process session files (captured fixtures in `test/fixtures/`). `resume-plan.mjs` decides
     a resume's command and directory.
   - `config-editor.mjs` validates and atomically saves the launcher config;

@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { createSessionRecords, recordsFor } from "../session-records.mjs";
+import { createSessionRecords } from "../session-records.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "session-records-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -32,9 +32,9 @@ const term = (over = {}) => ({
   exited: false,
   ...over,
 });
-/** @type {Map<string, { sessionId: string, cwd: string }>} */
-const none = new Map();
-const linked = (name = "cockpit-proj-0001") => new Map([[name, LINK]]);
+/** What readClaudeSessions answers: no conversation, a trusted answer. */
+const none = { links: new Map(), trusted: true };
+const linked = (name = "cockpit-proj-0001") => ({ links: new Map([[name, LINK]]), trusted: true });
 
 /** A store whose clock the test moves. */
 function clocked(file = freshFile()) {
@@ -184,17 +184,6 @@ test("a corrupt file is moved aside, never overwritten; a newer version's file i
   await assert.rejects(records.ended(new Set()), /another cockpit version/);
 });
 
-test("a stale lock file (its holder died) is broken; nothing is left locked", async () => {
-  const { records, file } = clocked();
-  await records.observe([term()], none);
-  writeFileSync(`${file}.lock`, "");
-  const old = new Date(Date.now() - 60_000);
-  utimesSync(`${file}.lock`, old, old);
-  await records.observe([term({ name: "cockpit-proj-0002" })], none);
-  assert.equal(existsSync(`${file}.lock`), false);
-  assert.equal((await records.ended(new Set())).length, 2);
-});
-
 test("a store with no file keeps nothing", async () => {
   const records = createSessionRecords({ file: null });
   await records.observe([term()], linked());
@@ -203,15 +192,80 @@ test("a store with no file keeps nothing", async () => {
   assert.equal(await records.get("cockpit-proj-0001"), null);
 });
 
-test("recordsFor: the operator's own files belong to the operator's tmux socket only", () => {
-  const own = recordsFor({}, "cw-cockpit", "cw-cockpit");
-  assert.match(own.claudeSessions ?? "", /\.claude\/sessions$/);
-  const testSocket = recordsFor({}, "cw-cockpit-e2e-1", "cw-cockpit");
-  assert.equal(testSocket.claudeSessions, null, "a test socket reads no Claude files");
-  const explicit = recordsFor(
-    { COCKPIT_SESSION_RECORDS: join(tmp, "x.json"), COCKPIT_CLAUDE_SESSIONS: join(tmp, "c") },
-    "cw-cockpit-e2e-1",
-    "cw-cockpit",
-  );
-  assert.equal(explicit.claudeSessions, join(tmp, "c"));
+test("reads never touch a corrupt file; only the next write moves it aside", async () => {
+  const { records, file } = clocked();
+  await records.observe([term()], none);
+  writeFileSync(file, "{ half written");
+  assert.deepEqual(await records.ended(new Set()), [], "reads as empty");
+  assert.equal(await records.get("cockpit-proj-0001"), null);
+  assert.equal(readFileSync(file, "utf8"), "{ half written", "a read left it in place");
+  assert.equal(readdirSync(dirname(file)).filter((f) => f.includes(".corrupt-")).length, 0);
+});
+
+test("an answer about Claude that cannot be trusted never drops a conversation", async () => {
+  const { records, clock, file } = clocked();
+  await records.observe([term()], linked());
+  clock.now += 60 * 60 * 1000; // an hour of unreadable or unrecognised Claude session files
+  await records.observe([term()], { links: new Map(), trusted: false });
+  assert.deepEqual(read(file).sessions["cockpit-proj-0001"].claude, LINK);
+});
+
+test("a resumed terminal keeps its conversation until Claude has had time to start", async () => {
+  const { records, clock, file } = clocked();
+  await records.observe([term()], linked());
+  clock.now += 3 * 24 * 60 * 60 * 1000; // a reboot days later; resumed now
+  await records.observe([{ ...term(), created: clock.now - 1000 }], none);
+  assert.deepEqual(read(file).sessions["cockpit-proj-0001"].claude, LINK, "kept: the grace starts at the resume");
+  clock.now += 10 * 60 * 1000; // and Claude never came back
+  await records.observe([term()], none);
+  assert.equal(read(file).sessions["cockpit-proj-0001"].claude, null);
+});
+
+test("a tombstone expires after an hour, and the name can be recorded again", async () => {
+  const { records, clock } = clocked();
+  await records.observe([term()], none);
+  await records.forget("cockpit-proj-0001");
+  clock.now += 2 * 60 * 60 * 1000;
+  await records.observe([term()], none);
+  assert.notEqual(await records.get("cockpit-proj-0001"), null);
+});
+
+test("at most 200 records are kept, the most recently seen", async () => {
+  const { records, clock } = clocked();
+  for (let i = 0; i < 205; i++) {
+    clock.now += 1000;
+    await records.observe([term({ name: `cockpit-proj-${String(i).padStart(4, "0")}` })], none);
+  }
+  const names = (await records.ended(new Set())).map((e) => e.name);
+  assert.equal(names.length, 200);
+  assert.equal(names.includes("cockpit-proj-0000"), false, "the oldest went first");
+  assert.equal(names.includes("cockpit-proj-0204"), true);
+});
+
+test("a lock held by a live process makes a write wait and then give up, never break in", async () => {
+  const { records, file } = clocked();
+  await records.observe([term()], none);
+  writeFileSync(`${file}.lock`, `${process.pid} someone-elses-token`);
+  await assert.rejects(records.observe([term({ name: "cockpit-proj-0002" })], none), /held by another cockpit/);
+  assert.equal(readFileSync(`${file}.lock`, "utf8"), `${process.pid} someone-elses-token`, "not taken, not removed");
+  rmSync(`${file}.lock`);
+});
+
+test("a lock whose holder died is taken over", async () => {
+  const { records, file } = clocked();
+  await records.observe([term()], none);
+  writeFileSync(`${file}.lock`, "2147483646 dead-holder"); // no such pid
+  await records.observe([term({ name: "cockpit-proj-0002" })], none);
+  assert.equal(existsSync(`${file}.lock`), false);
+  assert.equal((await records.ended(new Set())).length, 2);
+});
+
+test("a lock file with no readable holder counts as abandoned only once it is old", async () => {
+  const { records, file } = clocked();
+  await records.observe([term()], none);
+  writeFileSync(`${file}.lock`, "");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(`${file}.lock`, old, old);
+  await records.observe([term({ name: "cockpit-proj-0002" })], none);
+  assert.equal(existsSync(`${file}.lock`), false);
 });

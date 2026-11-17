@@ -207,7 +207,11 @@ terminal again under the same name:
 - Any other terminal starts its launcher again.
 - Launchers that ask for values at start are started from the directory menu instead.
 
-A terminal ended on purpose (its shell exited, or it was killed) is forgotten and not offered again.
+A terminal that ends while the cockpit is running is forgotten and not offered again:
+- at once, when it is killed from the cockpit;
+- after about 20 seconds, when its shell exits while other terminals keep tmux running.
+
+(Exiting the very last terminal leaves its record, but its pane closes, so nothing offers it.)
 A shutdown that stops tmux while the app is open leaves the panes in place with the same banner. Only
 terminals that ran under a cockpit with this feature can be resumed. `COCKPIT_SESSION_RECORDS` and
 `COCKPIT_CLAUDE_SESSIONS` redirect the two paths. A cockpit on any tmux socket but the default one

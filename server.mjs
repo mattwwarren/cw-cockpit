@@ -26,6 +26,7 @@ import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import {
   commandAvailable,
   createTmux,
+  DEFAULT_TMUX_SOCKET,
   listDir,
   loadConfig,
   RequestError,
@@ -34,6 +35,7 @@ import {
 } from "./launcher.mjs";
 import { createPreviewApi } from "./preview-api.mjs";
 import { createPtyInput } from "./pty-input.mjs";
+import { recordsFor } from "./records-config.mjs";
 import {
   defaultServerConfigText,
   loadServerConfig,
@@ -41,7 +43,6 @@ import {
   validateServerConfigText,
 } from "./server-config.mjs";
 import { createServerRelaunchHandler } from "./server-relaunch-api.mjs";
-import { recordsFor } from "./session-records.mjs";
 import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
 import { createTerminalsApi } from "./terminals-api.mjs";
 
@@ -63,10 +64,9 @@ const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
 const CONFIG_PATH = process.env.COCKPIT_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "config.json");
 const SERVER_CONFIG_PATH =
   process.env.COCKPIT_SERVER_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "servers.json");
-const TMUX_SOCKET = process.env.COCKPIT_TMUX_SOCKET ?? "cw-cockpit";
+const TMUX_SOCKET = process.env.COCKPIT_TMUX_SOCKET ?? DEFAULT_TMUX_SOCKET;
 const IS_LOOPBACK = HOST === "localhost" || HOST === "::1" || HOST.startsWith("127.");
-// A plain-terminal launch is a shell. Over the LAN that is one leaked token
-// away from a stranger's shell, so it is opt-in there.
+// A plain-terminal launch is a shell: over the LAN one leaked token from a stranger's, so opt-in there.
 const SHELL_ACCESS = IS_LOOPBACK || process.env.COCKPIT_ALLOW_LAN_LAUNCH === "1";
 // A 64KB config as JSON-escaped text; the default 4KB body cap would reject real configs.
 const CONFIG_BODY_MAX = 256 * 1024;
@@ -214,7 +214,7 @@ const relaunchServer = createServerRelaunchHandler(
 const terminalsApi = createTerminalsApi({
   configPath: CONFIG_PATH,
   tmux,
-  ...recordsFor(process.env, TMUX_SOCKET, "cw-cockpit"),
+  ...recordsFor(process.env, TMUX_SOCKET),
   shellAccess: SHELL_ACCESS,
   readJson,
   requireSameOriginJsonPost,
@@ -417,8 +417,8 @@ function attach(ws, kind, id, url) {
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-500)));
   const attachEnded = kind === "tmux" ? terminalsApi.watchAttach(child.stdout, id) : null;
   child.stdout.on("data", (d) => ws.readyState === ws.OPEN && ws.send(d, { binary: true }));
-  child.on("exit", async (code) => {
-    const serverGone = attachEnded ? await attachEnded() : false;
+  child.on("exit", async (code, signal) => {
+    const serverGone = attachEnded ? await attachEnded(signal) : false;
     if (ws.readyState === ws.OPEN) {
       ws.send(JSON.stringify({ type: "exit", code, stderr: stderr.trim(), serverGone }));
       ws.close();

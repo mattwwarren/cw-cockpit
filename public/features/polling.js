@@ -4,7 +4,7 @@ import { errEl } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { tryRestore } from "./persistence.js";
 import { invalidateRail, renderCwStatus, renderList } from "./rail.js";
-import { restoreServers } from "./servers.js";
+import { restoreServers, updateServerOptions } from "./servers.js";
 import { refreshTabGroups } from "./tab-groups.js";
 import { updateTabs } from "./tabs.js";
 import { updateTreeTerminalCounts } from "./tree.js";
@@ -45,6 +45,7 @@ export async function pollTerminals() {
     state.terminalsSettled = true;
     updateTreeTerminalCounts();
     restoreServers();
+    updateServerOptions();
     renderList();
     updateTabs();
     tryRestore();
@@ -54,6 +55,7 @@ export async function pollTerminals() {
     state.terminalsSettled = true;
     updateTreeTerminalCounts();
     refreshTabGroups();
+    updateServerOptions();
     tryRestore();
   }
 }

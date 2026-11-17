@@ -75,6 +75,13 @@ Servers drawer:
   while keyboard focus is inside the drawer (a server's terminal or its tabs); the work tabs do not move.
   Anywhere else the same keys cycle the work tabs. The Help text says so
   (`test/e2e/servers-keys.e2e.mjs`).
+- Every server still running has a view after the app restarts, saved or not; one that exited comes
+  back only if its view was saved. Start server on a running command shows that session and says so
+  ("... was already running; showing it."); it never starts a second copy. The picker labels a
+  running command "(running: show it)" and keeps it choosable even if the program is no longer on
+  PATH (`test/e2e/servers-reattach.e2e.mjs`). Relaunching an exited server while another copy of the
+  same command runs is refused, and the banner says to close that view and use the running one.
+  Saved views whose sessions are gone stay saved (terminals off on a LAN bind, an empty tmux).
 
 Window chrome:
 - One app-drawn top row: menu buttons, drag region, and app-drawn minimize /

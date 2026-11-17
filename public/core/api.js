@@ -9,7 +9,10 @@ export async function getJson(path) {
   return r.json();
 }
 
-/** POST a JSON payload and return the parsed body; throws the server's own error message on a non-2xx. */
+/**
+ * POST a JSON payload and return the parsed body. On a non-2xx it throws the server's own error
+ * message, with the HTTP status as the error's `status`.
+ */
 export async function postJson(path, payload) {
   const r = await fetch(`${path}?${q}`, {
     method: "POST",
@@ -17,7 +20,7 @@ export async function postJson(path, payload) {
     body: JSON.stringify(payload),
   });
   const body = await r.json();
-  if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(body.error ?? `HTTP ${r.status}`), { status: r.status });
   return body;
 }
 

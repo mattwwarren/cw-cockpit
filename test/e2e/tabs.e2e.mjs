@@ -1,4 +1,4 @@
-// Tab strip: overflow, middle-click close and focus mode (UX-CONVENTIONS.md "Tabs").
+// Tab strip: overflow, middle-click close and manual group folding (UX-CONVENTIONS.md "Tabs").
 //
 // Acceptance criteria:
 //  - With more tabs than fit, no scrollbar is drawn; "Scroll tabs left/right" buttons appear,
@@ -6,24 +6,25 @@
 //  - Clicking an arrow and turning the mouse wheel over the strip scroll it sideways.
 //  - Ctrl+1 and Ctrl+9 bring the first / last tab into the strip's visible area.
 //  - Middle-clicking a tab closes (detaches) it.
-//  - Focus mode: the group of the workspace you settle in is unfolded and the others fold, but
-//    never while Ctrl is held for Ctrl+Tab: nothing folds (not even after 400 ms) until Ctrl is
-//    released, or the window loses focus. Any other switch settles after 400 ms idle.
-//  - A manual fold or unfold with a group's button still works.
+//  - Groups fold only by hand: opening tabs, Ctrl+Tab, Ctrl+1..9 and clicks never fold a group; a
+//    group folded with its button stays folded until a switch lands on one of its tabs (it unfolds
+//    so the selection is visible) or the operator unfolds it. The fold state survives a reload.
 //  - An overflowing strip, arrows included (one disabled, one enabled), passes the axe scan.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FOCUS_SETTLE_MS } from "../../public/lib/tab-order.js";
 import { assertAccessible } from "./axe.mjs";
 import { openShell, sleep, until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
+import { callApp } from "./pane-kit.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
-// How long to watch for something that must NOT happen (a group folding): the idle settle plus a margin.
-// A fixed wait is only ever used for such negative assertions; everything that should happen is awaited.
-const NO_FOLD_WAIT_MS = FOCUS_SETTLE_MS + 250;
+// Folding is synchronous, so most checks run right after the action. The checks that prove
+// nothing folds *on its own* also wait this long first: a timer-based fold (the old focus mode
+// used 400 ms) would have to fire inside it to go unseen. A fixed wait is only ever used for
+// such negative assertions; everything that should happen is awaited.
+const NOTHING_FOLDS_WAIT_MS = 1000;
 
 /** Workspace directories (last path segment) whose group is currently unfolded. */
 const openGroups = (/** @type {Cockpit} */ c) =>
@@ -32,12 +33,6 @@ const openGroups = (/** @type {Cockpit} */ c) =>
       .map((b) => b.getAttribute("title")?.split("/").pop() ?? "")
       .sort(),
   );
-
-/** Unfolds every folded group by clicking its button, as an operator would. */
-async function unfoldAll(/** @type {Cockpit} */ c) {
-  const folded = c.page.locator("#tabs .tabgroup.collapsed .tabgroup-toggle");
-  while ((await folded.count()) > 0) await folded.first().click();
-}
 
 const strip = (/** @type {Cockpit} */ c) =>
   c.page.evaluate(() => {
@@ -57,8 +52,6 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
   const c = await launchCockpit({ workspaceDirs: ["ws-a", "ws-b", "ws-c"] });
   try {
     for (let i = 0; i < 12; i++) await openShell(c, ["ws-a", "ws-b", "ws-c"][i % 3] ?? "ws-a");
-    await until("focus mode to fold all but the last workspace", async () => (await openGroups(c)).join() === "ws-c");
-    await unfoldAll(c);
     const left = c.page.getByRole("button", { name: "Scroll tabs left" });
     const right = c.page.getByRole("button", { name: "Scroll tabs right" });
 
@@ -113,9 +106,7 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
     assert.ok(await right.isDisabled(), "right arrow is disabled at the end");
     await c.shot("overflow-end");
 
-    // Ctrl+1 / Ctrl+9 land on their tab. (This checks the end state only: focus mode refolds the other
-    // groups 400 ms later, which can leave no overflow at all; the scroll-into-view itself is proved
-    // in the Ctrl-held test below, where nothing folds.)
+    // Ctrl+1 / Ctrl+9 scroll their tab into view.
     await c.page.keyboard.press("Control+1");
     await until("Ctrl+1 to bring the first tab into view", () => tabInView(c, 0));
     await c.page.keyboard.press("Control+9");
@@ -132,34 +123,41 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
   }
 });
 
-test("focus mode: nothing folds while Ctrl+Tab cycles, the workspace you stop on unfolds the rest fold", async () => {
+test("groups fold only by hand: no tab switch folds a group, a switch into a folded group unfolds it", async () => {
   const c = await launchCockpit({ workspaceDirs: ["ws-a", "ws-b", "ws-c"] });
   try {
     for (const dir of ["ws-a", "ws-b", "ws-c"]) await openShell(c, dir);
-    await until("settling in ws-c to fold ws-a and ws-b", async () => (await openGroups(c)).join() === "ws-c");
-    await c.shot("focus-settled");
+    assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "opening tabs folds nothing");
 
-    // Cycling c -> a -> c opens ws-a on the way (so its selection is visible) and folds it back on
-    // release, because you ended where you started: no debris.
+    // Ctrl+Tab cycles, held or released, fold nothing.
     await c.page.keyboard.down("Control");
     await c.page.keyboard.press("Tab");
-    await until("Ctrl+Tab to unfold ws-a on the way", async () => (await openGroups(c)).join() === "ws-a,ws-c");
-    await c.page.keyboard.press("Shift+Tab");
-    await sleep(NO_FOLD_WAIT_MS);
-    assert.deepEqual(await openGroups(c), ["ws-a", "ws-c"], "ws-a stays open for the whole cycle");
+    await c.page.keyboard.press("Tab");
+    await sleep(NOTHING_FOLDS_WAIT_MS);
+    assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "nothing folds while Ctrl is held");
     await c.page.keyboard.up("Control");
-    await until("releasing Ctrl to fold ws-a back", async () => (await openGroups(c)).join() === "ws-c");
+    assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "releasing Ctrl folds nothing");
 
-    // A manual unfold is respected: nothing folds it until the next settle elsewhere.
-    await unfoldAll(c);
-    await sleep(NO_FOLD_WAIT_MS);
-    assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "manual unfold stays open");
+    // Neither do Ctrl+1 and a click on a tab.
+    await c.page.keyboard.press("Control+1");
+    await c.page.locator("#tabs .tab:visible .tabmain").last().click();
+    assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "Ctrl+1 and a click fold nothing");
 
-    // Hold Ctrl and tab c -> a -> b: no group folds, even well past the 400 ms idle time.
-    await c.page.keyboard.down("Control");
-    await c.page.keyboard.press("Tab");
-    await c.page.keyboard.press("Tab");
-    await until("Ctrl+Tab x2 to land in ws-b", () =>
+    // A manual fold stays folded while you switch between the other groups.
+    await c.page.locator('.tabgroup-toggle[title$="/ws-b"]').click();
+    assert.deepEqual(await openGroups(c), ["ws-a", "ws-c"]);
+    await c.page.keyboard.press("Control+1");
+    await c.page.keyboard.press("Control+9");
+    await openShell(c, "ws-a");
+    await c.page.locator('.tabgroup-toggle[title$="/ws-c"]').locator("xpath=..").locator(".tabmain").first().click();
+    await sleep(NOTHING_FOLDS_WAIT_MS);
+    assert.deepEqual(await openGroups(c), ["ws-a", "ws-c"], "a hand-folded group stays folded");
+    await c.shot("manual-fold");
+
+    // Fold the active tab's own group too: the restore must not unfold it to show the active tab.
+    await c.page.locator('.tabgroup-toggle[title$="/ws-c"]').click();
+    assert.deepEqual(await openGroups(c), ["ws-a"]);
+    const activeGroup = () =>
       c.page.evaluate(
         () =>
           document
@@ -167,38 +165,22 @@ test("focus mode: nothing folds while Ctrl+Tab cycles, the workspace you stop on
             ?.closest(".tabgroup")
             ?.querySelector(".tabgroup-toggle")
             ?.getAttribute("title")
-            ?.endsWith("/ws-b") ?? false,
-      ),
-    );
-    await sleep(NO_FOLD_WAIT_MS);
-    assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "no group folded while Ctrl is held");
-    await c.shot("focus-cycling");
-    await c.page.keyboard.up("Control");
-    await until("releasing Ctrl to settle in ws-b", async () => (await openGroups(c)).join() === "ws-b");
-    await c.shot("focus-after-cycle");
+            ?.split("/")
+            .pop() ?? "",
+      );
+    assert.equal(await activeGroup(), "ws-c", "precondition: the active tab is in ws-c");
 
-    // A cycle into a folded group shows its selection, still without folding the old one...
-    await c.page.keyboard.down("Control");
-    await c.page.keyboard.press("Tab");
-    await until("the target group to unfold", async () => (await openGroups(c)).join() === "ws-b,ws-c");
-    await sleep(NO_FOLD_WAIT_MS);
-    assert.deepEqual(await openGroups(c), ["ws-b", "ws-c"], "nothing folds mid-cycle");
-    // ...and losing window focus while Ctrl is held ends the cycle just like releasing it. (Playwright
-    // cannot take OS focus away from the window, so the blur event is dispatched.)
-    await c.page.evaluate(() => window.dispatchEvent(new Event("blur")));
-    await until("window blur to settle in ws-c", async () => (await openGroups(c)).join() === "ws-c");
-    await c.page.keyboard.up("Control"); // the late keyup finds no cycle in progress and changes nothing
-    assert.deepEqual(await openGroups(c), ["ws-c"]);
+    // Both hand folds survive a reload, and restoring the active tab (in folded ws-c) unfolds nothing.
+    await callApp(c, "features/persistence.js", "saveLayout");
+    await c.page.reload();
+    await until("the tabs to be restored", async () => (await c.page.locator("#tabs .tab").count()) === 4);
+    assert.equal(await activeGroup(), "ws-c", "the active tab is restored");
+    await sleep(NOTHING_FOLDS_WAIT_MS);
+    assert.deepEqual(await openGroups(c), ["ws-a"], "the fold state is restored as it was");
 
-    // A switch that is not a cycle (Ctrl+1) settles on its own after the idle time.
-    await c.page.keyboard.press("Control+1");
-    await until("Ctrl+1 to settle in ws-a after the idle time", async () => (await openGroups(c)).join() === "ws-a");
-
-    // A click on a tab is not a cycle either.
-    await c.page.locator('.tabgroup-toggle[title$="/ws-b"]').click(); // manual unfold
-    assert.deepEqual(await openGroups(c), ["ws-a", "ws-b"]);
-    await c.page.locator("#tabs .tabgroup:not(.collapsed) .tab:visible .tabmain").last().click();
-    await until("a click on ws-b's tab to settle there", async () => (await openGroups(c)).join() === "ws-b");
+    // Switching to a tab inside a folded group unfolds it so the selection is visible.
+    await c.page.keyboard.press("Control+Shift+Tab");
+    await until("Ctrl+Shift+Tab into ws-b to unfold it", async () => (await openGroups(c)).join() === "ws-a,ws-b");
   } finally {
     await c.close();
   }
@@ -208,50 +190,29 @@ test("focus mode: nothing folds while Ctrl+Tab cycles, the workspace you stop on
 const activeTabIndex = (/** @type {Cockpit} */ c) =>
   c.page.evaluate(() => [...document.querySelectorAll("#tabs .tab")].findIndex((t) => t.classList.contains("active")));
 
-test("Ctrl+Tab keeps the target tab in view while Ctrl is held, and cancels a pending click settle", async () => {
+test("Ctrl+Tab keeps the target tab in view and folds nothing", async () => {
   const c = await launchCockpit({ workspaceDirs: ["ws-a", "ws-b", "ws-c"] });
   try {
     for (let i = 0; i < 12; i++) await openShell(c, ["ws-a", "ws-b", "ws-c"][i % 3] ?? "ws-a");
-    await until("focus mode to fold all but the last workspace", async () => (await openGroups(c)).join() === "ws-c");
-    await unfoldAll(c);
     await c.page.evaluate(() => {
       /** @type {HTMLElement} */ (document.getElementById("tabs")).scrollLeft = 0;
     });
     const before = await activeTabIndex(c);
     assert.equal(before, 11, "the last tab is active");
 
-    // Ctrl+Shift+Tab to the tab before it: off-screen at scrollLeft 0, and with Ctrl held nothing
-    // folds, so only scrolling can bring it into view.
+    // Ctrl+Shift+Tab to the tab before it: off-screen at scrollLeft 0, and nothing folds, so only
+    // scrolling can bring it into view.
     assert.equal(await tabInView(c, before - 1), false, "precondition: the target starts off-screen");
     await c.page.keyboard.down("Control");
     await c.page.keyboard.press("Shift+Tab");
     await until("the cycle to select the previous tab", async () => (await activeTabIndex(c)) === before - 1);
     await until("Ctrl+Shift+Tab to scroll its target into view", () => tabInView(c, before - 1));
-    await sleep(NO_FOLD_WAIT_MS);
+    await sleep(NOTHING_FOLDS_WAIT_MS);
     assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "nothing folded while Ctrl is held");
     assert.ok(await tabInView(c, before - 1), "the target is still in view");
     await c.shot("overflow-ctrl-held");
     await c.page.keyboard.up("Control");
-    await sleep(NO_FOLD_WAIT_MS);
-    assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "a cycle inside the settled ws-c folds nothing");
-
-    // A click arms the 400 ms settle; Ctrl+Tab straight after takes over, so that timer must not fold
-    // anything while Ctrl is held. (The click is dispatched in-page to keep the gap far below 400 ms.)
-    await unfoldAll(c);
-    await c.page.evaluate(() => {
-      const group = document.querySelector('.tabgroup-toggle[title$="/ws-a"]')?.closest(".tabgroup");
-      /** @type {HTMLElement | null | undefined} */ (group?.querySelector(".tabmain"))?.click();
-    });
-    await c.page.keyboard.down("Control");
-    await c.page.keyboard.press("Tab");
-    await sleep(NO_FOLD_WAIT_MS + 300);
-    assert.deepEqual(
-      await openGroups(c),
-      ["ws-a", "ws-b", "ws-c"],
-      "the pending click settle folded a group mid-cycle",
-    );
-    await c.page.keyboard.up("Control");
-    await until("Ctrl release to settle in ws-a", async () => (await openGroups(c)).join() === "ws-a");
+    assert.deepEqual(await openGroups(c), ["ws-a", "ws-b", "ws-c"], "releasing Ctrl folds nothing");
   } finally {
     await c.close();
   }

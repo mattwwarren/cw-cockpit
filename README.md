@@ -84,7 +84,7 @@ real Mac**: the copy, the ad-hoc signature and the first launch are the parts to
 
 ## Font
 
-The terminal and the monospace text (tree, tab labels, menus, the config editor) use
+All of the app's text (the terminal, tree, tabs, menus, dialogs and form controls) uses
 **Monaspace Neon**, bundled with the app (`public/fonts/monaspace-neon-var.woff2`, the official
 variable web font from release v1.400, unmodified), so they look the same on every machine whether
 or not the font is installed. `--font-mono` in `public/styles/tokens.css` is the one place the stack
@@ -248,6 +248,10 @@ Server commands have their own configuration, `~/.config/cw-cockpit/servers.json
 (`COCKPIT_SERVER_CONFIG` overrides the path), and their own **Edit server commands**
 editor in the collapsible **Servers** panel. **Start server** offers only those commands;
 it never falls back to agent launchers or a login shell. The initial list is empty.
+A server command is never started twice: choosing one that is already running (the picker marks
+it "running: show it") shows the running session, because servers such as `cw dev-queue serve`
+hold a lock and a second copy would die at once. Every running server gets its view back when the
+app restarts, even one whose view was closed.
 See `servers.example.json` and `server-config.schema.json` for the JSON Schema.
 Each entry has an `id`, an argv `command`, optional `label` and `env`, and an optional
 `path` relative to its own workspace `root`. Paths must exist within that root,

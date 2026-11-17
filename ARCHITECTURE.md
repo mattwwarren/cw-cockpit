@@ -13,6 +13,9 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `cw_feed.mjs` reads cw.
   - `pty-input.mjs` is the browser input gate for a tmux pane: it classifies WebSocket input
     (mouse, focus and terminal replies are not keys) and leaves tmux copy-mode before a typed key.
+  - `servers-api.mjs` is the Servers drawer's API (`/api/servers`, `/api/servers/launch`,
+    `/api/servers/relaunch`): a server command already running is answered with its session, never
+    started twice, and two concurrent starts of one command share one launch.
   - `terminals-api.mjs` is the launch-and-terminals API (`/api/launchers`, `/api/launch`, `/api/terminals`
     with its `ended` list, `/kill`, `/resume`). It records the terminals on the server's own clock
     and tells whether an attach ended because the tmux server went (the pane stays): the tmux client's
@@ -53,7 +56,7 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
 - `preview-render.mjs`, `preview.mjs`, `preview-api.mjs`: the read-only file preview. The renderer
   (sanitize-html plus marked, a CSP-first document, a renderer registry), the contained file read
   (realpath containment and an extension check on the resolved path, a 2 MB cap, `PreviewError` with
-  typed codes), and the `/api/preview` handler (`sendJson` injected, as in `server-relaunch-api.mjs`).
+  typed codes), and the `/api/preview` handler (`sendJson` injected, as in `servers-api.mjs`).
 - `public/`: the front end. Native ES modules, no bundler, no framework. The server
   serves it at `/m/<token>/<path>` (`.js` and `.css` only, realpath-contained in
   `public/`), so relative imports inherit the per-run token. `public/index.html` is
@@ -82,7 +85,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     option) and `values.js` (`isObject`, `plural`) are the small shared helpers: use them instead of
     writing the same few lines again.
   - `tab-order.js`: wrapping next/previous index, Ctrl+1..9 "go to tab" maths, the clamped `shiftIndex` and the
-    tab-drag `dropIndex`, and the focus-mode settle state machine (`createFocusMode`, no timers).
+    tab-drag `dropIndex`.
   - `preview-links.js`: pure detection of printed `.md`/`.markdown`/`.html`/`.htm` paths in terminal
     output (`findPreviewLinks`, `resolvePreviewPath`). `preview-problems.js`: the user text for each
     typed preview refusal, with one default for unknown codes.
@@ -113,7 +116,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
-    functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder), `tab-focus.js` (focus mode: owns the settle timer, applies the plan),
+    functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder),
     `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout),
     `resume.js` (ended terminals: keeps each pane's ended state in line with the terminal poll and
     resumes on a banner press; it listens for `RESUME_REQUEST_EVENT` and `TERMINALS_POLLED_EVENT`

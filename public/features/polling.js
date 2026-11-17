@@ -6,7 +6,7 @@ import { TERMINALS_POLLED_EVENT } from "../lib/events.js";
 import { cleanEnded } from "../lib/resume.js";
 import { tryRestore } from "./persistence.js";
 import { invalidateRail, renderCwStatus, renderList } from "./rail.js";
-import { restoreServers } from "./servers.js";
+import { restoreServers, updateServerOptions } from "./servers.js";
 import { refreshTabGroups } from "./tab-groups.js";
 import { updateTabs } from "./tabs.js";
 import { updateTreeTerminalCounts } from "./tree.js";
@@ -49,6 +49,7 @@ export async function pollTerminals() {
     state.terminalsSettled = true;
     updateTreeTerminalCounts();
     restoreServers();
+    updateServerOptions();
     window.dispatchEvent(new Event(TERMINALS_POLLED_EVENT));
     renderList();
     updateTabs();
@@ -59,6 +60,7 @@ export async function pollTerminals() {
     state.terminalsSettled = true;
     updateTreeTerminalCounts();
     refreshTabGroups();
+    updateServerOptions();
     tryRestore();
   }
 }

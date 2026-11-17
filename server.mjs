@@ -23,26 +23,12 @@ import { WebSocketServer } from "ws";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
-import {
-  commandAvailable,
-  createTmux,
-  DEFAULT_TMUX_SOCKET,
-  listDir,
-  loadConfig,
-  RequestError,
-  resolveInRoot,
-  SESSION_RE,
-} from "./launcher.mjs";
+import { createTmux, DEFAULT_TMUX_SOCKET, listDir, loadConfig, RequestError, SESSION_RE } from "./launcher.mjs";
 import { createPreviewApi } from "./preview-api.mjs";
 import { createPtyInput } from "./pty-input.mjs";
 import { recordsFor } from "./records-config.mjs";
-import {
-  defaultServerConfigText,
-  loadServerConfig,
-  SERVER_CONFIG_SCHEMA,
-  validateServerConfigText,
-} from "./server-config.mjs";
-import { createServerRelaunchHandler } from "./server-relaunch-api.mjs";
+import { defaultServerConfigText, SERVER_CONFIG_SCHEMA, validateServerConfigText } from "./server-config.mjs";
+import { createServersApi } from "./servers-api.mjs";
 import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
 import { createTerminalsApi } from "./terminals-api.mjs";
 
@@ -204,14 +190,15 @@ function errorBody(err) {
   ];
 }
 
-const relaunchServer = createServerRelaunchHandler(
-  SERVER_CONFIG_PATH,
+const serversApi = createServersApi({
+  configPath: SERVER_CONFIG_PATH,
   tmux,
+  shellAccess: SHELL_ACCESS,
   readJson,
   requireSameOriginJsonPost,
   requireShellAccess,
   sendJson,
-);
+});
 const terminalsApi = createTerminalsApi({
   configPath: CONFIG_PATH,
   tmux,
@@ -250,29 +237,11 @@ async function handleLauncherApi(req, res, url) {
   }
   try {
     if (path === "/api/servers") {
-      const cfg = await loadServerConfig(SERVER_CONFIG_PATH);
-      const servers = await Promise.all(
-        cfg.servers.map(async (s) => ({
-          id: s.id,
-          label: s.label,
-          path: s.path,
-          available: await commandAvailable(s.command, { cwd: (await resolveInRoot(cfg.root, s.path)).abs }),
-        })),
-      );
-      sendJson(res, 200, { root: cfg.root, servers, warnings: cfg.warnings, shellAccess: SHELL_ACCESS });
+      await serversApi.list(req, res);
     } else if (path === "/api/servers/launch") {
-      requireSameOriginJsonPost(req);
-      requireShellAccess();
-      const body = await readJson(req);
-      const cfg = await loadServerConfig(SERVER_CONFIG_PATH);
-      const preset = cfg.servers.find((s) => s.id === body.server);
-      if (!preset) throw new RequestError(`unknown server command ${JSON.stringify(body.server)}`);
-      const { abs } = await resolveInRoot(cfg.root, preset.path);
-      if (!(await commandAvailable(preset.command, { cwd: abs })))
-        throw new RequestError(`${preset.command?.[0]} was not found on PATH or in the project directory`);
-      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher: preset, purpose: "server" }));
+      await serversApi.launch(req, res);
     } else if (path === "/api/servers/relaunch") {
-      await relaunchServer(req, res);
+      await serversApi.relaunch(req, res);
     } else if (path === "/api/server-config" && req.method !== "POST") {
       requireShellAccess();
       sendJson(

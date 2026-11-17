@@ -19,9 +19,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font:
-    600 var(--font-heading) / 1.25 system-ui,
-    sans-serif;
+  font: 600 var(--font-heading) / 1.25 var(--font-mono);
   overflow-wrap: anywhere;
 }
 .ce-detail-title:focus-visible {
@@ -194,7 +192,6 @@
 }
 .ce-willrun-empty {
   color: var(--muted);
-  font-family: system-ui, sans-serif;
 }
 
 /* ---- advanced ---- */

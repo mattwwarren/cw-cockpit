@@ -137,10 +137,11 @@ export function defineA11ySuite(scheme) {
 
   test(`${scheme}: a tab strip with several groups, one folded, has no violations and holds real tabs`, async () => {
     for (const dir of ["ws-a", "ws-b", "ws-c", "ws-a", "ws-b"]) await openShell(c, dir);
-    // Focus mode folds every group but the one you settled in; wait for that, then check both kinds exist.
+    // Nothing folds on its own: fold ws-a by hand, then check both kinds exist.
+    await c.page.locator('.tabgroup-toggle[title$="/ws-a"]').click();
     await until(
-      "focus mode to fold a group",
-      async () => (await c.page.locator("#tabs .tabgroup.collapsed").count()) >= 1,
+      "the ws-a group to fold",
+      async () => (await c.page.locator("#tabs .tabgroup.collapsed").count()) === 1,
     );
     assert.ok((await c.page.locator("#tabs .tabgroup:not(.collapsed)").count()) >= 1, "and one is open");
     await c.shot("tabs");

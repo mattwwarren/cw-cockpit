@@ -65,28 +65,23 @@ Tabs:
   named by its own visible text (short label, tab count) and describes the full path
   (`test/e2e/a11y-kit.mjs`, read from the browser's accessibility tree).
 - A scroll arrow that has keyboard focus when it hides or disables hands focus on (the other arrow, else "+").
-- Focus mode: when the active tab _settles_ in a different workspace than the
-  previous settled one, that workspace's group unfolds and all others fold.
-  Settling = Ctrl released after a Ctrl+Tab/Ctrl+PageUp/Down cycle, or 400 ms
-  with no further switch for any other kind of switch. During a cycle the target
-  tab's group unfolds temporarily so the selection is visible, but nothing
-  folds and nothing reorders. Manual fold/unfold via the group button still
-  works and is respected until the next settle into another workspace.
-  A group that focus mode unfolded only on the way (it was folded before the
-  switch) folds back when you settle, even if you end where you started: cycling
-  A to B and back to A, or clicking B then A within 400 ms, leaves B folded as
-  it was. A group you opened by hand is never folded back this way. A click
-  settle pending when Ctrl+Tab starts is cancelled; only Ctrl's release settles
-  the cycle. The window losing focus while Ctrl is held also ends a cycle. The Window
-  menu's Next/Previous Tab are ordinary switches (no Ctrl release follows a
-  menu click), so they settle after 400 ms. The restored active tab's workspace
-  counts as already settled at startup: the saved fold state stands.
+- Group folding is manual: a group folds or unfolds only with its button. Opening a tab, Ctrl+Tab,
+  Ctrl+PageUp/Down, Ctrl+1..9, the Window menu and clicks never fold any group. A switch to a tab in
+  a folded group unfolds that group, so the selection is never hidden. The fold state is saved and
+  restored as it was (`test/e2e/tabs.e2e.mjs`).
 
 Servers drawer:
 - Ctrl+Tab / Ctrl+Shift+Tab (and Ctrl+PageDown / Ctrl+PageUp) cycle the drawer's server tabs, wrapping,
   while keyboard focus is inside the drawer (a server's terminal or its tabs); the work tabs do not move.
   Anywhere else the same keys cycle the work tabs. The Help text says so
   (`test/e2e/servers-keys.e2e.mjs`).
+- Every server still running has a view after the app restarts, saved or not; one that exited comes
+  back only if its view was saved. Start server on a running command shows that session and says so
+  ("... was already running; showing it."); it never starts a second copy. The picker labels a
+  running command "(running: show it)" and keeps it choosable even if the program is no longer on
+  PATH (`test/e2e/servers-reattach.e2e.mjs`). Relaunching an exited server while another copy of the
+  same command runs is refused, and the banner says to close that view and use the running one.
+  Saved views whose sessions are gone stay saved (terminals off on a LAN bind, an empty tmux).
 
 Window chrome:
 - One app-drawn top row: menu buttons, drag region, and app-drawn minimize /

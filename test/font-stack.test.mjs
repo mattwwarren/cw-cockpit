@@ -31,6 +31,21 @@ test("no stylesheet or script outside the token and font declarations names a mo
   assert.deepEqual(offenders, [], "use var(--font-mono) (or read it from JS), do not name a stack");
 });
 
+test("every font family in the stylesheets is --font-mono: one face for all of the app's text", () => {
+  const offenders = [];
+  for (const file of filesUnder(join(PUBLIC, "styles"))) {
+    const rel = file.slice(PUBLIC.length + 1);
+    if (!rel.endsWith(".css") || rel === "styles/tokens.css" || rel === "styles/fonts.css") continue;
+    const text = readFileSync(file, "utf8");
+    for (const [, prop, value] of text.matchAll(/(?<![-\w])(font|font-family)\s*:\s*([^;}]+)[;}]/g)) {
+      const family = (value ?? "").trim();
+      if (family === "inherit" || /var\(--font-mono\)$/.test(family)) continue;
+      offenders.push(`${rel}: ${prop}: ${family.replace(/\s+/g, " ")}`);
+    }
+  }
+  assert.deepEqual(offenders, [], "set font-family (or the font shorthand's family) to var(--font-mono)");
+});
+
 test("the token puts the bundled face first and keeps the system stack behind it", () => {
   const tokens = readFileSync(join(PUBLIC, "styles", "tokens.css"), "utf8");
   assert.match(tokens, /--font-mono: "Monaspace Neon", ui-monospace, "DejaVu Sans Mono", monospace;/);

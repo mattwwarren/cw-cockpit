@@ -37,6 +37,7 @@ export function makeTempHome(/** @type {Record<string, any>} */ opts) {
       root: workspace,
       default: "sh",
       launchers: opts.launchers ?? [{ id: "sh", label: "Shell", command: ["sh"] }],
+      ...(opts.appearance ? { appearance: opts.appearance } : {}),
     }),
   );
   writeFileSync(servers, JSON.stringify({ root: workspace, servers: opts.servers ?? [] }));

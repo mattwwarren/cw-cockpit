@@ -100,6 +100,22 @@ ships with the font). The license reserves the name "Monaspace", so the file mus
 no subsetting or editing it. To change families (Argon, Xenon, Radon and Krypton share its metrics
 and axes), replace the file and the `font-family` name in `public/styles/fonts.css`.
 
+**Your own font and terminal size.** Set them in `config.json`, or in the launcher editor's
+**General** item (**Font**, **Terminal text size**):
+
+```json
+"appearance": { "fontFamily": "JetBrains Mono", "fontSize": 16 }
+```
+
+- **fontFamily** is an installed font's name. It takes Monaspace Neon's place everywhere the app
+  uses it (its monospace text and every terminal), with Monaspace Neon and the system stack behind
+  it, so a font that is not installed falls back cleanly. Choose a monospaced font, or terminals
+  will not line up.
+- **fontSize** is the terminal text size in pixels, from 10 to 28; the default is 15.
+
+Saving applies both at once, open terminals included. A value the cockpit cannot use (a name with
+quotes or semicolons, a size out of range) is explained on its field and not saved.
+
 Not covered: Monaspace's ligatures and "texture healing" come from the `calt` feature, which xterm
 does not apply across cells, so they show in the page's own text (the tree, the "Will run:" line)
 but not in the terminal. The font has no braille glyphs; those come from the fallback stack.

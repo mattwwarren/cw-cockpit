@@ -5,6 +5,7 @@
 // kept on the server's own clock, so a terminal is resumable whether or not a page was open.
 
 import { realpath } from "node:fs/promises";
+import { readAppearance } from "./appearance.mjs";
 import { readClaudeSessions } from "./claude-sessions.mjs";
 import { commandAvailable, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
@@ -111,6 +112,7 @@ export function createTerminalsApi({
   /** The configured launchers, with whether each is installed here. @param {IncomingMessage} _req @param {ServerResponse} res */
   async function launchers(_req, res) {
     const cfg = await loadConfig(configPath);
+    const { appearance, problems: appearanceWarnings } = await readAppearance(configPath);
     sendJson(res, 200, {
       root: cfg.root,
       // tmux records each session's directory as a realpath, so a UI that turns a session's
@@ -118,9 +120,10 @@ export function createTerminalsApi({
       rootReal: await realpath(cfg.root).catch(() => cfg.root),
       default: cfg.default,
       launchers: await launcherSummaries(cfg.launchers),
-      warnings: cfg.warnings,
+      warnings: [...cfg.warnings, ...appearanceWarnings],
       shellAccess,
       source: cfg.source,
+      appearance,
     });
   }
 

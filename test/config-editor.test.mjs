@@ -38,7 +38,8 @@ const good = (extra = {}) => JSON.stringify({ root: join(home, "workspace"), ...
 const problemsOf = async (text) => (await validateConfigText(text, { home })).problems.join(" | ");
 
 test("launcher editor schema exposes the same config keys the runtime reads", () => {
-  assert.deepEqual(Object.keys(CONFIG_SCHEMA.properties).sort(), [...CONFIG_KEYS.top].sort());
+  // normalizeConfig reads CONFIG_KEYS.top; appearance.mjs reads `appearance`.
+  assert.deepEqual(Object.keys(CONFIG_SCHEMA.properties).sort(), [...CONFIG_KEYS.top, "appearance"].sort());
   const { collection, itemKeys } = collectionOf(CONFIG_SCHEMA, "launchers");
   assert.deepEqual(itemKeys.sort(), [...CONFIG_KEYS.launcher].sort());
   assert.equal(collection["x-editor-collection"], true);

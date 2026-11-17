@@ -154,15 +154,33 @@ test("groups fold only by hand: no tab switch folds a group, a switch into a fol
     assert.deepEqual(await openGroups(c), ["ws-a", "ws-c"], "a hand-folded group stays folded");
     await c.shot("manual-fold");
 
-    // The hand fold survives a reload, and restoring the active tab (in ws-c) unfolds nothing.
+    // Fold the active tab's own group too: the restore must not unfold it to show the active tab.
+    await c.page.locator('.tabgroup-toggle[title$="/ws-c"]').click();
+    assert.deepEqual(await openGroups(c), ["ws-a"]);
+    const activeGroup = () =>
+      c.page.evaluate(
+        () =>
+          document
+            .querySelector("#tabs .tab.active")
+            ?.closest(".tabgroup")
+            ?.querySelector(".tabgroup-toggle")
+            ?.getAttribute("title")
+            ?.split("/")
+            .pop() ?? "",
+      );
+    assert.equal(await activeGroup(), "ws-c", "precondition: the active tab is in ws-c");
+
+    // Both hand folds survive a reload, and restoring the active tab (in folded ws-c) unfolds nothing.
     await callApp(c, "features/persistence.js", "saveLayout");
     await c.page.reload();
     await until("the tabs to be restored", async () => (await c.page.locator("#tabs .tab").count()) === 4);
-    assert.deepEqual(await openGroups(c), ["ws-a", "ws-c"], "the fold state is restored as it was");
+    assert.equal(await activeGroup(), "ws-c", "the active tab is restored");
+    await sleep(NOTHING_FOLDS_WAIT_MS);
+    assert.deepEqual(await openGroups(c), ["ws-a"], "the fold state is restored as it was");
 
-    // Switching to a tab inside the folded group unfolds it so the selection is visible.
+    // Switching to a tab inside a folded group unfolds it so the selection is visible.
     await c.page.keyboard.press("Control+Shift+Tab");
-    await until("Ctrl+Shift+Tab into ws-b to unfold it", async () => (await openGroups(c)).join() === "ws-a,ws-b,ws-c");
+    await until("Ctrl+Shift+Tab into ws-b to unfold it", async () => (await openGroups(c)).join() === "ws-a,ws-b");
   } finally {
     await c.close();
   }

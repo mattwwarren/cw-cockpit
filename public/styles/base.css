@@ -21,11 +21,16 @@ button {
   color: inherit;
   border-radius: 0;
 }
-/* Form controls do not inherit the page font by default; one face everywhere (--font-mono). */
+/* Form controls and the UA's monospace elements do not inherit the page font by default; one face
+   everywhere (--font-mono). */
 input,
 select,
 textarea,
-optgroup {
+optgroup,
+code,
+kbd,
+pre,
+samp {
   font-family: inherit;
 }
 .panel-summary {

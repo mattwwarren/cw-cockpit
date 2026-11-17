@@ -74,10 +74,25 @@ test("one face everywhere: every element with text, form controls included, uses
     await c.page.locator("dialog[open]").getByText("General", { exact: true }).click();
     await c.page.locator("dialog[open] select").waitFor();
     for (const tag of await scanFaces("config-editor-general-font")) seen.add(tag);
-    // The scan must have reached the controls the inherit rule exists for, not passed on an empty page.
-    for (const tag of ["input", "select", "button", "h3", "span"]) assert.ok(seen.has(tag), `scanned a <${tag}>`);
-  } finally {
+    // An empty program shows the "Will run:" hint in a <code> without .mono (the UA's monospace).
+    const dialog = c.page.locator("dialog[open]");
+    await dialog.locator(".ce-item-name", { hasText: "Shell" }).first().click();
+    await dialog.getByLabel("Program", { exact: true }).fill("");
+    await dialog.locator("code.ce-willrun-empty").waitFor();
+    for (const tag of await scanFaces("config-editor-empty-program-font")) seen.add(tag);
+    // The unsaved edit makes Escape ask to discard: that dialog's title and buttons are scanned too.
     await c.page.keyboard.press("Escape");
+    const ask = c.page.getByRole("dialog", { name: "Discard changes?" });
+    await ask.waitFor();
+    for (const tag of await scanFaces("config-editor-discard-font")) seen.add(tag);
+    await ask.getByRole("button", { name: "Discard" }).click();
+    // The scan must have reached the controls the inherit rule exists for, not passed on an empty page.
+    for (const tag of ["input", "select", "button", "h3", "span", "code"])
+      assert.ok(seen.has(tag), `scanned a <${tag}>`);
+  } finally {
+    await c.page.evaluate(() => {
+      for (const d of document.querySelectorAll("dialog[open]")) if (d instanceof HTMLDialogElement) d.close();
+    });
   }
 });
 

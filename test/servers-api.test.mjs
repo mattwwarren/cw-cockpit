@@ -58,28 +58,57 @@ writeFileSync(
   }),
 );
 
+/** A promise and the function that settles it, so a test decides when a stub call finishes. */
+function deferred() {
+  /** @type {() => void} */
+  let open = () => {};
+  const promise = new Promise((resolve) => {
+    open = () => resolve(undefined);
+  });
+  return { promise, open };
+}
+
+/** Lets every pending promise callback run (the API awaits real file reads between tmux calls). */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
 /**
- * @param {{ sessions?: ReturnType<typeof session>[], shellAccess?: boolean, listFails?: boolean, launchDelayMs?: number }} [opts]
+ * The API over a stub tmux that behaves like the real one: a launch adds a live session with the
+ * cockpit's metadata, a relaunch brings a dead one back. `gate`, when given, holds every launch and
+ * relaunch until the test opens it; `failLaunches` makes that many launches fail first.
+ * @param {{ sessions?: ReturnType<typeof session>[], shellAccess?: boolean, listFails?: boolean, gate?: Promise<unknown>, failLaunches?: number }} [opts]
  */
-function makeApi({ sessions = [], shellAccess = true, listFails = false, launchDelayMs = 0 } = {}) {
+function makeApi({ sessions = [], shellAccess = true, listFails = false, gate, failLaunches = 0 } = {}) {
+  const live = sessions.map((s) => ({ ...s }));
   const calls = { list: 0, launch: 0, relaunch: 0 };
   const tmux = {
     async list() {
       calls.list++;
       if (listFails) throw new Error("tmux exploded");
-      return sessions;
+      return live.map((s) => ({ ...s }));
     },
-    /** @param {{ cwd: string }} target */
+    /** @param {{ cwd: string, launcher: { id: string } }} target */
     async launch(target) {
       calls.launch++;
-      await new Promise((resolve) => setTimeout(resolve, launchDelayMs));
-      return { name: `cockpit-new-${calls.launch}`, label: `started in ${target.cwd}` };
+      await gate;
+      if (calls.launch <= failLaunches) throw new RequestError("exited immediately", 502);
+      const started = session({
+        name: `cockpit-new-${calls.launch}`,
+        launcher: target.launcher.id,
+        label: `started in ${target.cwd}`,
+        dir: target.cwd,
+      });
+      live.push(started);
+      return { name: started.name, label: started.label };
     },
-    async relaunchServer() {
+    /** @param {{ name: string }} target */
+    async relaunchServer(target) {
       calls.relaunch++;
+      await gate;
+      const dead = live.find((s) => s.name === target.name);
+      if (dead) dead.exited = false;
     },
   };
-  /** @type {unknown[]} */
+  /** @type {{ status: number, body: any }[]} */
   const sent = [];
   const api = createServersApi({
     configPath,
@@ -95,7 +124,7 @@ function makeApi({ sessions = [], shellAccess = true, listFails = false, launchD
     sendJson: (_res, status, body) => sent.push({ status, body }),
   });
   const req = (/** @type {object} */ body, foreign = false) => /** @type {any} */ ({ body, foreign });
-  return { api, calls, sent, req, res: /** @type {any} */ ({}) };
+  return { api, calls, sent, req, res: /** @type {any} */ ({}), live };
 }
 
 test("list reports each command's directory and the session running it", async () => {
@@ -151,20 +180,73 @@ test("a command not running is started once, and says so", async () => {
   });
 });
 
-test("two concurrent starts of one command share one launch", async () => {
-  const { api, calls, sent, req, res } = makeApi({ launchDelayMs: 30 });
-  await Promise.all([api.launch(req({ server: "dev-queue" }), res), api.launch(req({ server: "dev-queue" }), res)]);
+test("two concurrent starts of one command launch once; the second is shown the first", async () => {
+  const gate = deferred();
+  const { api, calls, sent, req, res } = makeApi({ gate: gate.promise });
+  const both = Promise.all([
+    api.launch(req({ server: "dev-queue" }), res),
+    api.launch(req({ server: "dev-queue" }), res),
+  ]);
+  await settle();
+  assert.equal(calls.launch, 1, "the second start waits while the first is launching");
+  gate.open();
+  await both;
   assert.equal(calls.launch, 1);
-  const bodies = sent.map((s) => /** @type {any} */ (s).body);
-  assert.equal(bodies[0].name, bodies[1].name, "both get the same session");
   assert.deepEqual(
-    bodies.map((b) => b.running).sort(),
-    [false, true],
-    "the second is told the command was already starting",
+    sent.map((s) => [s.body.name, s.body.running]),
+    [
+      ["cockpit-new-1", false],
+      ["cockpit-new-1", true],
+    ],
   );
-  // Once settled, a later start goes back to asking tmux.
+});
+
+test("a failed start does not block the command: the waiting start tries again", async () => {
+  const { api, calls, sent, req, res } = makeApi({ failLaunches: 1 });
+  // Which request takes the first turn depends on file reads; exactly one of them fails either way.
+  const results = await Promise.allSettled([
+    api.launch(req({ server: "dev-queue" }), res),
+    api.launch(req({ server: "dev-queue" }), res),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(calls.launch, 2, "the waiting start launched after the failure");
+  assert.deepEqual(
+    sent.map((s) => s.body.running),
+    [false],
+  );
+  // The turn is released: the next start finds the running copy at once.
   await api.launch(req({ server: "dev-queue" }), res);
   assert.equal(calls.launch, 2);
+  assert.equal(sent.at(-1)?.body.running, true);
+});
+
+test("two concurrent relaunches of dead copies of one command bring back only one", async () => {
+  const gate = deferred();
+  const a = session({ name: "cockpit-workspace-0a32", dir: root, exited: true });
+  const b = session({ name: "cockpit-workspace-8534", dir: root, exited: true });
+  const { api, calls, req, res } = makeApi({ sessions: [a, b], gate: gate.promise });
+  const both = Promise.allSettled([api.relaunch(req({ name: a.name }), res), api.relaunch(req({ name: b.name }), res)]);
+  await settle();
+  gate.open();
+  const results = await both;
+  assert.equal(calls.relaunch, 1);
+  assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  const refused = /** @type {PromiseRejectedResult} */ (results.find((r) => r.status === "rejected"));
+  assert.equal(refused.reason.status, 409);
+});
+
+test("a relaunch racing a start of the same command does not make a second copy", async () => {
+  const gate = deferred();
+  const dead = session({ name: "cockpit-workspace-0a32", dir: root, exited: true });
+  const { api, calls, req, res } = makeApi({ sessions: [dead], gate: gate.promise });
+  const both = Promise.allSettled([
+    api.launch(req({ server: "dev-queue" }), res),
+    api.relaunch(req({ name: dead.name }), res),
+  ]);
+  await settle();
+  gate.open();
+  await both;
+  assert.equal(calls.launch + calls.relaunch, 1, "one start in total");
 });
 
 test("launch and relaunch refuse a foreign origin before reading tmux", async () => {

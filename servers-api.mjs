@@ -56,9 +56,26 @@ export function createServersApi({
 }) {
   // Starts in progress, by command and directory. The running check and the launch are separate
   // tmux calls, and a new session has no cockpit metadata until launch finishes, so two requests
-  // (two windows, a double click) would otherwise both start a copy. The second waits for the first.
-  /** @type {Map<string, Promise<{ name: string, label: string, running: boolean }>>} */
-  const starting = new Map();
+  // (two windows, a double click, a relaunch of another dead copy) would otherwise both start a
+  // copy. Starts and relaunches of one command in one directory therefore run one at a time, and
+  // each checks for a running copy inside its turn.
+  /** @type {Map<string, Promise<unknown>>} */
+  const turns = new Map();
+  /**
+   * Runs `fn` after every earlier call for `key` has settled.
+   * @template T @param {string} key @param {() => Promise<T>} fn @returns {Promise<T>}
+   */
+  function oneAtATime(key, fn) {
+    const run = (turns.get(key) ?? Promise.resolve()).then(fn);
+    const settled = run.catch(() => {});
+    turns.set(key, settled);
+    void settled.then(() => {
+      if (turns.get(key) === settled) turns.delete(key);
+    });
+    return run;
+  }
+  /** @param {ServerLauncher} preset @param {string} abs */
+  const commandKey = (preset, abs) => `${preset.id}\0${abs}`;
 
   /** @param {IncomingMessage} _req @param {ServerResponse} res */
   async function list(_req, res) {
@@ -98,16 +115,7 @@ export function createServersApi({
     const preset = cfg.servers.find((s) => s.id === body.server);
     if (!preset) throw new RequestError(`unknown server command ${JSON.stringify(body.server)}`);
     const { abs } = await resolveInRoot(cfg.root, preset.path);
-    const key = `${preset.id}\0${abs}`;
-    const pending = starting.get(key);
-    if (pending) return sendJson(res, 200, { ...(await pending), running: true });
-    const start = startOnce(preset, abs);
-    starting.set(key, start);
-    try {
-      sendJson(res, 200, await start);
-    } finally {
-      starting.delete(key);
-    }
+    sendJson(res, 200, await oneAtATime(commandKey(preset, abs), () => startOnce(preset, abs)));
   }
 
   /** Respawns an exited server session in place. @param {IncomingMessage} req @param {ServerResponse} res */
@@ -125,11 +133,16 @@ export function createServersApi({
     const preset = config.servers.find((server) => server.id === session.launcher);
     if (!preset) throw new RequestError("server command is no longer configured", 404);
     const { abs } = await resolveInRoot(config.root, preset.path);
-    const other = runningServer(sessions, preset.id, abs);
-    if (other && other.name !== name)
-      throw new RequestError(`${preset.label} is already running in another session; close this view to use it`, 409);
-    await requireAvailable(preset, abs);
-    await tmux.relaunchServer({ name, cwd: abs, launcher: preset });
+    await oneAtATime(commandKey(preset, abs), async () => {
+      const other = runningServer(await tmux.list(), preset.id, abs);
+      if (other && other.name !== name)
+        throw new RequestError(
+          `${preset.label} is already running in another session. Close this view and use that one.`,
+          409,
+        );
+      await requireAvailable(preset, abs);
+      await tmux.relaunchServer({ name, cwd: abs, launcher: preset });
+    });
     sendJson(res, 200, { ok: true });
   }
 

@@ -4,7 +4,8 @@
 // Acceptance criteria:
 //  - After the app restarts, every server command that is still running has its view in the Servers
 //    drawer again, even when its view was never saved (lost storage, or a view closed before the
-//    restart). A server that exited comes back only when its view was saved.
+//    restart). A server that exited comes back only when its view was saved, and a saved view whose
+//    session is gone stays saved.
 //    (The restart is a page reload: the page's state is rebuilt and the tmux server keeps running,
 //    which is what an app restart does to servers. The server process holds no per-session state.)
 //  - Choosing a running server in Start server shows the running session instead of starting a
@@ -14,7 +15,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
-import { until } from "./flows.mjs";
+import { sleep, until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
@@ -112,6 +113,27 @@ test("an exited server comes back after a restart only when its view was saved",
     const labels = await serverTabs(c).allTextContents();
     assert.equal(labels.length, 1, `only the running server is shown, got ${labels.join(" | ")}`);
     assert.match(labels[0] ?? "", /Server one/);
+
+    // A saved view whose session is gone (tmux emptied, terminals off) stays saved for a later
+    // launch: a restore that attached nothing writes nothing.
+    const [one] = await runningServers(c);
+    assert.ok(one);
+    await c.page.evaluate(async (name) => {
+      const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
+      const { postJson } = await import(new URL("core/api.js", base).href);
+      await postJson("/api/terminals/kill", { name });
+    }, one);
+    await until("the server session to be gone", async () => (await runningServers(c)).length === 0);
+    const polled = c.page.waitForResponse((r) => r.url().includes("/api/terminals"));
+    await c.page.reload();
+    await polled;
+    await sleep(500); // the poll's handler runs after its response arrives; nothing must be attached
+    assert.equal(await serverTabs(c).count(), 0, "a gone session gets no view");
+    assert.match(
+      (await c.page.evaluate(() => localStorage.getItem("cockpit.servers"))) ?? "",
+      new RegExp(one),
+      "its saved view is kept",
+    );
   } finally {
     await c.close();
   }

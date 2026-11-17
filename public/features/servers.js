@@ -114,7 +114,8 @@ export async function relaunchServer(pane) {
     await pollTerminals();
     return true;
   } catch (err) {
-    showBanner(pane, `Relaunch failed: ${err.message}. Tap to try again.`);
+    // 409: another copy of the command is running, so trying again cannot help; the message says what will.
+    showBanner(pane, err.status === 409 ? err.message : `Relaunch failed: ${err.message}. Tap to try again.`);
     return false;
   } finally {
     pane.serverRelaunching = false;

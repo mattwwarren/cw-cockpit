@@ -272,7 +272,7 @@ async function groupedTabs() {
   await openShell(c, "beta");
   await openShell(c, "alpha");
   await openShell(c, "alpha");
-  assert.equal(await c.page.locator("#tabs .tabgroup.collapsed").count(), 0, "no group folded by itself");
+  assert.equal(await c.page.locator("#tabs .tabgroup.collapsed").count(), 0, "precondition: every group is open");
   return tabKeys(c); // [B1, A1, A2]
 }
 

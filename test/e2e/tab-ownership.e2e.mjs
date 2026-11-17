@@ -30,8 +30,8 @@ test("a tab that moves to another group is owned by that group's tablist only", 
     await openShell(c, "ws-a"); // U: first in the list, keeps ws-a's group alive
     await openShell(c, "ws-a"); // T: will move (second in the list, so its new group is reached after its old one)
     await openShell(c, "ws-b"); // V
-    // Every group is open (nothing folds on its own), so every tablist is visible and owns its tabs.
-    assert.equal(await c.page.locator("#tabs .tabgroup.collapsed").count(), 0, "no group folded by itself");
+    // Precondition, not proof (tabs.e2e.mjs proves nothing folds on its own): every tablist is visible.
+    assert.equal(await c.page.locator("#tabs .tabgroup.collapsed").count(), 0, "precondition: every group is open");
     // Tab T: split it, so it holds two panes.
     await c.page.locator("#tabs .tabgroup:first-child .tab .tabmain").nth(1).click();
     await c.page.locator(".tabview.active .pane .splitbtn").first().click();

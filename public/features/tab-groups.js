@@ -21,25 +21,20 @@ let nextGroupId = 0;
 
 const saveCollapsedGroups = () => store.set(KEYS.tabGroupsCollapsed, JSON.stringify([...collapsedGroups]));
 
-/** @param {string} path  a workspace directory */
-const isGroupCollapsed = (path) => collapsedGroups.has(path);
 /**
- * Unfolds / folds a group and persists it. Returns whether anything changed; the caller refreshes.
- * Only the operator folds a group (its button); nothing folds one on its own.
- * @param {string} path
+ * Folds or unfolds a workspace's group and persists the choice; the caller refreshes. Only the
+ * operator folds a group (its button): nothing folds one on its own.
+ * @param {string} path  a workspace directory
+ * @param {boolean} collapsed
  */
-export function expandGroup(path) {
-  const changed = collapsedGroups.delete(path);
-  if (changed) saveCollapsedGroups();
-  return changed;
-}
-/** @param {string} path */
-function collapseGroup(path) {
-  if (collapsedGroups.has(path)) return false;
-  collapsedGroups.add(path);
+function setGroupCollapsed(path, collapsed) {
+  if (collapsedGroups.has(path) === collapsed) return;
+  if (collapsed) collapsedGroups.add(path);
+  else collapsedGroups.delete(path);
   saveCollapsedGroups();
-  return true;
 }
+/** Unfolds a workspace's group so a tab in it can be shown; the caller refreshes. @param {string} path */
+export const expandGroup = (path) => setGroupCollapsed(path, false);
 
 /** Scrolls a tab (or its folded group's button, when the tab is hidden) into view in the strip. */
 export function scrollTabIntoView(tab) {
@@ -149,8 +144,7 @@ export function refreshTabGroups() {
       tabGroups.set(path, group);
       tabsEl.append(box);
       button.addEventListener("click", () => {
-        if (isGroupCollapsed(path)) expandGroup(path);
-        else collapseGroup(path);
+        setGroupCollapsed(path, !collapsedGroups.has(path));
         refreshTabGroups();
       });
     }

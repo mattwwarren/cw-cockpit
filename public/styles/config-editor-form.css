@@ -192,7 +192,6 @@
 }
 .ce-willrun-empty {
   color: var(--muted);
-  font-family: var(--font-mono);
 }
 
 /* ---- advanced ---- */

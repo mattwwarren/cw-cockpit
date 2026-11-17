@@ -4,6 +4,8 @@
 // its custom properties with it, so the three cannot disagree. A test pins the schema to these
 // constants.
 
+import { isObject } from "./values.js";
+
 /** @typedef {"fontFamily" | "fontSize"} AppearanceKey */
 /** @typedef {{ fontFamily: string | null, fontSize: number | null }} Appearance */
 
@@ -21,12 +23,9 @@ export const isFontFamily = (value) => typeof value === "string" && FONT_FAMILY_
 export const isFontSize = (value) =>
   typeof value === "number" && Number.isInteger(value) && value >= FONT_SIZE_MIN && value <= FONT_SIZE_MAX;
 
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isRecord = (value) => !!value && typeof value === "object" && !Array.isArray(value);
-
 /** The usable values of a block; anything not usable is null (the default). @param {unknown} raw @returns {Appearance} */
 export function cleanAppearance(raw) {
-  const block = isRecord(raw) ? raw : {};
+  const block = isObject(raw) ? raw : {};
   return {
     fontFamily: isFontFamily(block.fontFamily) ? block.fontFamily : null,
     fontSize: isFontSize(block.fontSize) ? block.fontSize : null,
@@ -40,7 +39,7 @@ export function cleanAppearance(raw) {
  */
 export function appearanceProblems(raw) {
   if (raw === undefined) return [];
-  if (!isRecord(raw)) return ["appearance: must be an object with fontFamily and fontSize"];
+  if (!isObject(raw)) return ["appearance: must be an object with fontFamily and fontSize"];
   /** @type {string[]} */
   const problems = [];
   for (const key of Object.keys(raw)) {

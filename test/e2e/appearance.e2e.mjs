@@ -18,13 +18,14 @@ import { launchCockpit } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
-/** The family, size and row count the active terminal draws with, and the tree's family. */
+/** Which terminal is active (its pane label), the family, size and rows it draws with, and the tree's family. */
 const drawn = (/** @type {Cockpit} */ c) =>
   c.page.evaluate(() => {
     const probe = document.querySelector(".tabview.active .xterm-char-measure-element");
     const tree = document.querySelector("#treelist .nname");
     const style = probe ? getComputedStyle(probe) : null;
     return {
+      pane: document.querySelector(".tabview.active .pane")?.getAttribute("aria-label") ?? "",
       term: style?.fontFamily ?? "",
       size: style?.fontSize ?? "",
       rows: document.querySelectorAll(".tabview.active .xterm-rows > div").length,
@@ -88,6 +89,8 @@ test("a value the cockpit cannot use is explained on its own field, and nothing 
     await size.fill("40");
     assert.match(await fieldError(size), /from 10 to 28/);
     assert.equal(await save.isDisabled(), true);
+    await c.page.keyboard.press("Control+s"); // the other way to save
+    await new Promise((resolve) => setTimeout(resolve, 500)); // a save that must not happen
     assert.equal(readFileSync(c.configPath, "utf8"), before, "the file is untouched");
     await c.shot("appearance-invalid");
   } finally {
@@ -99,8 +102,10 @@ test("saved changes apply at once to open terminals, background tabs included; c
   const c = await launchCockpit({ workspaceDirs: ["alpha", "beta"] });
   try {
     await openShell(c, "alpha");
+    await until("alpha at the defaults", async () => (await drawn(c)).size === "15px");
+    const alphaBefore = await drawn(c);
     await openShell(c, "beta"); // alpha's terminal is now in a background tab
-    await until("the defaults", async () => (await drawn(c)).size === "15px");
+    await until("beta at the defaults", async () => (await drawn(c)).pane.endsWith("beta"));
     const rowsBefore = (await drawn(c)).rows;
 
     const editor = await general(c);
@@ -118,10 +123,27 @@ test("saved changes apply at once to open terminals, background tabs included; c
     });
     await c.shot("changed-live");
 
-    // The background tab's terminal took them too, with no reload.
+    // The background tab's terminal took them too, with no reload, and refit when shown.
     await editor.close.click();
     await c.page.keyboard.press("Control+1");
-    await until("the background terminal to have them", async () => (await drawn(c)).size === "12px");
+    await until("alpha's tab to be the active one", async () => (await drawn(c)).pane === alphaBefore.pane);
+    await until("the background terminal to have them", async () => {
+      const d = await drawn(c);
+      return d.size === "12px" && /^"?DejaVu Sans Mono"?,/.test(d.term) && d.rows > alphaBefore.rows;
+    });
+
+    // Another font replaces the first; it never stacks behind the new one.
+    const other = await general(c);
+    await other.font.fill("Liberation Mono");
+    await until("Save to enable", () => other.save.isEnabled());
+    await other.save.click();
+    await until("the second font", async () => /^"?Liberation Mono"?, "?Monaspace Neon"?/.test((await drawn(c)).term));
+    assert.doesNotMatch(
+      (await drawn(c)).term,
+      /DejaVu Sans Mono"?, "?Monaspace/,
+      "the first font is gone from the stack",
+    );
+    await other.close.click();
 
     // Cleared: the defaults come back.
     const again = await general(c);

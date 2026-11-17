@@ -114,6 +114,11 @@ test("unknown appearance settings are offered for removal, not a dead end", () =
   assert.deepEqual(unsupportedPaths(notObject, "launchers"), ["appearance"]);
   removeUnsupported(notObject, "launchers");
   assert.equal("appearance" in toDocument(notObject, "launchers"), false);
+  // Typing a value instead replaces the bad one: the notice and the saved text agree.
+  const { doc: typed } = hydrate(JSON.parse(config("big")), "launchers");
+  setAppearance(typed, "fontSize", "16");
+  assert.deepEqual(unsupportedPaths(typed, "launchers"), []);
+  assert.deepEqual(toDocument(typed, "launchers").appearance, { fontSize: 16 });
 });
 
 test("appearance problems land on their own fields, with their message", () => {

@@ -259,10 +259,10 @@ export function unsupportedPaths(doc, modeName) {
   const mode = MODES[modeName];
   const top = Object.keys(doc.extras).filter((k) => !mode.topKeys.includes(k));
   const items = doc.items.flatMap((item, i) => Object.keys(item.extras).map((k) => `${mode.collection}[${i}].${k}`));
-  const look = Object.keys(doc.appearance)
+  const appearancePaths = Object.keys(doc.appearance)
     .filter((k) => !APPEARANCE_KEYS.includes(/** @type {any} */ (k)))
     .map((k) => `appearance.${k}`);
-  return [...top, ...look, ...items];
+  return [...top, ...appearancePaths, ...items];
 }
 
 /** Drops the settings `unsupportedPaths` lists. @param {Doc} doc @param {ModeName} modeName */
@@ -368,6 +368,9 @@ export function setItemLabel(doc, item, label, modeName) {
  */
 export function setAppearance(doc, key, text) {
   const value = text.trim();
+  // A value typed into a field replaces an appearance that was not an object (an unsupported extra),
+  // as the saved text would: the notice and the file then agree.
+  if (value) delete doc.extras.appearance;
   if (!value) delete doc.appearance[key];
   else doc.appearance[key] = key === "fontSize" && /^\d+$/.test(value) ? Number(value) : value;
 }

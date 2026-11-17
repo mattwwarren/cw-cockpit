@@ -2,6 +2,7 @@
 import { getJson } from "../core/api.js";
 import { errEl } from "../core/dom.js";
 import { state } from "../core/state.js";
+import { TERMINALS_POLLED_EVENT } from "../lib/events.js";
 import { cleanEnded } from "../lib/resume.js";
 import { tryRestore } from "./persistence.js";
 import { invalidateRail, renderCwStatus, renderList } from "./rail.js";
@@ -48,6 +49,7 @@ export async function pollTerminals() {
     state.terminalsSettled = true;
     updateTreeTerminalCounts();
     restoreServers();
+    window.dispatchEvent(new Event(TERMINALS_POLLED_EVENT));
     renderList();
     updateTabs();
     tryRestore();

@@ -13,10 +13,15 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `cw_feed.mjs` reads cw.
   - `pty-input.mjs` is the browser input gate for a tmux pane: it classifies WebSocket input
     (mouse, focus and terminal replies are not keys) and leaves tmux copy-mode before a typed key.
-  - `terminals-api.mjs` is the terminals' API (`/api/launchers`, `/api/launch`, `/api/terminals`,
-    `/kill`, `/resume`). `session-records.mjs` keeps what ran in each terminal (directory, launcher,
-    the Claude Code conversation read from `~/.claude/sessions/`), so a terminal lost with its tmux
-    server can be resumed under its own name; `resumeArgv` decides the command.
+  - `terminals-api.mjs` is the launch-and-terminals API (`/api/launchers`, `/api/launch`, `/api/terminals`
+    with its `ended` list, `/kill`, `/resume`). It records the terminals on the server's own clock
+    and tells, from the tmux client's last words (`[server exited` vs `[exited]`), whether an attach
+    ended because the tmux server went (the pane stays) or the session ended (it is forgotten).
+    `session-records.mjs` is the record store (read-modify-write under a lock file, corrupt files
+    moved aside, age counted from the last time a cockpit was alive, tombstones for forgets);
+    `recordsFor` keeps a test socket away from the operator's files. `claude-sessions.mjs` reads Claude
+    Code's per-process session files (captured fixtures in `test/fixtures/`). `resume-plan.mjs` decides
+    a resume's command and directory.
   - `config-editor.mjs` validates and atomically saves the launcher config;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
@@ -108,8 +113,10 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
     functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder), `tab-focus.js` (focus mode: owns the settle timer, applies the plan),
     `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout),
-    `resume.js` (pressing an ended terminal's banner resumes it; `panes.js` reaches it through
-    `onResumeRequest`, never an import, and only `app.js` imports it).
+    `resume.js` (ended terminals: keeps each pane's ended state in line with the terminal poll and
+    resumes on a banner press; it listens for `RESUME_REQUEST_EVENT` and `TERMINALS_POLLED_EVENT`
+    from `lib/events.js`, as `preview.js` does for its event, and only `app.js` imports it; `panes.js`
+    owns the one transition, `setEnded`).
   - Preview: `preview.js` (a read-only pane kind: the sandboxed frame, polling, `openPreview`, the page
     event `cockpit:preview-open` that Ctrl-click dispatches). Nothing in the import cycle imports it,
     so it sits outside the cycle; it is opened by that page event, not by an import.
@@ -213,10 +220,12 @@ names the step. What each step protects:
 `test/e2e/harness.mjs` (launch and cleanup; it re-exports the terminal helpers, and keeps
 to the 400-line budget by delegating: `display.mjs` is Xvfb, the window manager and process
 helpers, `temp-home.mjs` the temp workspace, configs and stubs, `terminal-keys.mjs` the
-keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, env })` (`env` adds a suite's own switches) starts a
+keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, stubs, env })` (`stubs` replaces a stub command such as `claude` with a suite's own script; `env` adds a suite's own switches) starts a
 private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
 launcher and server configs, its own tmux socket, a temp Electron storage dir
-(`COCKPIT_USER_DATA`) and port 0. It returns `{ app, page, root, tmuxSocket, tmux(args), shot(name), waitForTerminal(re), close() }`.
+(`COCKPIT_USER_DATA`), a temp session-records file and Claude session dir (`COCKPIT_SESSION_RECORDS`,
+`COCKPIT_CLAUDE_SESSIONS`) and port 0. It returns `{ app, page, root, configPath, sessionRecords,
+claudeSessions, tmuxSocket, tmux(args), shot(name), waitForTerminal(re), close() }`.
 `claude` and `cw` are failing stubs, so your real sessions never appear. Other helpers:
 `assertAccessible(page, label)` in `test/e2e/axe.mjs` (allowlist entries are per label; the list is empty);
 `axNodesWithRole(page, role)` in `test/e2e/ax-tree.mjs` reads Chromium's accessibility tree (parentage after

@@ -41,6 +41,7 @@ import {
   validateServerConfigText,
 } from "./server-config.mjs";
 import { createServerRelaunchHandler } from "./server-relaunch-api.mjs";
+import { recordsFor } from "./session-records.mjs";
 import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
 import { createTerminalsApi } from "./terminals-api.mjs";
 
@@ -213,12 +214,14 @@ const relaunchServer = createServerRelaunchHandler(
 const terminalsApi = createTerminalsApi({
   configPath: CONFIG_PATH,
   tmux,
+  ...recordsFor(process.env, TMUX_SOCKET, "cw-cockpit"),
   shellAccess: SHELL_ACCESS,
   readJson,
   requireSameOriginJsonPost,
   requireShellAccess,
   sendJson,
 });
+terminalsApi.startRecording();
 const previewApi = createPreviewApi({
   getRoot: async () => (await loadConfig(CONFIG_PATH)).root,
   sendJson,
@@ -412,11 +415,10 @@ function attach(ws, kind, id, url) {
   };
   let stderr = "";
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-500)));
+  const attachEnded = kind === "tmux" ? terminalsApi.watchAttach(child.stdout, id) : null;
   child.stdout.on("data", (d) => ws.readyState === ws.OPEN && ws.send(d, { binary: true }));
   child.on("exit", async (code) => {
-    // No tmux session left means the tmux server itself went (a shutdown), not just this session:
-    // the page keeps such a pane to resume instead of closing it (terminals-api.mjs).
-    const serverGone = kind === "tmux" && (await tmux.list().catch(() => [])).length === 0;
+    const serverGone = attachEnded ? await attachEnded() : false;
     if (ws.readyState === ws.OPEN) {
       ws.send(JSON.stringify({ type: "exit", code, stderr: stderr.trim(), serverGone }));
       ws.close();

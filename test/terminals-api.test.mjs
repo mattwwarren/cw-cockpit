@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
@@ -20,8 +21,7 @@ after(() => {
   process.env.PATH = savedPath;
 });
 const proj = join(root, "proj");
-const worktree = join(proj, ".claude", "worktrees", "wt");
-mkdirSync(worktree, { recursive: true });
+mkdirSync(proj);
 const configPath = join(root, "config.json");
 writeFileSync(
   configPath,
@@ -29,145 +29,228 @@ writeFileSync(
     root,
     default: "claude",
     launchers: [
-      { id: "claude", label: "Claude", command: ["sh", "-w"] }, // replaced per test below
-      { id: "terminal", label: "Terminal", command: null },
-      { id: "ask", label: "Ask", command: ["sh", "{{client}}"] },
+      { id: "claude", label: "Claude", command: ["claude", "-w"] },
+      { id: "missing", label: "Missing", command: ["no-such-program-for-terminals-api"] },
     ],
   }),
 );
+const NAME = "cockpit-proj-0001";
 const SESSION = "00000000-0000-4000-8000-000000000001";
+let serial = 0;
 
-/** @param {{ claude?: { sessionId: string, cwd: string } | null, launcher?: string, dir?: string, live?: boolean, claudeCommand?: string[] }} [opts] */
-async function setup({
-  claude = { sessionId: SESSION, cwd: worktree },
-  launcher = "claude",
-  dir = proj,
-  live = false,
-  claudeCommand,
-} = {}) {
-  if (claudeCommand) {
-    writeFileSync(
-      configPath,
-      JSON.stringify({
-        root,
-        default: "claude",
-        launchers: [
-          { id: "claude", label: "Claude", command: claudeCommand },
-          { id: "terminal", label: "Terminal", command: null },
-          { id: "ask", label: "Ask", command: ["sh", "{{client}}"] },
-        ],
-      }),
-    );
-  }
-  const name = "cockpit-proj-0001";
-  const session = { name, purpose: "terminal", dir, label: "Claude · proj", launcher, exited: false };
-  const claudeMap = new Map(claude ? [[name, { ...claude, startedAt: 1 }]] : []);
-  const records = createSessionRecords({
-    file: join(root, `records-${Math.random()}.json`),
-    readClaude: async () => claudeMap,
-  });
-  await records.observe([session]);
+/** @param {string} name @param {string} [launcher] */
+const session = (name, launcher = "claude") => ({
+  name,
+  purpose: "terminal",
+  launcher,
+  label: "Claude · proj",
+  dir: proj,
+  exited: false,
+  created: 1,
+});
+
+/**
+ * The API over a stub tmux that behaves like tmux (a launch adds a live session) and a real records
+ * file. `guards: false` makes the request guards refuse.
+ * @param {{ shellAccess?: boolean, guards?: boolean, gate?: Promise<unknown>, claudeDir?: string | null }} [opts]
+ */
+function setup({ shellAccess = true, guards = true, gate, claudeDir = null } = {}) {
   /** @type {any[]} */
-  const launches = [];
+  const live = [];
+  const calls = { list: 0, launch: 0 };
   const tmux = {
-    list: async () => (live ? [session] : []),
-    launch: async (/** @type {any} */ target) => {
-      launches.push(target);
-      return { name: target.name, label: target.label };
+    list: async () => {
+      calls.list++;
+      return live.map((t) => ({ ...t }));
     },
-    kill: async () => {},
+    launch: async (/** @type {any} */ target) => {
+      calls.launch++;
+      await gate;
+      if (live.some((t) => t.name === target.name)) throw new Error("duplicate session");
+      const started = {
+        ...session(target.name ?? `cockpit-proj-${calls.launch}`, target.launcher.id),
+        label: target.label ?? `${target.launcher.label} · proj`,
+        dir: target.cwd,
+      };
+      live.push(started);
+      return { name: started.name, label: started.label, command: target.launcher.command };
+    },
+    kill: async (/** @type {string} */ name) => {
+      const index = live.findIndex((t) => t.name === name);
+      if (index < 0) throw new RequestError("no such session", 404);
+      live.splice(index, 1);
+    },
   };
+  const file = join(root, `records-${++serial}.json`);
+  const records = createSessionRecords({ file });
   /** @type {{ status: number, body: any }[]} */
   const sent = [];
   const api = createTerminalsApi({
     configPath,
     tmux,
     records,
-    shellAccess: true,
+    claudeSessions: claudeDir,
+    shellAccess,
     readJson: async (/** @type {any} */ req) => req.body,
-    requireSameOriginJsonPost: () => {},
-    requireShellAccess: () => {},
+    requireSameOriginJsonPost: () => {
+      if (!guards) throw new RequestError("refused", 403);
+    },
+    requireShellAccess: () => {
+      if (!shellAccess) throw new RequestError("terminals are disabled", 403);
+    },
     sendJson: (_res, status, body) => sent.push({ status, body }),
   });
-  const resume = () => api.resume(/** @type {any} */ ({ body: { name } }), /** @type {any} */ ({}));
-  return { api, records, launches, sent, resume, name };
+  const post = (/** @type {object} */ body) => /** @type {any} */ ({ body });
+  return { api, live, calls, records, sent, post, file, res: /** @type {any} */ ({}) };
 }
 
-test("resuming a Claude terminal restarts its launcher under the same name, in the conversation's worktree", async () => {
-  const { launches, sent, resume, name } = await setup({
-    claudeCommand: ["claude", "-w", "--permission-mode", "auto"],
+/** A terminal that ran, was recorded, and was lost with its tmux server. */
+async function endedTerminal(opts = {}) {
+  const t = setup(opts);
+  t.live.push(session(NAME));
+  await t.api.record();
+  t.live.length = 0;
+  return t;
+}
+
+test("recording keeps each terminal and the Claude conversation running in it", async () => {
+  const claudeDir = join(root, "claude-sessions");
+  mkdirSync(claudeDir, { recursive: true });
+  writeFileSync(
+    join(claudeDir, `${process.pid}.json`),
+    JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: proj, tmux: `${NAME}:@1.%1`, startedAt: Date.now() }),
+  );
+  const t = await endedTerminal({ claudeDir });
+  assert.deepEqual((await t.records.get(NAME))?.claude, { sessionId: SESSION, cwd: proj });
+  await t.api.list(/** @type {any} */ ({}), t.res);
+  assert.deepEqual(t.sent.at(-1)?.body, {
+    terminals: [],
+    ended: [{ name: NAME, dir: proj, label: "Claude · proj", claude: true }],
   });
-  await resume();
-  assert.equal(launches.length, 1);
-  assert.equal(launches[0].name, name, "the saved layout still points at it");
-  assert.equal(launches[0].label, "Claude · proj");
-  assert.equal(launches[0].cwd, worktree);
-  assert.deepEqual(launches[0].launcher.command, ["claude", "--permission-mode", "auto", "--resume", SESSION]);
-  assert.deepEqual(sent, [{ status: 200, body: { name, label: "Claude · proj", resumed: true, conversation: true } }]);
 });
 
-test("a worktree that is gone falls back to the terminal's own directory", async () => {
-  const { launches, resume } = await setup({
-    claude: { sessionId: SESSION, cwd: join(proj, ".claude", "worktrees", "removed") },
-    claudeCommand: ["claude"],
+test("resume starts the terminal again under its own name and label", async () => {
+  const t = await endedTerminal();
+  await t.api.resume(t.post({ name: NAME }), t.res);
+  assert.equal(t.calls.launch, 1);
+  assert.deepEqual(
+    t.live.map((s) => [s.name, s.label, s.dir]),
+    [[NAME, "Claude · proj", proj]],
+  );
+  assert.deepEqual(t.sent.at(-1)?.body, {
+    name: NAME,
+    label: "Claude · proj",
+    command: ["claude", "-w"],
+    resumed: true,
+    conversation: false,
   });
-  await resume();
-  assert.equal(launches[0].cwd, proj);
-});
-
-test("a conversation directory outside the workspace root is never used", async () => {
-  const { launches, resume } = await setup({
-    claude: { sessionId: SESSION, cwd: tmpdir() },
-    claudeCommand: ["claude"],
-  });
-  await resume();
-  assert.equal(launches[0].cwd, proj);
 });
 
 test("a terminal that is still running is not started again", async () => {
-  const { launches, sent, resume } = await setup({ live: true, claudeCommand: ["claude"] });
-  await resume();
-  assert.equal(launches.length, 0);
-  assert.equal(sent[0]?.body.resumed, false);
+  const t = await endedTerminal();
+  t.live.push(session(NAME));
+  await t.api.resume(t.post({ name: NAME }), t.res);
+  assert.equal(t.calls.launch, 0);
+  assert.equal(t.sent.at(-1)?.body.resumed, false);
 });
 
-test("a plain terminal starts its launcher again; one where Claude ran by hand resumes it", async () => {
-  const plain = await setup({ launcher: "terminal", claude: null });
-  await plain.resume();
-  assert.equal(plain.launches[0].launcher.command, null, "a login shell");
-  const byHand = await setup({ launcher: "terminal" });
-  await byHand.resume();
-  assert.deepEqual(byHand.launches[0].launcher.command, ["claude", "--resume", SESSION]);
-});
-
-test("resume refuses unknown, unrecorded, templated and unconfigured terminals", async () => {
-  const { api } = await setup({ claudeCommand: ["claude"] });
-  const res = /** @type {any} */ ({});
-  const rejects = (/** @type {object} */ body, /** @type {RegExp} */ message) =>
-    assert.rejects(
-      api.resume(/** @type {any} */ ({ body }), res),
-      (err) => err instanceof RequestError && message.test(err.message),
-    );
-  await rejects({ name: "../etc" }, /bad session name/);
-  await rejects({ name: "cockpit-never-seen" }, /nothing was recorded/);
-  const templated = await setup({ launcher: "ask" });
-  await assert.rejects(templated.resume(), /asks for values/);
-  const gone = await setup({ launcher: "removed-launcher" });
-  await assert.rejects(gone.resume(), /no longer configured/);
-});
-
-test("closing a terminal on purpose forgets it, so it is not offered after a reboot", async () => {
-  const { api, records, name } = await setup({ claudeCommand: ["claude"] });
-  assert.equal((await records.ended(new Set())).length, 1);
-  await api.kill(/** @type {any} */ ({ body: { name } }), /** @type {any} */ ({}));
-  assert.deepEqual(await records.ended(new Set()), []);
-});
-
-test("the listing carries the terminals that ended and can be resumed", async () => {
-  const { api, sent, name } = await setup({ claudeCommand: ["claude"] });
-  await api.list(/** @type {any} */ ({}), /** @type {any} */ ({}));
-  assert.deepEqual(sent.at(-1)?.body, {
-    terminals: [],
-    ended: [{ name, dir: proj, label: "Claude · proj", claude: true }],
+test("two presses at once (two windows) start it once", async () => {
+  /** @type {() => void} */
+  let open = () => {};
+  const gate = new Promise((resolve) => {
+    open = () => resolve(undefined);
   });
+  const t = await endedTerminal({ gate });
+  const both = Promise.all([t.api.resume(t.post({ name: NAME }), t.res), t.api.resume(t.post({ name: NAME }), t.res)]);
+  while (t.calls.launch === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  open();
+  await both;
+  assert.equal(t.calls.launch, 1);
+  assert.deepEqual(t.sent.map((s) => s.body.resumed).sort(), [false, true]);
+});
+
+test("resume refuses a bad name, an unrecorded terminal, and a program no longer on PATH", async () => {
+  const t = await endedTerminal();
+  await assert.rejects(t.api.resume(t.post({ name: "../etc" }), t.res), /bad session name/);
+  await assert.rejects(t.api.resume(t.post({ name: "cockpit-never-seen" }), t.res), /nothing was recorded/);
+  t.live.push(session("cockpit-proj-0002", "missing"));
+  await t.api.record();
+  t.live.length = 0;
+  await assert.rejects(t.api.resume(t.post({ name: "cockpit-proj-0002" }), t.res), /was not found on PATH/);
+  assert.equal(t.calls.launch, 0);
+});
+
+test("the request guards refuse before any record or tmux is read", async () => {
+  const t = await endedTerminal({ guards: false });
+  const listsBefore = t.calls.list;
+  for (const route of [t.api.resume, t.api.kill, t.api.launch])
+    await assert.rejects(
+      route(t.post({ name: NAME, launcher: "claude" }), t.res),
+      (err) => err instanceof RequestError && err.status === 403,
+    );
+  assert.equal(t.calls.list, listsBefore);
+  assert.notEqual(await t.records.get(NAME), null, "nothing forgotten");
+});
+
+test("without shell access the list is empty, tmux is not asked, and nothing is recorded", async () => {
+  const t = setup({ shellAccess: false });
+  t.live.push(session(NAME));
+  await t.api.list(/** @type {any} */ ({}), t.res);
+  assert.deepEqual(t.sent.at(-1)?.body, { terminals: [], ended: [] });
+  const stop = t.api.startRecording(5);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  stop();
+  assert.equal(t.calls.list, 0);
+  assert.equal(await t.records.get(NAME), null);
+  await assert.rejects(
+    t.api.resume(t.post({ name: NAME }), t.res),
+    (err) => err instanceof RequestError && err.status === 403,
+  );
+});
+
+test("killing a terminal forgets it; a failed kill keeps the record", async () => {
+  const t = await endedTerminal();
+  await assert.rejects(
+    t.api.kill(t.post({ name: NAME }), t.res),
+    (err) => err instanceof RequestError && err.status === 404,
+  );
+  assert.notEqual(await t.records.get(NAME), null);
+  t.live.push(session(NAME));
+  await t.api.kill(t.post({ name: NAME }), t.res);
+  assert.equal(await t.records.get(NAME), null);
+});
+
+test("how an attach ended: the tmux server went, or the session ended by itself (and is forgotten)", async () => {
+  const t = await endedTerminal();
+  /** @param {string} output */
+  const ended = async (output) => {
+    const stream = new EventEmitter();
+    const done = t.api.watchAttach(/** @type {any} */ (stream), NAME);
+    for (const chunk of [`some output\r\n${"x".repeat(400)}`, output]) stream.emit("data", Buffer.from(chunk));
+    return done();
+  };
+  assert.equal(await ended("\x1b[?1049l[server exited]\r\n"), true, "kill-server / SIGTERM");
+  assert.equal(await ended("[server exited unexpectedly]\n"), true, "SIGKILL");
+  assert.notEqual(await t.records.get(NAME), null, "a lost server keeps the record");
+  assert.equal(await ended("[detached (from session cockpit-proj-0001)]\r\n"), false);
+  assert.notEqual(await t.records.get(NAME), null, "a detach keeps the record");
+  assert.equal(await ended("\x1b[?1049l[exited]\r\n"), false, "an exit");
+  assert.equal(await t.records.get(NAME), null, "an exit forgets the terminal");
+});
+
+test("a records file that cannot be trusted is logged and left alone, and the list still answers", async () => {
+  const t = await endedTerminal();
+  writeFileSync(t.file, JSON.stringify({ v: 99 }));
+  /** @type {string[]} */
+  const logged = [];
+  const original = console.error;
+  console.error = (/** @type {unknown} */ m) => void logged.push(String(m));
+  try {
+    await t.api.list(/** @type {any} */ ({}), t.res);
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(t.sent.at(-1)?.body, { terminals: [], ended: [] });
+  assert.match(logged.join("\n"), /another cockpit version/);
+  assert.equal(JSON.parse(readFileSync(t.file, "utf8")).v, 99, "left alone");
 });

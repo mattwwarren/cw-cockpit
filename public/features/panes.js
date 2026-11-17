@@ -4,7 +4,7 @@ import { el, icon, paneButton, reportError, serverDrawer, serverStart } from "..
 import { onMonoFontLate } from "../core/fonts.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
-import { PREVIEW_OPEN_EVENT } from "../lib/events.js";
+import { PREVIEW_OPEN_EVENT, RESUME_REQUEST_EVENT } from "../lib/events.js";
 import { createInputBuffer } from "../lib/input-buffer.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { clipboardWrite } from "../lib/osc52.js";
@@ -19,21 +19,17 @@ import { relaunchServer, renderServers, saveServers, serverPanes } from "./serve
 import { detachLeaf } from "./splits.js";
 import { closeTab, refreshTab } from "./tabs.js";
 
-/** @type {((pane: any) => void) | null} */
-let resumeHandler = null;
-/** resume.js registers what pressing an ended pane's banner does (panes.js must not import it). */
-export const onResumeRequest = (/** @type {(pane: any) => void} */ handler) => {
-  resumeHandler = handler;
-};
-
 /**
- * The pane's session ended with its tmux server: keep the pane and offer to start it again.
- * @param {any} pane @param {import("../lib/resume.js").EndedTerminal | { claude: boolean }} ended
+ * A work terminal's session ended with its tmux server (`ended`: the pane stays, its banner offers
+ * to start it again; features/resume.js handles the press), or runs again (null: it attaches).
+ * @param {any} pane @param {import("../lib/resume.js").EndedTerminal | null} ended
  */
-export function markEnded(pane, ended) {
+export function setEnded(pane, ended) {
   pane.ended = ended;
-  pane.input.clear();
-  showBanner(pane, endedText(ended));
+  if (ended) {
+    pane.input.clear();
+    showBanner(pane, endedText(ended));
+  } else if (pane.mounted && !pane.closed) connect(pane);
 }
 
 /** Shows `text` on the pane's contextual recovery button. */
@@ -50,7 +46,7 @@ export function sendInput(pane, data) {
   return true;
 }
 
-export function connect(pane) {
+function connect(pane) {
   const ws = new WebSocket(ptyUrl(pane));
   ws.binaryType = "arraybuffer";
   // A reattach replaces the socket. Swap first, then close the old one; every listener
@@ -78,7 +74,7 @@ export function connect(pane) {
           pane.serverExited = true;
           showBanner(pane, `Server exited (exit ${msg.code}). Relaunch server.`);
           if (pane.el.contains(document.activeElement)) pane.banner.focus();
-        } else if (msg.serverGone) markEnded(pane, { claude: false });
+        } else if (msg.serverGone) setEnded(pane, { name: pane.sid, dir: pane.dir, label: pane.label, claude: false });
         else removePane(pane);
       }
       return;
@@ -296,7 +292,7 @@ export function createPane({ kind, id, label, dot, dir, ended }) {
 
   root.addEventListener("pointerdown", () => focusPane(pane), true);
   banner.addEventListener("click", () => {
-    if (pane.ended) return void resumeHandler?.(pane);
+    if (pane.ended) return void window.dispatchEvent(new CustomEvent(RESUME_REQUEST_EVENT, { detail: { pane } }));
     if (pane.missing || pane.serverRelaunching) return;
     if (pane.server && pane.serverExited) {
       void relaunchServer(pane).then((restarted) => {

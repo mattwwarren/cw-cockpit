@@ -9,7 +9,6 @@ import { createPane, disposePane, focusPane, markFocus, showBanner } from "./pan
 import { saveLayout } from "./persistence.js";
 import { invalidateRail } from "./rail.js";
 import { addServer, renderServers, saveServers } from "./servers.js";
-import { noteTabSwitch } from "./tab-focus.js";
 import { displayOrderTabs, expandGroup, refreshTabGroups, scrollTabIntoView, workspaceOf } from "./tab-groups.js";
 
 // Status dot for a pane, from the same lists the rail uses.
@@ -66,17 +65,14 @@ export function refreshTab(tab) {
 }
 
 /**
- * Makes `tab` the active one. `restore` is the startup restore: the saved fold state stands and
- * focus mode treats the tab's workspace as already settled. `cycling` marks a Ctrl+Tab-style
- * switch, which never folds other groups (see tab-focus.js).
- * @param {{ restore?: boolean, cycling?: boolean }} [how]
+ * Makes `tab` the active one. `restore` is the startup restore: the saved fold state stands.
+ * Otherwise the tab's group unfolds so the selection is visible; no other group ever folds
+ * (folding is the operator's, with a group's button).
+ * @param {{ restore?: boolean }} [how]
  */
 export function activateTab(tab, how = {}) {
-  const { restore = false, cycling = false } = how;
+  const { restore = false } = how;
   state.activeTab = tab;
-  // Focus mode first: it must see which groups are folded before this switch reveals the target's.
-  if (tab) noteTabSwitch(tab, { restore, cycling });
-  // The target's group must be open or the selection is invisible (focus mode folds the rest later).
   if (tab && !restore) expandGroup(workspaceOf(tab));
   for (const t of state.tabList) {
     const on = t === tab;
@@ -95,15 +91,11 @@ export function activateTab(tab, how = {}) {
 }
 
 // Next / previous tab in strip order, wrapping.
-/**
- * @param {number} delta  1 for next, -1 for previous
- * @param {{ cycling?: boolean }} [how]  cycling: Ctrl is held, so focus mode waits for its release
- */
-export function cycleTab(delta, how = {}) {
-  const { cycling = false } = how;
+/** @param {number} delta  1 for next, -1 for previous */
+export function cycleTab(delta) {
   const tabs = displayOrderTabs();
   const index = nextIndex(tabs.length, tabs.indexOf(state.activeTab), delta);
-  if (index >= 0) activateTab(tabs[index], { cycling });
+  if (index >= 0) activateTab(tabs[index]);
 }
 
 // Ctrl+1..8 jump to that tab, Ctrl+9 to the last, in strip order.

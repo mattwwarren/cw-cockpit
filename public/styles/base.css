@@ -10,9 +10,7 @@ body {
 body {
   background: var(--bg);
   color: var(--fg);
-  font:
-    var(--font-body) / 1.4 system-ui,
-    sans-serif;
+  font: var(--font-body) / 1.4 var(--font-mono);
   display: flex;
 }
 body.desktop-menus {
@@ -22,6 +20,13 @@ button {
   font: inherit;
   color: inherit;
   border-radius: 0;
+}
+/* Form controls do not inherit the page font by default; one face everywhere (--font-mono). */
+input,
+select,
+textarea,
+optgroup {
+  font-family: inherit;
 }
 .panel-summary {
   min-height: var(--control-lg);

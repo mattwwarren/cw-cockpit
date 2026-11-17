@@ -18,21 +18,15 @@ function copySelection() {
   else document.execCommand("copy");
 }
 
-/** @param {number} delta @param {boolean} inServers @param {boolean} cycling */
-function cycleServersOrTabs(delta, inServers, cycling) {
-  if (!inServers) return cycleTab(delta, { cycling });
+/** @param {number} delta @param {boolean} inServers */
+function cycleServersOrTabs(delta, inServers) {
+  if (!inServers) return cycleTab(delta);
   const items = serverPanes();
   selectServer(items[(items.indexOf(state.serverFocus) + delta + items.length) % items.length], true);
 }
 
-/**
- * @param {string} id  an app-scope registry id
- * @param {{ cycling?: boolean }} [how]  cycling: a key chord with Ctrl held (keyboard.js sets it), so tab
- *   switches wait for Ctrl's release before focus mode folds groups. The menu never sets it: no
- *   key release follows a menu click.
- */
-export function runAppAction(id, how = {}) {
-  const { cycling = false } = how;
+/** @param {string} id  an app-scope registry id */
+export function runAppAction(id) {
   if (id === "copy") return copySelection();
   // Nothing acts behind a modal dialog.
   if (document.querySelector("dialog[open]")) return;
@@ -77,11 +71,11 @@ export function runAppAction(id, how = {}) {
       break;
     case "next-tab":
     case "next-tab-alt":
-      cycleServersOrTabs(1, inServers, cycling);
+      cycleServersOrTabs(1, inServers);
       break;
     case "previous-tab":
     case "previous-tab-alt":
-      cycleServersOrTabs(-1, inServers, cycling);
+      cycleServersOrTabs(-1, inServers);
       break;
     case "goto-last-tab":
       gotoTab(9);

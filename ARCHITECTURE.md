@@ -70,7 +70,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     option) and `values.js` (`isObject`, `plural`) are the small shared helpers: use them instead of
     writing the same few lines again.
   - `tab-order.js`: wrapping next/previous index, Ctrl+1..9 "go to tab" maths, the clamped `shiftIndex` and the
-    tab-drag `dropIndex`, and the focus-mode settle state machine (`createFocusMode`, no timers).
+    tab-drag `dropIndex`.
   - `preview-links.js`: pure detection of printed `.md`/`.markdown`/`.html`/`.htm` paths in terminal
     output (`findPreviewLinks`, `resolvePreviewPath`). `preview-problems.js`: the user text for each
     typed preview refusal, with one default for unknown codes.
@@ -101,7 +101,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
-    functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder), `tab-focus.js` (focus mode: owns the settle timer, applies the plan),
+    functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder),
     `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout).
   - Preview: `preview.js` (a read-only pane kind: the sandboxed frame, polling, `openPreview`, the page
     event `cockpit:preview-open` that Ctrl-click dispatches). Nothing in the import cycle imports it,

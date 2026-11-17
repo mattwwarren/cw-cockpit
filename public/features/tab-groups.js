@@ -11,8 +11,6 @@ import { pluralNoun } from "../lib/values.js";
 // Group state is private to this module; everything else goes through the functions below.
 const tabGroups = new Map();
 const collapsedGroups = new Set();
-/** @type {((path: string, open: boolean) => void)[]} */
-const manualToggleListeners = [];
 try {
   const saved = JSON.parse(store.get(KEYS.tabGroupsCollapsed) ?? "[]");
   if (Array.isArray(saved)) for (const p of saved) if (typeof p === "string") collapsedGroups.add(p);
@@ -25,12 +23,9 @@ const saveCollapsedGroups = () => store.set(KEYS.tabGroupsCollapsed, JSON.string
 
 /** @param {string} path  a workspace directory */
 const isGroupCollapsed = (path) => collapsedGroups.has(path);
-/** Workspaces that have a tab and whose group is unfolded (a group not drawn yet counts as unfolded). */
-export const openGroups = () =>
-  [...new Set(state.tabList.map(workspaceOf))].filter((path) => !collapsedGroups.has(path));
-
 /**
  * Unfolds / folds a group and persists it. Returns whether anything changed; the caller refreshes.
+ * Only the operator folds a group (its button); nothing folds one on its own.
  * @param {string} path
  */
 export function expandGroup(path) {
@@ -39,14 +34,12 @@ export function expandGroup(path) {
   return changed;
 }
 /** @param {string} path */
-export function collapseGroup(path) {
+function collapseGroup(path) {
   if (collapsedGroups.has(path)) return false;
   collapsedGroups.add(path);
   saveCollapsedGroups();
   return true;
 }
-/** Called when the operator toggles a group with its button. @param {(path: string, open: boolean) => void} listener */
-export const onManualGroupToggle = (listener) => void manualToggleListeners.push(listener);
 
 /** Scrolls a tab (or its folded group's button, when the tab is hidden) into view in the strip. */
 export function scrollTabIntoView(tab) {
@@ -156,11 +149,9 @@ export function refreshTabGroups() {
       tabGroups.set(path, group);
       tabsEl.append(box);
       button.addEventListener("click", () => {
-        const open = isGroupCollapsed(path);
-        if (open) expandGroup(path);
+        if (isGroupCollapsed(path)) expandGroup(path);
         else collapseGroup(path);
         refreshTabGroups();
-        for (const listener of manualToggleListeners) listener(path, open);
       });
     }
     const collapsed = collapsedGroups.has(path);

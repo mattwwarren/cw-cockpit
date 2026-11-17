@@ -84,7 +84,7 @@ real Mac**: the copy, the ad-hoc signature and the first launch are the parts to
 
 ## Font
 
-The terminal and the monospace text (tree, tab labels, menus, the config editor) use
+All of the app's text (the terminal, tree, tabs, menus, dialogs and form controls) uses
 **Monaspace Neon**, bundled with the app (`public/fonts/monaspace-neon-var.woff2`, the official
 variable web font from release v1.400, unmodified), so they look the same on every machine whether
 or not the font is installed. `--font-mono` in `public/styles/tokens.css` is the one place the stack

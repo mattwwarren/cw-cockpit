@@ -272,11 +272,7 @@ async function groupedTabs() {
   await openShell(c, "beta");
   await openShell(c, "alpha");
   await openShell(c, "alpha");
-  await until("focus mode to fold beta", async () => (await c.page.locator("#tabs .tabgroup.collapsed").count()) >= 1);
-  await c.page.evaluate(() => {
-    for (const toggle of document.querySelectorAll("#tabs .tabgroup.collapsed .tabgroup-toggle"))
-      if (toggle instanceof HTMLElement) toggle.click();
-  });
+  assert.equal(await c.page.locator("#tabs .tabgroup.collapsed").count(), 0, "no group folded by itself");
   return tabKeys(c); // [B1, A1, A2]
 }
 

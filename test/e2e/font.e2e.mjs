@@ -2,7 +2,7 @@
 //  1. The app serves Monaspace Neon itself, and it loads: no installed copy is needed.
 //  2. A terminal measures its cell from that face (0.62em wide, Monaspace's advance), not a
 //     fallback's: it was loaded before the pane existed.
-//  3. The tree, the tab labels and the other monospace text use the same face through --font-mono,
+//  3. All text in the app (tree, tabs, menus, dialogs, form controls) uses the same face through --font-mono,
 //     and bold keeps working (the file is a variable font whose default weight is 200).
 //  4. A face that cannot load changes nothing else: the app boots, a terminal opens and its cell
 //     is the fallback's. (font-fallback.e2e.mjs)
@@ -62,4 +62,26 @@ test("a terminal's cell is Monaspace's: 0.62em wide at the terminal size, and dr
     `cell ${m.cell}px, expected ${m.size * NEON_ADVANCE_EM}px (${m.size}px x ${NEON_ADVANCE_EM})`,
   );
   await c.shot("terminal-font");
+});
+
+test("one face everywhere: every element with text, form controls included, uses --font-mono", async () => {
+  // Open the launcher editor too, so its headings, inputs and hints are on the page.
+  await c.page.locator("#treeconfig").click();
+  await c.page.locator("dialog[open] input").first().waitFor();
+  const offenders = await c.page.evaluate(() => {
+    const mono = getComputedStyle(document.body).fontFamily;
+    const bad = [];
+    for (const node of document.querySelectorAll("body *")) {
+      if (!(node instanceof HTMLElement) || node.closest(".xterm, svg") || !node.checkVisibility()) continue;
+      const hasText = [...node.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+      if (!hasText && !node.matches("input, select, textarea, button")) continue;
+      const family = getComputedStyle(node).fontFamily;
+      if (family !== mono) bad.push(`${node.tagName.toLowerCase()}.${node.className}: ${family}`);
+    }
+    return { mono, bad };
+  });
+  assert.match(offenders.mono, /^"?Monaspace Neon"?,/, "the page itself is set in the bundled face");
+  assert.deepEqual(offenders.bad, [], "elements drawn in a face other than --font-mono");
+  await c.shot("config-editor-font");
+  await c.page.keyboard.press("Escape");
 });

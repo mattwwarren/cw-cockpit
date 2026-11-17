@@ -14,7 +14,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -32,7 +32,6 @@ import {
   resolveInRoot,
   SESSION_RE,
 } from "./launcher.mjs";
-import { launcherSummaries } from "./launcher-summaries.mjs";
 import { createPreviewApi } from "./preview-api.mjs";
 import { createPtyInput } from "./pty-input.mjs";
 import {
@@ -43,6 +42,7 @@ import {
 } from "./server-config.mjs";
 import { createServerRelaunchHandler } from "./server-relaunch-api.mjs";
 import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
+import { createTerminalsApi } from "./terminals-api.mjs";
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -210,6 +210,15 @@ const relaunchServer = createServerRelaunchHandler(
   requireShellAccess,
   sendJson,
 );
+const terminalsApi = createTerminalsApi({
+  configPath: CONFIG_PATH,
+  tmux,
+  shellAccess: SHELL_ACCESS,
+  readJson,
+  requireSameOriginJsonPost,
+  requireShellAccess,
+  sendJson,
+});
 const previewApi = createPreviewApi({
   getRoot: async () => (await loadConfig(CONFIG_PATH)).root,
   sendJson,
@@ -284,35 +293,16 @@ async function handleLauncherApi(req, res, url) {
       );
       sendJson(res, saved ? 200 : 400, { saved, ...validation });
     } else if (path === "/api/launchers") {
-      const cfg = await loadConfig(CONFIG_PATH);
-      const launchers = await launcherSummaries(cfg.launchers);
-      sendJson(res, 200, {
-        root: cfg.root,
-        // tmux records each session's directory as a realpath, so a UI that turns a session's
-        // directory back into a root-relative path needs to match this form as well.
-        rootReal: await realpath(cfg.root).catch(() => cfg.root),
-        default: cfg.default,
-        launchers,
-        warnings: cfg.warnings,
-        shellAccess: SHELL_ACCESS,
-        source: cfg.source,
-      });
+      await terminalsApi.launchers(req, res);
     } else if (path === "/api/tree") {
       const cfg = await loadConfig(CONFIG_PATH);
       sendJson(res, 200, await listDir(cfg.root, url.searchParams.get("path") ?? ""));
     } else if (path === "/api/terminals") {
-      sendJson(res, 200, { terminals: SHELL_ACCESS ? await tmux.list() : [] });
+      await terminalsApi.list(req, res);
+    } else if (path === "/api/terminals/resume") {
+      await terminalsApi.resume(req, res);
     } else if (path === "/api/launch") {
-      requireSameOriginJsonPost(req);
-      requireShellAccess();
-      const body = await readJson(req);
-      const cfg = await loadConfig(CONFIG_PATH);
-      const launcher = cfg.launchers.find((l) => l.id === body.launcher);
-      if (!launcher) throw new RequestError(`unknown launcher ${JSON.stringify(body.launcher)}`);
-      if (!(await commandAvailable(launcher.command)))
-        throw new RequestError(`${launcher.command?.[0] ?? launcher.label} was not found on PATH`);
-      const { abs } = await resolveInRoot(cfg.root, body.path ?? "");
-      sendJson(res, 200, await tmux.launch({ cwd: abs, launcher, values: body.values }));
+      await terminalsApi.launch(req, res);
     } else if (path === "/api/config" && req.method !== "POST") {
       // The config defines what the launcher runs (and may hold env secrets): same gate as launching.
       requireShellAccess();
@@ -328,11 +318,7 @@ async function handleLauncherApi(req, res, url) {
       if (saved) sendJson(res, 200, { saved: true, ...validation });
       else sendJson(res, 400, { error: "config has problems; nothing was saved", saved: false, ...validation });
     } else if (path === "/api/terminals/kill") {
-      requireSameOriginJsonPost(req);
-      requireShellAccess();
-      const body = await readJson(req);
-      await tmux.kill(typeof body.name === "string" ? body.name : "");
-      sendJson(res, 200, { ok: true });
+      await terminalsApi.kill(req, res);
     } else {
       sendJson(res, 404, { error: "not found" });
     }
@@ -427,9 +413,12 @@ function attach(ws, kind, id, url) {
   let stderr = "";
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-500)));
   child.stdout.on("data", (d) => ws.readyState === ws.OPEN && ws.send(d, { binary: true }));
-  child.on("exit", (code) => {
+  child.on("exit", async (code) => {
+    // No tmux session left means the tmux server itself went (a shutdown), not just this session:
+    // the page keeps such a pane to resume instead of closing it (terminals-api.mjs).
+    const serverGone = kind === "tmux" && (await tmux.list().catch(() => [])).length === 0;
     if (ws.readyState === ws.OPEN) {
-      ws.send(JSON.stringify({ type: "exit", code, stderr: stderr.trim() }));
+      ws.send(JSON.stringify({ type: "exit", code, stderr: stderr.trim(), serverGone }));
       ws.close();
     }
   });

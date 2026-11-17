@@ -103,6 +103,12 @@ Window chrome:
   hover underline on a path (the click is mapped to its cell, so nothing is armed on hover).
 
 Panes:
+- A work terminal whose session ended with its tmux server (a reboot, or a shutdown that stopped
+  tmux first) is never closed for it. Its pane stays, and after a restart the saved layout brings it
+  back, with a banner: "This Claude session ended with its terminal (a restart?). Resume the
+  conversation." or "This terminal ended with its tmux server (a restart?). Start it again here."
+  Pressing the banner starts it again under the same session name and attaches
+  (`test/e2e/resume.e2e.mjs`).
 - Focus indicator never overlaps terminal content: the terminal's rows are
   fully visible in both focused and unfocused panes. The focused pane shows
   focus with its header (accent underline) and its outer border colour only;

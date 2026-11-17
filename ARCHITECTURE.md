@@ -13,6 +13,10 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `cw_feed.mjs` reads cw.
   - `pty-input.mjs` is the browser input gate for a tmux pane: it classifies WebSocket input
     (mouse, focus and terminal replies are not keys) and leaves tmux copy-mode before a typed key.
+  - `terminals-api.mjs` is the terminals' API (`/api/launchers`, `/api/launch`, `/api/terminals`,
+    `/kill`, `/resume`). `session-records.mjs` keeps what ran in each terminal (directory, launcher,
+    the Claude Code conversation read from `~/.claude/sessions/`), so a terminal lost with its tmux
+    server can be resumed under its own name; `resumeArgv` decides the command.
   - `config-editor.mjs` validates and atomically saves the launcher config;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
@@ -59,6 +63,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
   - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
+  - `resume.js`: the words on an ended terminal's banner and the `ended` entry check.
   - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered,
     drained on open; once it refused input it refuses until drained or cleared, so a gapped stream is never replayed).
   - `kinds.js`: pane kinds (`tmux`, `claude`, `preview`; `isPaneKind` is the one validity check),
@@ -102,7 +107,9 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
     functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder), `tab-focus.js` (focus mode: owns the settle timer, applies the plan),
-    `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout).
+    `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout),
+    `resume.js` (pressing an ended terminal's banner resumes it; `panes.js` reaches it through
+    `onResumeRequest`, never an import, and only `app.js` imports it).
   - Preview: `preview.js` (a read-only pane kind: the sandboxed frame, polling, `openPreview`, the page
     event `cockpit:preview-open` that Ctrl-click dispatches). Nothing in the import cycle imports it,
     so it sits outside the cycle; it is opened by that page event, not by an import.

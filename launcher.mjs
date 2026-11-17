@@ -486,10 +486,10 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       }));
   }
 
-  /** @param {{cwd:string,launcher:Launcher,purpose?:typeof PURPOSE_SERVER|typeof PURPOSE_TERMINAL,values?:unknown}} target */
-  async function launch({ cwd, launcher, purpose = PURPOSE_TERMINAL, values }) {
+  /** @param {{cwd:string,launcher:Launcher,purpose?:typeof PURPOSE_SERVER|typeof PURPOSE_TERMINAL,values?:unknown,name?:string,label?:string}} target  name/label: keep a resumed session's own (terminals-api.mjs) */
+  async function launch({ cwd, launcher, purpose = PURPOSE_TERMINAL, values, name: fixedName, label: fixedLabel }) {
     const command = fillTemplate(launcher.command, values, RequestError);
-    const name = `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
+    const name = fixedName ?? `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
     const args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "32", "-e", "COLORTERM=truecolor"];
     for (const [k, v] of Object.entries(launcher.env ?? {})) args.push("-e", `${k}=${v}`);
     // The wrapper invokes configured argv as `"$@"` and replaces itself with a login shell on exit.
@@ -501,7 +501,7 @@ export function createTmux({ socket = "cw-cockpit", conf, run = execP }) {
       args.push("--", ...terminalArgv(command, process.env.SHELL || "/bin/sh"));
     }
     await tmux(args);
-    const label = `${launcher.label} · ${basename(cwd)}`;
+    const label = fixedLabel ?? `${launcher.label} · ${basename(cwd)}`;
     try {
       // set-option requires the exact pane target `=name:`; `=name` does not resolve there.
       const target = `=${name}:`;

@@ -9,6 +9,7 @@ import { createInputBuffer } from "../lib/input-buffer.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { clipboardWrite } from "../lib/osc52.js";
 import { findPreviewLinks } from "../lib/preview-links.js";
+import { endedText } from "../lib/resume.js";
 import { shortCwd } from "../lib/sessions.js";
 import { matchShortcut } from "../lib/shortcuts.js";
 import { wireSplitButton } from "./launch.js";
@@ -17,6 +18,23 @@ import { invalidateRail } from "./rail.js";
 import { relaunchServer, renderServers, saveServers, serverPanes } from "./servers.js";
 import { detachLeaf } from "./splits.js";
 import { closeTab, refreshTab } from "./tabs.js";
+
+/** @type {((pane: any) => void) | null} */
+let resumeHandler = null;
+/** resume.js registers what pressing an ended pane's banner does (panes.js must not import it). */
+export const onResumeRequest = (/** @type {(pane: any) => void} */ handler) => {
+  resumeHandler = handler;
+};
+
+/**
+ * The pane's session ended with its tmux server: keep the pane and offer to start it again.
+ * @param {any} pane @param {import("../lib/resume.js").EndedTerminal | { claude: boolean }} ended
+ */
+export function markEnded(pane, ended) {
+  pane.ended = ended;
+  pane.input.clear();
+  showBanner(pane, endedText(ended));
+}
 
 /** Shows `text` on the pane's contextual recovery button. */
 export function showBanner(pane, text) {
@@ -32,7 +50,7 @@ export function sendInput(pane, data) {
   return true;
 }
 
-function connect(pane) {
+export function connect(pane) {
   const ws = new WebSocket(ptyUrl(pane));
   ws.binaryType = "arraybuffer";
   // A reattach replaces the socket. Swap first, then close the old one; every listener
@@ -60,7 +78,8 @@ function connect(pane) {
           pane.serverExited = true;
           showBanner(pane, `Server exited (exit ${msg.code}). Relaunch server.`);
           if (pane.el.contains(document.activeElement)) pane.banner.focus();
-        } else removePane(pane);
+        } else if (msg.serverGone) markEnded(pane, { claude: false });
+        else removePane(pane);
       }
       return;
     }
@@ -110,7 +129,8 @@ function mountPane(pane) {
   }
   pane.fit.fit();
   pane.term.textarea?.addEventListener("focus", () => focusPane(pane, false));
-  connect(pane);
+  if (pane.ended) showBanner(pane, endedText(pane.ended));
+  else connect(pane);
   if (pane.tab === state.activeTab && pane.tab?.focus === pane) pane.term.focus();
   if (pane.server && pane.focusWhenMounted && serverDrawer.open && state.serverFocus === pane) {
     pane.focusWhenMounted = false;
@@ -138,8 +158,8 @@ function previewLinkAt(term, pane, event) {
   return findPreviewLinks(line, pane.dir).find((link) => col >= link.start && col < link.end) ?? null;
 }
 
-/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
-export function createPane({ kind, id, label, dot, dir }) {
+/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string, ended?: object }} spec */
+export function createPane({ kind, id, label, dot, dir, ended }) {
   const key = paneKey(kind, id);
   const labelText = label ?? id;
   const root = el("div", "pane");
@@ -225,6 +245,7 @@ export function createPane({ kind, id, label, dot, dir }) {
     key,
     kind,
     sid: id,
+    ended: ended ?? null, // set: its session ended with the tmux server; the banner resumes it (resume.js)
     label: labelText,
     dir: dir ?? dirOf(kind, id),
     tab: null,
@@ -275,6 +296,7 @@ export function createPane({ kind, id, label, dot, dir }) {
 
   root.addEventListener("pointerdown", () => focusPane(pane), true);
   banner.addEventListener("click", () => {
+    if (pane.ended) return void resumeHandler?.(pane);
     if (pane.missing || pane.serverRelaunching) return;
     if (pane.server && pane.serverExited) {
       void relaunchServer(pane).then((restarted) => {

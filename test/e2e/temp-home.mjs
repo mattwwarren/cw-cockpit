@@ -26,6 +26,11 @@ export function makeTempHome(/** @type {Record<string, any>} */ opts) {
   // never show up in the operator's /run/tmux/<uid> (kill-server leaves the socket file behind).
   const tmuxDir = join(dir, "tmux");
   mkdirSync(tmuxDir);
+  // Where the server keeps what ran in each terminal, and where it looks for Claude Code's session
+  // files (a test writes those itself): never the operator's.
+  const sessionRecords = join(dir, "session-records.json");
+  const claudeSessions = join(dir, "claude-sessions");
+  mkdirSync(claudeSessions);
   writeFileSync(
     config,
     JSON.stringify({
@@ -48,6 +53,10 @@ export function makeTempHome(/** @type {Record<string, any>} */ opts) {
       },
     );
   }
+  // `stubs` replaces a stub with a suite's own script (e.g. a fake `claude` that prints its argv).
+  for (const [tool, script] of Object.entries(opts.stubs ?? {})) {
+    writeFileSync(join(stubs, tool), script, { mode: 0o755 });
+  }
   // `cwFixtures: true` makes the cw stub answer the four read commands with the captured fixtures in
   // test/fixtures (real cw output, redacted), so the rail shows real-shaped queue states.
   if (opts.cwFixtures) {
@@ -65,5 +74,5 @@ export function makeTempHome(/** @type {Record<string, any>} */ opts) {
       { mode: 0o755 },
     );
   }
-  return { dir, workspace, config, servers, userData, stubs, tmuxDir };
+  return { dir, workspace, config, servers, userData, stubs, tmuxDir, sessionRecords, claudeSessions };
 }

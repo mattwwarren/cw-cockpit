@@ -21,3 +21,10 @@ launcher installer (`launcher-install.mjs`) rewrites keys in a copy of that bund
 checks every key and the icon file name against this capture. It was read from the zip, never
 run. The same release's fuses were read to confirm a loose `Resources/app` folder is loaded
 (`OnlyLoadAppFromAsar` and asar integrity are off). Re-capture when `electron` is bumped.
+
+`claude_session_file.json` and `claude_session_file_background.json` are redacted real copies of
+the per-process files Claude Code (2.1.3xx) writes to `~/.claude/sessions/<pid>.json`: one from an
+interactive session inside a cockpit tmux pane (it has `tmux: "<session>:@window.%pane"`), one from
+a background session (no `tmux` key at all). Ids, paths, names, pids and times are replaced; every
+key, its type and its absence are kept. `session-records.mjs` reads only `pid`, `sessionId`, `cwd`,
+`tmux` and `startedAt`. Re-capture when Claude Code changes the file.

@@ -178,7 +178,20 @@ work), held by a **private tmux server** (`tmux -L cw-cockpit`, config in
 `tmux.conf`). You never see tmux: no status bar, no prefix key. Sessions survive
 closing the tab, restarting the app or server, and phone disconnects. Open tabs
 and splits are saved in window storage and restored on startup; closing a tab
-only detaches it. Terminal counts beside workspace directories include their
+only detaches it.
+
+A reboot ends the tmux server, and every terminal with it. The cockpit keeps a record of what ran
+in each terminal (`~/.local/state/cw-cockpit/sessions.json`, 0600, entries unseen for a month
+dropped): the directory, the launcher, and the Claude Code conversation running in it. That last
+one comes from the file Claude Code keeps in `~/.claude/sessions/` while it runs, read only for
+terminals the cockpit launched. After a reboot the saved tabs come back with a banner on each such
+pane. Pressing it starts the terminal again under the same name. A Claude terminal resumes its
+conversation (`claude --resume <id>`, in the worktree it ran in, without the launcher's `-w`), and so
+does a plain terminal where Claude was started by hand. Any other terminal starts its launcher again.
+A terminal you closed on purpose is not offered again, and launchers that ask for values at start
+are started from the directory menu instead. A shutdown that stops tmux while the app is still open
+leaves the panes in place with the same banner. Only terminals that ran under a cockpit with this
+feature can be resumed. Terminal counts beside workspace directories include their
 subdirectories, even when collapsed. Open a directory's **⋯** menu (or
 right-click / long-press) to **Show** an open terminal, **Reattach** a detached
 terminal, or view retained output from an exited command. Server terminals are

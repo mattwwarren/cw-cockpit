@@ -42,7 +42,10 @@ function liveSpec(kind, sid, savedLabel) {
       return null;
     }
     const term = state.terminals.find((x) => x.name === sid);
-    return term && !isServerTerminal(term) ? { kind, id: sid, label: term.label, dir: term.dir, dot: "" } : null;
+    if (term) return isServerTerminal(term) ? null : { kind, id: sid, label: term.label, dir: term.dir, dot: "" };
+    // Gone with its tmux server (a reboot): keep the pane, offering to start it again.
+    const ended = state.ended.find((x) => x.name === sid);
+    return ended ? { kind, id: sid, label: ended.label, dir: ended.dir, dot: "", ended } : null;
   }
   if (!state.agentsOk) {
     unavailable.add("agents");

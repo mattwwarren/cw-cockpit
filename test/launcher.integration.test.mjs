@@ -62,12 +62,13 @@ function startServer(extraEnv = {}) {
         COCKPIT_CONFIG: configPath,
         COCKPIT_SERVER_CONFIG: join(tmp, "servers.json"),
         COCKPIT_TMUX_SOCKET: SOCKET,
+        COCKPIT_SESSION_RECORDS: join(tmp, "session-records.json"),
+        COCKPIT_CLAUDE_SESSIONS: join(tmp, "claude-sessions"),
         // No UTF-8 locale, like a CI runner, a container, or a desktop-launched app.
         // Without `tmux -u`, tmux replaces non-ASCII output (and control separators) with "_".
         LANG: "C",
         LC_ALL: "C",
-        // Started from inside a tmux pane (the cockpit's own terminals): tmux clients refuse to
-        // attach with "sessions should be nested with care" unless the server strips these.
+        // Run from a cockpit pane: tmux refuses to attach ("nested with care") unless the server strips these.
         TMUX: "/tmp/fake-tmux-socket,1,0",
         TMUX_PANE: "%0",
         ...extraEnv,
@@ -469,8 +470,7 @@ test("a symlinked root: the server reports the resolved root, and a session's di
 });
 
 test("a one-element program path with spaces remains a single argv value", { skip }, async () => {
-  // The fixed shell wrapper invokes the configured argv as `"$@"`, preserving a program name
-  // with spaces as one value instead of parsing it as shell text.
+  // The shell wrapper runs the argv as `"$@"`: a program name with spaces stays one value, not shell text.
   const binDir = join(tmp, "bin-with-space");
   mkdirSync(binDir, { recursive: true });
   const exe = join(binDir, "my tool");

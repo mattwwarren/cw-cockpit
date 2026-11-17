@@ -5,7 +5,7 @@ import { isServerTerminal, KIND_CLAUDE, KIND_TMUX } from "../lib/kinds.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { dotClass } from "../lib/sessions.js";
 import { gotoIndex, nextIndex } from "../lib/tab-order.js";
-import { createPane, disposePane, focusPane, markFocus, showBanner } from "./panes.js";
+import { connect, createPane, disposePane, focusPane, markEnded, markFocus, showBanner } from "./panes.js";
 import { saveLayout } from "./persistence.js";
 import { invalidateRail } from "./rail.js";
 import { addServer, renderServers, saveServers } from "./servers.js";
@@ -22,8 +22,25 @@ function paneDot(pane) {
   return live?.exited ? "done" : "";
 }
 
+/**
+ * A work terminal's session can end with its tmux server while its pane is open (a shutdown that
+ * stopped tmux first): once the terminal poll lists it as ended, the pane offers to resume it. One
+ * resumed elsewhere (another window) is live again, so the pane reattaches.
+ */
+function syncEnded(p) {
+  if (p.kind !== KIND_TMUX || p.server || !state.terminalsOk || p.resuming) return;
+  const live = state.terminals.some((t) => t.name === p.sid);
+  const ended = live ? null : state.ended.find((e) => e.name === p.sid);
+  if (ended && p.ended?.claude !== ended.claude) markEnded(p, ended);
+  else if (live && p.ended) {
+    p.ended = null;
+    if (p.mounted && !p.closed) connect(p);
+  }
+}
+
 export function updateTabs() {
   for (const p of state.panes.values()) {
+    syncEnded(p);
     p.dot.className = `dot ${paneDot(p)}`;
     if (p.serverTab) p.serverTab.dot.className = p.dot.className;
     if (p.serverTab && state.terminalsOk) {

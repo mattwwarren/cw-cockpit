@@ -2,6 +2,7 @@
 import { getJson } from "../core/api.js";
 import { errEl } from "../core/dom.js";
 import { state } from "../core/state.js";
+import { cleanEnded } from "../lib/resume.js";
 import { tryRestore } from "./persistence.js";
 import { invalidateRail, renderCwStatus, renderList } from "./rail.js";
 import { restoreServers } from "./servers.js";
@@ -40,7 +41,9 @@ async function pollCw() {
 
 export async function pollTerminals() {
   try {
-    state.terminals = (await getJson("/api/terminals")).terminals ?? [];
+    const body = await getJson("/api/terminals");
+    state.terminals = body.terminals ?? [];
+    state.ended = (body.ended ?? []).map(cleanEnded).filter((e) => e !== null);
     state.terminalsOk = true;
     state.terminalsSettled = true;
     updateTreeTerminalCounts();

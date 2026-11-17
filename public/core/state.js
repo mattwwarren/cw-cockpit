@@ -25,6 +25,7 @@ export const state = {
   layoutFrozen: false, // see restoreLayout(): saved panes were skipped, never overwrite storage
   cw: { ready: false, stale: true, clients: [], sources: {} },
   terminals: [], // cockpit-hosted tmux sessions
+  ended: [], // terminals that ended with their tmux server and can be resumed (lib/resume.js EndedTerminal)
   launchInfo: { root: "", default: null, launchers: [], shellAccess: true, warnings: [] },
   launchRoot: "workspace",
   menuPath: null, // tree path whose launcher menu is open (the tree highlights that row)

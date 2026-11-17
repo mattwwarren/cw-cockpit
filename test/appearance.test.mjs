@@ -132,8 +132,10 @@ test("appearance problems land on their own fields, with their message", () => {
     "launchers",
   );
   assert.deepEqual(Object.keys(placed.general).sort(), ["appearance.fontFamily", "appearance.fontSize"]);
-  assert.match(placed.general["appearance.fontFamily"]?.[0] ?? "", /plain name/);
-  assert.match(placed.general["appearance.fontSize"]?.[0] ?? "", /from 10 to 28/);
+  assert.deepEqual(placed.general["appearance.fontFamily"], [
+    "Use the font's plain name: letters, digits, spaces, “.”, “_” and “-”",
+  ]);
+  assert.deepEqual(placed.general["appearance.fontSize"], ["A whole number of pixels from 10 to 28"]);
 });
 
 test("the hints come from the schema", () => {

@@ -73,7 +73,11 @@ export function placeProblems(problems, doc, modeName) {
       put(result.items[item.key] ?? {}, field, message);
     } else {
       const field = GENERAL_FIELD.exec(problem)?.[1] ?? "other";
-      put(result.general, field, field === "other" ? tidy(problem) : tidy(problem.slice(field.length)));
+      put(
+        result.general,
+        field,
+        field === "other" ? tidy(problem) : tidy(problem.slice(field.length).replace(/^:\s*/, "")),
+      );
     }
   }
   result.count = countOf(result);

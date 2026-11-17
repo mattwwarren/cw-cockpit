@@ -85,9 +85,9 @@ test("a value the cockpit cannot use is explained on its own field, and nothing 
     const before = readFileSync(c.configPath, "utf8");
     const { save, font, size } = await general(c);
     await font.fill('Evil"; }');
-    assert.match(await fieldError(font), /plain name/);
+    assert.match(await fieldError(font), /^Use the font's plain name/);
     await size.fill("40");
-    assert.match(await fieldError(size), /from 10 to 28/);
+    assert.match(await fieldError(size), /^A whole number of pixels from 10 to 28/);
     assert.equal(await save.isDisabled(), true);
     await c.page.keyboard.press("Control+s"); // the other way to save
     await new Promise((resolve) => setTimeout(resolve, 500)); // a save that must not happen

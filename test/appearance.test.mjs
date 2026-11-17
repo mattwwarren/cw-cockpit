@@ -24,6 +24,8 @@ import {
 } from "../public/lib/config-doc.js";
 import { hintsFrom } from "../public/lib/config-hints.js";
 import { placeProblems } from "../public/lib/config-problems.js";
+import { createSessionRecords } from "../session-records.mjs";
+import { createTerminalsApi } from "../terminals-api.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "appearance-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -134,4 +136,37 @@ test("the hints come from the schema", () => {
   const hints = hintsFrom(schema, "launchers");
   assert.match(hints.fontFamily, /installed name/);
   assert.match(hints.fontSize, /10 to 28/);
+});
+
+test("/api/launchers serves only a clean appearance, and reports what was dropped", async () => {
+  const hostile = join(tmp, "config-hostile.json");
+  writeFileSync(
+    hostile,
+    JSON.stringify({
+      root: tmp,
+      default: "claude",
+      launchers: [{ id: "claude", label: "Claude", command: ["claude"] }],
+      appearance: { fontFamily: 'Evil"; } body { display: none', fontSize: 99 },
+    }),
+  );
+  /** @type {any[]} */
+  const sent = [];
+  const api = createTerminalsApi({
+    configPath: hostile,
+    tmux: { list: async () => [], launch: async () => ({ name: "", label: "" }), kill: async () => {} },
+    records: createSessionRecords({ file: null }),
+    claudeSessions: null,
+    shellAccess: true,
+    readJson: async () => ({}),
+    requireSameOriginJsonPost: () => {},
+    requireShellAccess: () => {},
+    sendJson: (_res, _status, body) => sent.push(body),
+  });
+  await api.launchers(/** @type {any} */ ({}), /** @type {any} */ ({}));
+  assert.deepEqual(sent[0].appearance, { fontFamily: null, fontSize: null });
+  assert.equal(
+    sent[0].warnings.filter((/** @type {string} */ w) => w.startsWith("appearance.")).length,
+    2,
+    "both dropped values are reported",
+  );
 });

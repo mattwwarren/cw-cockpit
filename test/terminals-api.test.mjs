@@ -386,36 +386,3 @@ test("a records file that cannot be trusted is logged and left alone, and the li
   assert.match(logged.join("\n"), /another cockpit version/);
   assert.equal(JSON.parse(readFileSync(t.file, "utf8")).v, 99, "left alone");
 });
-
-test("/api/launchers serves only a clean appearance, and reports what was dropped", async () => {
-  const hostile = join(root, "config-hostile.json");
-  writeFileSync(
-    hostile,
-    JSON.stringify({
-      root,
-      default: "claude",
-      launchers: [{ id: "claude", label: "Claude", command: ["claude"] }],
-      appearance: { fontFamily: 'Evil"; } body { display: none', fontSize: 99 },
-    }),
-  );
-  /** @type {any[]} */
-  const sent = [];
-  const api = createTerminalsApi({
-    configPath: hostile,
-    tmux: { list: async () => [], launch: async () => ({ name: "", label: "" }), kill: async () => {} },
-    records: createSessionRecords({ file: null }),
-    claudeSessions: null,
-    shellAccess: true,
-    readJson: async () => ({}),
-    requireSameOriginJsonPost: () => {},
-    requireShellAccess: () => {},
-    sendJson: (_res, _status, body) => sent.push(body),
-  });
-  await api.launchers(/** @type {any} */ ({}), /** @type {any} */ ({}));
-  assert.deepEqual(sent[0].appearance, { fontFamily: null, fontSize: null });
-  assert.equal(
-    sent[0].warnings.filter((/** @type {string} */ w) => w.startsWith("appearance.")).length,
-    2,
-    "both dropped values are reported",
-  );
-});

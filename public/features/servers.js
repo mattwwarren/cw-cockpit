@@ -24,6 +24,9 @@ import { pollTerminals } from "./polling.js";
 
 let serversRestored = false;
 let serverLaunching = false;
+/** @type {{ id: string, label: string, available: boolean, running: string | null }[]} */
+let serverSpecs = [];
+let serverShellAccess = false;
 
 export const serverPanes = () => [...state.panes.values()].filter((p) => p.server);
 
@@ -131,23 +134,58 @@ export function restoreServers() {
         if (live) addServer(live.name, live.label);
       }
     }
+  } catch {
+    /* Invalid saved views do not prevent attaching the running servers below. */
+  }
+  // Every server still running gets its view back, saved or not: a restart (or a view lost with
+  // the browser's storage) never leaves a running command without a way to see it. A server that
+  // exited is shown again only when its view was saved, so dead sessions do not pile up.
+  for (const t of state.terminals) {
+    if (isServerTerminal(t) && !t.exited && !state.panes.has(paneKey(KIND_TMUX, t.name))) addServer(t.name, t.label);
+  }
+  try {
     const active = state.panes.get(paneKey(KIND_TMUX, store.get(KEYS.serversActive)));
     if (active?.server) state.serverFocus = active;
   } catch {
-    /* Invalid saved views do not prevent starting a configured server. */
+    /* The saved selection is a convenience. */
   }
   renderServers();
+  saveServers();
+}
+
+/** Whether server command `id` has a live session right now (from the last terminal poll). */
+function isRunning(spec) {
+  if (!state.terminalsOk) return spec.running !== null;
+  return state.terminals.some((t) => isServerTerminal(t) && !t.exited && t.launcher === spec.id);
+}
+
+/**
+ * Brings the Start server options in line with what is running. Only text and disabled state
+ * change, so an open picker is not rebuilt under the pointer. A running command stays choosable:
+ * choosing it shows the running session instead of starting a second copy.
+ */
+export function updateServerOptions() {
+  for (const option of serverStart.options) {
+    const spec = serverSpecs.find((s) => s.id === option.value);
+    if (!spec) continue;
+    const running = isRunning(spec);
+    const text = `${spec.label}${running ? " (running: show it)" : spec.available ? "" : " (unavailable)"}`;
+    const disabled = !serverShellAccess || (!spec.available && !running);
+    if (option.text !== text) option.text = text;
+    if (option.disabled !== disabled) option.disabled = disabled;
+  }
 }
 
 async function refreshServerCommands() {
   try {
     const serverInfo = await getJson("/api/servers");
-    serverStart.replaceChildren(new Option("Start server…", ""));
-    for (const spec of serverInfo.servers) {
-      const option = new Option(`${spec.label}${spec.available ? "" : " (unavailable)"}`, spec.id);
-      option.disabled = !spec.available || !serverInfo.shellAccess;
-      serverStart.append(option);
-    }
+    serverSpecs = serverInfo.servers;
+    serverShellAccess = Boolean(serverInfo.shellAccess);
+    serverStart.replaceChildren(
+      new Option("Start server…", ""),
+      ...serverSpecs.map((spec) => new Option(spec.label, spec.id)),
+    );
+    updateServerOptions();
     serverStart.disabled = !serverInfo.shellAccess || !serverInfo.servers.length;
     if (!serverInfo.shellAccess) serverStatus(LAN_TERMINALS_OFF);
     else if (serverInfo.warnings?.length) serverStatus(serverInfo.warnings.join(" · "));
@@ -172,7 +210,9 @@ async function startServer(id) {
   try {
     const body = await postJson("/api/servers/launch", { server: id });
     const pane = addServer(body.name, body.label);
-    saveServers();
+    selectServer(pane);
+    // A command that was already running is shown, never started twice.
+    serverStatus(body.running ? `${body.label} was already running; showing it.` : "");
     await pollTerminals();
     focusPane(pane);
   } catch (err) {

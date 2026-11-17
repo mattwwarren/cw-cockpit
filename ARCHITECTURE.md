@@ -13,6 +13,8 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `cw_feed.mjs` reads cw.
   - `pty-input.mjs` is the browser input gate for a tmux pane: it classifies WebSocket input
     (mouse, focus and terminal replies are not keys) and leaves tmux copy-mode before a typed key.
+  - `servers-api.mjs` is the Servers drawer's API (`/api/servers`, `/api/servers/launch`): a
+    server command already running is answered with its session, never started twice.
   - `config-editor.mjs` validates and atomically saves the launcher config;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);

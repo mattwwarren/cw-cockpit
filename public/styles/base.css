@@ -21,8 +21,8 @@ button {
   color: inherit;
   border-radius: 0;
 }
-/* Form controls and the UA's monospace elements do not inherit the page font by default; one face
-   everywhere (--font-mono). */
+/* Form controls and code-like elements get the browser's own face by default, not the page's;
+   one face everywhere (--font-mono). */
 input,
 select,
 textarea,

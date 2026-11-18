@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   applyLoginPath,
+  applyUtf8Locale,
   LOGIN_SHELL_TIMEOUT_MS,
   loginPathCommand,
   mergePaths,
@@ -173,4 +174,27 @@ test("applyLoginPath: an unreadable login PATH, or one that adds nothing, leaves
     false,
   );
   assert.equal(env.PATH, "/usr/bin");
+});
+
+test("applyUtf8Locale: a launcher environment with no locale gets a UTF-8 LC_CTYPE", () => {
+  const mac = { PATH: "/usr/bin" };
+  assert.equal(applyUtf8Locale({ env: mac, platform: "darwin" }), true);
+  assert.equal(mac.LC_CTYPE, "en_US.UTF-8");
+  const linux = { LANG: "C" };
+  assert.equal(applyUtf8Locale({ env: linux, platform: "linux" }), true);
+  assert.equal(linux.LC_CTYPE, "C.UTF-8");
+});
+
+test("applyUtf8Locale: an existing UTF-8 choice, or an explicit LC_ALL, is left alone", () => {
+  for (const env of [{ LANG: "en_GB.UTF-8" }, { LC_CTYPE: "UTF-8" }, { LANG: "de_DE.utf8" }, { LC_ALL: "C" }]) {
+    const before = { ...env };
+    assert.equal(applyUtf8Locale({ env, platform: "darwin" }), false);
+    assert.deepEqual(env, before);
+  }
+});
+
+test("applyUtf8Locale: LC_CTYPE=C is replaced even when LANG is UTF-8, since LC_CTYPE wins", () => {
+  const env = { LANG: "en_US.UTF-8", LC_CTYPE: "C" };
+  assert.equal(applyUtf8Locale({ env, platform: "darwin" }), true);
+  assert.equal(env.LC_CTYPE, "en_US.UTF-8");
 });

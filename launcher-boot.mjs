@@ -4,7 +4,7 @@
 
 import { createRequire } from "node:module";
 import { checkEnvironment, formatFindings, hasFatal } from "./preflight.mjs";
-import { applyLoginPath } from "./shell-env.mjs";
+import { applyLoginPath, applyUtf8Locale } from "./shell-env.mjs";
 
 /**
  * The version of the `electron` package this cockpit was installed with, or null if unreadable.
@@ -38,6 +38,7 @@ export function launcherProblem({
 } = {}) {
   // `force`: this app is never started from a terminal, whatever its stdin looks like.
   applyLoginPath({ ...login, force: true });
+  applyUtf8Locale({ ...(login.env && { env: login.env }), ...(login.platform && { platform: login.platform }) });
   const findings = check();
   if (hasFatal(findings)) return formatFindings(findings).join("\n");
   if (running && installed && running !== installed) {

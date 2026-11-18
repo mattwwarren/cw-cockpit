@@ -1,4 +1,4 @@
-// PATH for apps that were not started from a shell.
+// PATH and locale for apps that were not started from a shell.
 //
 // On macOS, an app opened from the Dock, Finder or Spotlight inherits launchd's PATH
 // (/usr/bin:/bin:/usr/sbin:/sbin), so tmux, claude and cw from Homebrew or a version manager are
@@ -131,5 +131,26 @@ export function applyLoginPath({
   const merged = mergePaths(loginPath, env.PATH);
   if (merged === env.PATH) return false;
   env.PATH = merged;
+  return true;
+}
+
+const UTF8 = /utf-?8/i;
+
+/**
+ * Gives the process a UTF-8 character locale when it has none. An app opened from the Dock or
+ * Finder inherits launchd's environment, which has no LANG, and the tmux server and every pane
+ * shell inherit that. Programs that run in a pane then read and write text as ASCII, or on macOS
+ * as Mac Roman: `pbcopy` (what Claude Code and codex copy through) stores an em dash as "‚Äî".
+ * tmux's own `-u` only fixes how tmux draws; it does not reach the programs in the pane.
+ * An explicit UTF-8 choice in LC_ALL, LC_CTYPE or LANG is left alone, and so is an explicit
+ * non-UTF-8 LC_ALL (the operator asked for it, and it would override what is set here).
+ * @param {{ env?: NodeJS.ProcessEnv, platform?: string }} [opts]
+ * @returns {boolean} whether LC_CTYPE was set
+ */
+export function applyUtf8Locale({ env = process.env, platform = process.platform } = {}) {
+  if (env.LC_ALL) return false;
+  if (UTF8.test(env.LC_CTYPE || env.LANG || "")) return false;
+  // macOS ships en_US.UTF-8; glibc systems may not have it installed, but C.UTF-8 is built in.
+  env.LC_CTYPE = platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8";
   return true;
 }

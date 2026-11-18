@@ -52,3 +52,22 @@ test("normalizeConfig rejects malformed or executable-name placeholders", () => 
     assert.match(config.warnings.join(" "), /placeholder/);
   }
 });
+
+test("tmux.launch names the app's LC_CTYPE for the new session, and a launcher's own env wins", async () => {
+  const saved = process.env.LC_CTYPE;
+  const launch = async (env) => {
+    const { calls, tmux } = fakeTmux();
+    await tmux.launch({ cwd: "/w/x", launcher: { id: "t", label: "T", command: null, env } });
+    return (calls[0] ?? []).filter((a) => String(a).startsWith("LC_CTYPE="));
+  };
+  try {
+    process.env.LC_CTYPE = "en_US.UTF-8";
+    assert.deepEqual(await launch(undefined), ["LC_CTYPE=en_US.UTF-8"]);
+    assert.deepEqual(await launch({ LC_CTYPE: "C" }), ["LC_CTYPE=C"]);
+    delete process.env.LC_CTYPE;
+    assert.deepEqual(await launch(undefined), []);
+  } finally {
+    if (saved === undefined) delete process.env.LC_CTYPE;
+    else process.env.LC_CTYPE = saved;
+  }
+});

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { repairElectron } from "../electron-repair.mjs";
 import { installLauncher, uninstallLauncher } from "../launcher-install.mjs";
 import { checkElectron, checkEnvironment, formatFindings, hasFatal } from "../preflight.mjs";
-import { applyLoginPath } from "../shell-env.mjs";
+import { applyLaunchEnv } from "../shell-env.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -72,9 +72,10 @@ if (args.includes("--install-launcher")) {
   }
 }
 
-// From here PATH matters (tmux, python3, claude). Started from the Dock or a launcher there is no
-// shell PATH; a terminal already has one. Neither flag above needs it, so neither pays for it.
-applyLoginPath();
+// From here PATH and the locale matter (tmux, python3, claude, pbcopy). Started from the Dock or a
+// launcher there is no shell PATH and no UTF-8 locale; a terminal already has both. Neither flag
+// above needs them, so neither pays for it.
+applyLaunchEnv();
 const findings = [...checkEnvironment(), electron];
 if (checkOnly) {
   for (const line of formatFindings(findings, { all: true })) console.log(line);

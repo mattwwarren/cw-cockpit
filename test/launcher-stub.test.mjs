@@ -117,19 +117,34 @@ const problem = (over) => {
       },
     },
     check: () => {
-      order.push(`check(PATH=${env.PATH})`);
+      order.push(`check(PATH=${env.PATH},LC_CTYPE=${env.LC_CTYPE})`);
       return [];
     },
     ...over,
   });
-  return { result, order };
+  return { result, order, env };
 };
 
 test("launcherProblem: forces the login PATH in before checking the environment, and is fine when all is well", () => {
   assert.deepEqual(problem({}), {
     result: null,
-    order: ["path", "check(PATH=/opt/homebrew/bin:/usr/bin)"],
+    order: ["path", "check(PATH=/opt/homebrew/bin:/usr/bin,LC_CTYPE=en_US.UTF-8)"],
+    env: { PATH: "/opt/homebrew/bin:/usr/bin", SHELL: "/bin/zsh", LC_CTYPE: "en_US.UTF-8" },
   });
+});
+
+test("launcherProblem: a launch that already has a UTF-8 locale keeps it and never touches process.env", () => {
+  const before = process.env.LC_CTYPE;
+  const env = { PATH: "/usr/bin", LANG: "en_GB.UTF-8" };
+  const run = () => ({ status: 0, stdout: `${START}/usr/bin${END}` });
+  launcherProblem({
+    running: "45.0.0",
+    installed: "45.0.0",
+    login: { env, platform: "darwin", interactive: true, run },
+    check: () => [],
+  });
+  assert.equal(env.LC_CTYPE, undefined);
+  assert.equal(process.env.LC_CTYPE, before);
 });
 
 test("installedElectronVersion: is the version of the electron package installed beside the cockpit", () => {

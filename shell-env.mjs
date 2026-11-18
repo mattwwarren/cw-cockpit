@@ -137,20 +137,37 @@ export function applyLoginPath({
 const UTF8 = /utf-?8/i;
 
 /**
- * Gives the process a UTF-8 character locale when it has none. An app opened from the Dock or
- * Finder inherits launchd's environment, which has no LANG, and the tmux server and every pane
- * shell inherit that. Programs that run in a pane then read and write text as ASCII, or on macOS
- * as Mac Roman: `pbcopy` (what Claude Code and codex copy through) stores an em dash as "‚Äî".
- * tmux's own `-u` only fixes how tmux draws; it does not reach the programs in the pane.
- * An explicit UTF-8 choice in LC_ALL, LC_CTYPE or LANG is left alone, and so is an explicit
- * non-UTF-8 LC_ALL (the operator asked for it, and it would override what is set here).
+ * Gives a macOS process a UTF-8 character locale. An app opened from the Dock or Finder inherits
+ * launchd's environment, which has no LANG, and the tmux server and every pane shell inherit that.
+ * Programs that run in a pane then read and write text as Mac Roman: `pbcopy` (what Claude Code and
+ * codex copy through) stores an em dash as "‚Äî". tmux's own `-u` only fixes how tmux draws; it does
+ * not reach the programs in the pane.
+ *
+ * macOS only: that is where the symptom was seen, and `en_US.UTF-8` always exists there. Elsewhere
+ * a locale name may not be installed (older glibc has no `C.UTF-8`), and every shell would then
+ * warn at startup.
+ *
+ * A UTF-8 LC_CTYPE, or LANG with no LC_CTYPE, is left alone. A non-UTF-8 LANG or LC_CTYPE is
+ * replaced: the terminal this feeds is UTF-8, so a legacy charset can only garble it. LC_ALL is the
+ * one explicit opt-out, because it would override what is set here anyway.
  * @param {{ env?: NodeJS.ProcessEnv, platform?: string }} [opts]
  * @returns {boolean} whether LC_CTYPE was set
  */
 export function applyUtf8Locale({ env = process.env, platform = process.platform } = {}) {
-  if (env.LC_ALL) return false;
+  if (platform !== "darwin" || env.LC_ALL) return false;
   if (UTF8.test(env.LC_CTYPE || env.LANG || "")) return false;
-  // macOS ships en_US.UTF-8; glibc systems may not have it installed, but C.UTF-8 is built in.
-  env.LC_CTYPE = platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8";
+  env.LC_CTYPE = "en_US.UTF-8";
   return true;
+}
+
+/**
+ * The launch environment for an app that may not have been started from a shell: the login PATH
+ * and a UTF-8 locale. Every entry point calls this one function, so a new fix lands in one place.
+ * @param {Parameters<typeof applyLoginPath>[0]} [opts]
+ * @returns {boolean} whether PATH was changed
+ */
+export function applyLaunchEnv(opts = {}) {
+  const pathChanged = applyLoginPath(opts);
+  applyUtf8Locale({ env: opts.env, platform: opts.platform });
+  return pathChanged;
 }

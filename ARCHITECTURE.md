@@ -35,7 +35,8 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `launcher-boot.mjs`); `electron-repair.mjs` is the one side effect, run by `bin/cw-cockpit.mjs`
     on a launch that has a terminal: it runs Electron's own installer when the download was skipped
     (never for `--check`, with an override dir, or with `CW_COCKPIT_NO_AUTO_INSTALL` set); `shell-env.mjs` merges the login shell's PATH in
-    when started from the Dock (macOS gives GUI apps a bare PATH); `launcher-install.mjs` is
+    when started from the Dock (macOS gives GUI apps a bare PATH) and gives macOS a UTF-8 locale (no LANG
+    there, so `pbcopy` in a pane would write Mac Roman); `launcher-install.mjs` is
     `cw-cockpit --install-launcher` (a renamed copy of Electron.app on macOS, a .desktop entry on
     Linux); `launcher-boot.mjs` is what that app's generated stub asks before opening the window. `assets/` holds the icon; `scripts/make-icon.py` rebuilds it from `assets/icon-art.txt`.
   - Electron: `main.mjs` (window, wiring), `main-actions.mjs` (the table of

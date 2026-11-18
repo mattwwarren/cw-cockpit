@@ -229,24 +229,6 @@ test("slugOf: lowercase, safe, bounded, never empty", () => {
   assert.ok(slugOf("x".repeat(100)).length <= 24);
 });
 
-test("tmux.launch: a UTF-8 LC_CTYPE in the app's environment is named for the new session", async () => {
-  const saved = process.env.LC_CTYPE;
-  process.env.LC_CTYPE = "en_US.UTF-8";
-  try {
-    const { calls, tmux } = fakeTmux();
-    await tmux.launch({ cwd: "/w/x", launcher: { id: "t", label: "T", command: null } });
-    const args = calls[0] ?? [];
-    assert.equal(args[args.indexOf("LC_CTYPE=en_US.UTF-8") - 1], "-e");
-    delete process.env.LC_CTYPE;
-    const { calls: bare, tmux: other } = fakeTmux();
-    await other.launch({ cwd: "/w/x", launcher: { id: "t", label: "T", command: null } });
-    assert.ok(!(bare[0] ?? []).some((a) => String(a).startsWith("LC_CTYPE=")));
-  } finally {
-    if (saved === undefined) delete process.env.LC_CTYPE;
-    else process.env.LC_CTYPE = saved;
-  }
-});
-
 test("tmux.launch: command argv stays intact and returns to a login shell", async () => {
   const { calls, tmux } = fakeTmux();
   const out = await tmux.launch({

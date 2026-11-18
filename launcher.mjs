@@ -14,7 +14,7 @@ import { access, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, resolve, sep } from "node:path";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
-import { terminalArgv } from "./launcher-terminal.mjs";
+import { sessionLocale, terminalArgv } from "./launcher-terminal.mjs";
 import { ENV_NAME_RE, ID_RE } from "./public/lib/identifiers.js";
 import { PURPOSE_SERVER, PURPOSE_TERMINAL } from "./public/lib/kinds.js";
 import { fillTemplate, templateIssue } from "./public/lib/template-values.js";
@@ -491,10 +491,7 @@ export function createTmux({ socket = DEFAULT_TMUX_SOCKET, conf, run = execP }) 
     const command = fillTemplate(launcher.command, values, RequestError);
     const name = fixedName ?? `cockpit-${slugOf(basename(cwd))}-${randomBytes(2).toString("hex")}`;
     const args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "32", "-e", "COLORTERM=truecolor"];
-    // The cockpit's tmux server outlives the app, so it may have started before the app had a UTF-8
-    // locale and its panes would never get one from the server. Name it for this session.
-    if (process.env.LC_CTYPE) args.push("-e", `LC_CTYPE=${process.env.LC_CTYPE}`);
-    for (const [k, v] of Object.entries(launcher.env ?? {})) args.push("-e", `${k}=${v}`);
+    for (const [k, v] of Object.entries({ ...sessionLocale(), ...launcher.env })) args.push("-e", `${k}=${v}`);
     // The wrapper invokes configured argv as `"$@"` and replaces itself with a login shell on exit.
     const serverCommand = purpose === PURPOSE_SERVER ? command : null;
     if (serverCommand) {

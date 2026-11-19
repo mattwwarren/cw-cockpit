@@ -38,11 +38,23 @@ test("parseProcesses names each process by the file name of its argv[0]", () => 
   assert.deepEqual(procs.get(111780), { pid: 111780, parent: 29973, command: "bash", args: "-bash" });
 });
 
+test("a program path with spaces in it is named by the longest prefix that is a file", () => {
+  const files = new Set(["/Users/A B/.nvm/bin/node"]);
+  const procs = parseProcesses(
+    "    10     1 /Users/A B/.nvm/bin/node server.mjs --port 1\n    11     1 /no such/thing x\n",
+    (path) => files.has(path),
+  );
+  assert.equal(procs.get(10)?.command, "node");
+  assert.equal(procs.get(11)?.command, "no", "nothing on disk: the first word, as ps prints it");
+});
+
 test("shellWork tells a bare interactive shell from one running a script or a command", () => {
   const shell = (/** @type {string} */ args) => ({ pid: 1, parent: 0, command: "bash", args });
-  for (const idle of ["bash", "-bash", "bash -l", "bash -i --login", "bash --rcfile x.rc", "bash -o vi", "bash --"])
-    assert.equal(shellWork(shell(idle)), null, idle);
+  const idle = ["bash", "-bash", "bash -l", "bash -i --login", "bash --rcfile x.rc", "bash -o vi", "bash --"];
+  idle.push("bash -O extglob", "bash +O globstar", "bash --init-file f", "bash -x", "bash -C", "bash -o vi -o emacs");
+  for (const args of idle) assert.equal(shellWork(shell(args)), null, args);
   assert.equal(shellWork(shell("bash ./scripts/build.sh --fast")), "bash build.sh");
+  assert.equal(shellWork(shell("bash -O extglob -x build.sh")), "bash build.sh");
   assert.equal(shellWork(shell("bash -c sleep 9")), "bash -c");
   assert.equal(shellWork(shell("bash -lc make")), "bash -c");
   assert.equal(shellWork(shell("bash -- run.sh")), "bash run.sh");
@@ -81,6 +93,18 @@ test("a shell running a script is work, even with no child of its own", async ()
   assert.deepEqual(await activityOf([["cockpit-a-0001", 500, 0]], ps), { "cockpit-a-0001": ["bash long-job.sh"] });
 });
 
+test("a subshell the shell forked (`( ... ) &`) is work, even on builtins alone", async () => {
+  const ps = table([
+    [700, 1, "-bash"],
+    [701, 700, "-bash"],
+  ]);
+  assert.deepEqual(await activityOf([["cockpit-a-0001", 700, 0]], ps), { "cockpit-a-0001": ["bash subshell"] });
+});
+
+test("a login shell beyond the common few is a shell, not work", async () => {
+  assert.deepEqual(await activityOf([["cockpit-a-0001", 800, 0]], table([[800, 1, "-mksh"]])), {});
+});
+
 test("a pane whose own process is not a shell (`exec vim`) is that program at work", async () => {
   const ps = table([[600, 1, "vim notes.md"]]);
   assert.deepEqual(await activityOf([["cockpit-a-0001", 600, 0]], ps), { "cockpit-a-0001": ["vim"] });
@@ -106,9 +130,10 @@ test("a session nobody asked about, and a dead pane, report nothing; every pane 
   assert.deepEqual(both, { "cockpit-a-0001": ["sleep"] });
 });
 
-test("no pid for a live pane, or a source that fails, is an error: the page then asks anyway", async () => {
-  for (const pid of ["", "0", "x"])
-    await assert.rejects(activityOf([["cockpit-a-0001", pid, 0]], PS), /tmux named no process/);
+test("a live pane whose process cannot be found, or a source that fails, is an error: the page asks", async () => {
+  // 999: the pane's process exited between tmux's answer and ps's.
+  for (const pid of ["", "0", "x", "999"])
+    await assert.rejects(activityOf([["cockpit-a-0001", pid, 0]], PS), /the process of cockpit-a-0001 was not found/);
   const noServer = {
     listPanes: async () => Promise.reject(new Error("no server running")),
     listProcesses: async () => PS,

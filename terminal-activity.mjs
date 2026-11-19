@@ -3,9 +3,11 @@
 // program is the work. Under a shell, a child is work the operator started: a foreground program or a
 // background job, and an idle shell has none. A child that is itself a shell is looked through when it
 // is a bare interactive shell (a launcher whose command is `bash`), and is work when it runs a script
-// or a `-c` command, even while that script is busy on builtins alone.
+// or a `-c` command, or is a subshell its parent forked (`( ... ) &`), even while busy on builtins
+// alone. Not seen: a shell fed its script on stdin (`curl ... | sh`) between the commands it runs.
 
 import { execFile } from "node:child_process";
+import { statSync } from "node:fs";
 import { basename } from "node:path";
 import { LIST_SEPARATOR } from "./launcher.mjs";
 
@@ -13,20 +15,51 @@ import { LIST_SEPARATOR } from "./launcher.mjs";
 export const PANE_FORMAT = ["#{session_name}", "#{pane_pid}", "#{pane_dead}"].join(LIST_SEPARATOR);
 
 const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(.*?)\s*$/;
-const SHELLS = new Set(["sh", "bash", "dash", "zsh", "fish", "ksh", "csh", "tcsh", "nu"]);
+// The operator's own login shell counts too: launcher.mjs starts terminals in it.
+const SHELLS = new Set(
+  ["sh", "bash", "dash", "ash", "zsh", "fish", "ksh", "mksh", "oksh", "yash", "csh", "tcsh"]
+    .concat(["nu", "elvish", "xonsh", "pwsh", "rc", "es", basename(process.env.SHELL ?? "")])
+    .filter(Boolean),
+);
 // Shell options whose value is the next word, so that word is not a script to run.
 const TAKES_VALUE = new Set(["-o", "-O", "+O", "--rcfile", "--init-file"]);
+// How many spaces in a command line are tried as the end of a program path that holds spaces.
+const MAX_PATH_SPACES = 16;
 
 /** @typedef {{ pid: number, parent: number, command: string, args: string }} Proc */
+
+/** @param {string} path */
+function isFileOnDisk(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * argv[0] of a command line. `ps` does not quote it, so a program path with spaces in it
+ * ("/Users/A B/.nvm/bin/node x.js") ends where the longest prefix that is a file ends.
+ * @param {string} args
+ * @param {(path: string) => boolean} isFile
+ */
+function argv0(args, isFile) {
+  const first = args.split(/\s/)[0] ?? "";
+  if (!first.startsWith("/") || isFile(first)) return first;
+  const ends = [...args.matchAll(/ /g)].map((m) => m.index).slice(0, MAX_PATH_SPACES);
+  for (const end of [args.length, ...ends.reverse()]) if (isFile(args.slice(0, end))) return args.slice(0, end);
+  return first;
+}
 
 /**
  * The process table, from `ps -axo pid=,ppid=,args=`. A process is named by the file name of its
  * argv[0], not by `comm`: Linux cuts comm to 15 characters and node renames its own to "MainThread".
  * macOS prints a full path, and a login shell's argv[0] starts with "-".
  * @param {string} text
+ * @param {(path: string) => boolean} [isFile]
  * @returns {Map<number, Proc>}
  */
-export function parseProcesses(text) {
+export function parseProcesses(text, isFile = isFileOnDisk) {
   /** @type {Map<number, Proc>} */
   const procs = new Map();
   for (const line of text.split("\n")) {
@@ -34,7 +67,7 @@ export function parseProcesses(text) {
     if (!row) continue;
     const pid = Number(row[1]);
     const args = row[3] ?? "";
-    const command = basename(args.split(/\s/)[0] ?? "").replace(/^-/, "");
+    const command = basename(argv0(args, isFile)).replace(/^-/, "");
     procs.set(pid, { pid, parent: Number(row[2]), command, args });
   }
   return procs;
@@ -42,7 +75,7 @@ export function parseProcesses(text) {
 
 /**
  * What a shell is running by its command line: null for a bare interactive shell, otherwise a name
- * for the work ("bash build.sh", "sh -c").
+ * for the work ("bash build.sh", "sh -c"). Shell flags are case-sensitive: `-C` is noclobber.
  * @param {Proc} shell
  * @returns {string | null}
  */
@@ -51,7 +84,7 @@ export function shellWork(shell) {
   for (let i = 0; i < words.length; i++) {
     const word = words[i] ?? "";
     if (TAKES_VALUE.has(word)) i++;
-    else if (/^-[a-z]*c[a-z]*$/i.test(word)) return `${shell.command} -c`;
+    else if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(word)) return `${shell.command} -c`;
     else if (word === "--") return words[i + 1] ? `${shell.command} ${basename(words[i + 1] ?? "")}` : null;
     else if (!/^[-+]/.test(word) && word !== "") return `${shell.command} ${basename(word)}`;
   }
@@ -59,16 +92,17 @@ export function shellWork(shell) {
 }
 
 /**
- * The commands at work under a process.
- * @param {number} pid
+ * The commands at work under a shell.
+ * @param {Proc} shell
  * @param {Map<number, Proc[]>} children
  * @returns {string[]}
  */
-function workUnder(pid, children) {
-  return (children.get(pid) ?? []).flatMap((child) => {
+function workUnder(shell, children) {
+  return (children.get(shell.pid) ?? []).flatMap((child) => {
     if (!SHELLS.has(child.command)) return [child.command];
-    const work = shellWork(child);
-    return work ? [work] : workUnder(child.pid, children);
+    // A subshell is a fork: it keeps its parent's command line, and lives only while it has work.
+    const work = shellWork(child) ?? (child.args === shell.args ? `${child.command} subshell` : null);
+    return work ? [work] : workUnder(child, children);
   });
 }
 
@@ -82,7 +116,7 @@ export function listProcesses() {
 
 /**
  * The commands running in each of the named sessions; a session with nothing running is absent.
- * Throws when tmux names no process for a live pane, so the caller asks rather than guesses.
+ * Throws when a live pane's process cannot be found, so the caller asks rather than guesses.
  * @param {string[]} names
  * @param {{ listPanes: () => Promise<string>, listProcesses: () => Promise<string> }} sources
  * @returns {Promise<Record<string, string[]>>}
@@ -99,9 +133,9 @@ export async function terminalActivity(names, sources) {
   for (const line of panes.split("\n")) {
     const [name = "", pid = "", dead] = line.split(LIST_SEPARATOR);
     if (!wanted.has(name) || dead === "1") continue;
-    if (!/^[1-9]\d*$/.test(pid)) throw new Error(`tmux named no process for ${name}`);
-    const own = procs.get(Number(pid));
-    const commands = own && !SHELLS.has(own.command) ? [own.command] : workUnder(Number(pid), children);
+    const own = /^[1-9]\d*$/.test(pid) ? procs.get(Number(pid)) : undefined;
+    if (!own) throw new Error(`the process of ${name} was not found`);
+    const commands = SHELLS.has(own.command) ? workUnder(own, children) : [own.command];
     if (commands.length) running[name] = [...(running[name] ?? []), ...commands];
   }
   return running;

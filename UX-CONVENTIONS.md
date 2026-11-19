@@ -56,10 +56,11 @@ Tabs:
   tabs overflow and disable at the ends; mouse wheel scrolls the strip; the
   active tab is always scrolled into view.
 - Closing a tab (its × button, middle-click, Ctrl+Shift+W) ends the terminals in it. With nothing running
-  it closes at once. With a process running (a program under the shell, a script a shell runs, or a program
-  the shell replaced itself with), a dialog names it: Keep tab has focus and Esc is the same answer, Close
-  tab ends the session. If the check fails the dialog still asks. A terminal that cannot be ended keeps the
-  tab open with the reason. Claude background sessions are detached, never ended; closing a pane, moving the
+  it closes at once. With a process running (a program under the shell, a script or subshell a shell runs,
+  or a program the shell replaced itself with), a dialog names it: Keep tab has focus and Esc is the same
+  answer (focus goes back where it was), Close tab ends the session. After Close tab it checks again, and a
+  terminal busy since the question is asked about. If the check fails the dialog still asks. A terminal
+  that cannot be ended keeps the tab open with the reason. Claude background sessions are detached, never ended; closing a pane, moving the
   last pane out and quitting leave sessions running (`test/e2e/tab-close.e2e.mjs`,
   `test/terminal-activity.test.mjs`).
 - Rename: the tab's context menu (Rename…), a double-click on the tab, or F2 on the focused tab opens a name

@@ -36,6 +36,37 @@ export function closeWarning(running) {
 }
 
 /**
+ * @typedef {object} CloseSteps
+ * @property {() => string[] | null} targets  the tab's terminals now (closeTargets), or null once the tab is gone
+ * @property {(names: string[]) => Promise<Record<string, string[]> | null>} check  what runs in each; null: unknown
+ * @property {(running: string[] | null) => Promise<boolean>} ask  the warning; true: go ahead
+ * @property {(names: string[]) => Promise<string[]>} end  ends them; why each failure failed
+ */
+
+/**
+ * Closing a tab, decided. What runs in its terminals is checked, the operator is asked when anything
+ * does (or the check failed), and after a yes it is checked again: the tab's terminals are read anew
+ * (one that left is not this close's to end), and one busy now that the yes did not cover is asked
+ * about. A yes given without a check covers everything.
+ * @param {CloseSteps} steps
+ * @returns {Promise<{ outcome: "kept" | "gone" } | { outcome: "ended", total: number, failures: string[] }>}
+ */
+export async function closeTabFlow({ targets, check, ask, end }) {
+  const agreed = new Set();
+  let agreedToAll = false;
+  for (;;) {
+    const names = targets();
+    if (names === null) return { outcome: "gone" };
+    const running = names.length ? await check(names) : {};
+    const uncovered = agreedToAll ? [] : running === null ? null : Object.keys(running).filter((n) => !agreed.has(n));
+    if (uncovered?.length === 0) return { outcome: "ended", total: names.length, failures: await end(names) };
+    if (!(await ask(running === null ? null : Object.values(running).flat()))) return { outcome: "kept" };
+    if (running === null) agreedToAll = true;
+    else for (const name of Object.keys(running)) agreed.add(name);
+  }
+}
+
+/**
  * Why the tab stayed open when some of its terminals could not be ended.
  * @param {number} total  terminals the close tried to end
  * @param {string[]} reasons  one per terminal that is still running

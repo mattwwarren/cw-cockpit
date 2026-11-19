@@ -7,18 +7,17 @@ import { confirmDialog } from "../core/confirm.js";
 import { closestFrom, reportError } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { leavesOf } from "../lib/layout.js";
-import { closeTargets, closeWarning, endFailure } from "../lib/tab-close.js";
+import { closeTabFlow, closeTargets, closeWarning, endFailure } from "../lib/tab-close.js";
 import { tabOf } from "./pane-move.js";
 import { inTabNameField } from "./tab-rename.js";
 import { closeTab } from "./tabs.js";
 
 const closing = new WeakSet();
 
-/** What runs in these terminals, or null when the check failed (the operator is asked anyway). */
+/** What runs in each of these terminals, or null when the check failed (the operator is asked anyway). */
 async function runningIn(names) {
   try {
-    const { running } = await postJson("/api/terminals/activity", { names });
-    return Object.values(running).flat();
+    return (await postJson("/api/terminals/activity", { names })).running;
   } catch {
     return null;
   }
@@ -35,24 +34,14 @@ export async function requestCloseTab(tab) {
   if (closing.has(tab)) return;
   closing.add(tab);
   try {
-    // Checked again after each answer: while the question was open a pane can have left the tab (it is
-    // not this close's to end) or joined it (it is checked before it is ended).
-    const checked = new Set();
-    for (;;) {
-      if (!state.tabList.includes(tab)) return;
-      const names = closeTargets(leavesOf(tab.root));
-      const unchecked = names.filter((name) => !checked.has(name));
-      if (!unchecked.length) {
-        const failures = await endTerminals(names);
-        if (failures.length) return reportError(endFailure(names.length, failures));
-        break;
-      }
-      const running = await runningIn(unchecked);
-      const ask = running === null || running.length > 0;
-      if (ask && !(await confirmDialog({ ...closeWarning(running), keepLabel: "Keep tab", confirmLabel: "Close tab" })))
-        return;
-      for (const name of unchecked) checked.add(name);
-    }
+    const result = await closeTabFlow({
+      targets: () => (state.tabList.includes(tab) ? closeTargets(leavesOf(tab.root)) : null),
+      check: runningIn,
+      ask: (running) => confirmDialog({ ...closeWarning(running), keepLabel: "Keep tab", confirmLabel: "Close tab" }),
+      end: endTerminals,
+    });
+    if (result.outcome !== "ended") return;
+    if (result.failures.length) return reportError(endFailure(result.total, result.failures));
     // An ended session can already have taken its pane, and with the last one the tab, away.
     if (state.tabList.includes(tab)) closeTab(tab);
   } catch (err) {

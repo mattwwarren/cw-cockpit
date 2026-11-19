@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
-import { openShell, sessionOf, until } from "./flows.mjs";
+import { openShell, sessionOf, sleep, until } from "./flows.mjs";
 import { focusTerminal, launchCockpit } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
@@ -65,9 +65,13 @@ test("closing a tab with a running process warns first", async () => {
   try {
     await busyShell(c);
     let kills = 0;
+    let checks = 0;
     c.page.on("request", (r) => {
       if (isPath("/api/terminals/kill")(new URL(r.url()))) kills++;
+      if (isPath("/api/terminals/activity")(new URL(r.url()))) checks++;
     });
+    const inTerminal = () => c.page.evaluate(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
+    assert.ok(await inTerminal(), "the terminal has focus before the close");
 
     await c.page.keyboard.press("Control+Shift+W");
     const dialog = c.page.getByRole("dialog");
@@ -78,10 +82,13 @@ test("closing a tab with a running process warns first", async () => {
     await assertAccessible(c.page, "tab-close-warning");
     await c.shot("close-warning");
     await closeButton(c).dispatchEvent("click"); // a second close while it asks
+    await sleep(500); // time for a second check and question, were there one
+    assert.equal(checks, 1, "the second close checks nothing");
     assert.equal(await dialog.count(), 1, "one question, not two");
 
     await c.page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
+    assert.ok(await inTerminal(), "focus goes back to the terminal");
     assert.equal(await tabs(c).count(), 1, "Esc keeps the tab");
     assert.equal(sessions(c).length, 1, "Esc keeps the process");
 

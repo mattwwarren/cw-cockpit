@@ -12,6 +12,7 @@ import { findPreviewLinks } from "../lib/preview-links.js";
 import { endedText } from "../lib/resume.js";
 import { shortCwd } from "../lib/sessions.js";
 import { matchShortcut } from "../lib/shortcuts.js";
+import { isNewlineKey, NEWLINE_INPUT } from "../lib/terminal-keys.js";
 import { wireSplitButton } from "./launch.js";
 import { saveLayout } from "./persistence.js";
 import { invalidateRail } from "./rail.js";
@@ -225,7 +226,16 @@ export function createPane({ kind, id, label, dot, dir, ended }) {
   // A registered shortcut is never terminal input: xterm must neither consume nor cancel it, so
   // the page dispatcher (keyboard.js) and the Electron main process see it (the old handler
   // swallowed Ctrl+Q and Ctrl+Tab here). Everything else goes to the terminal.
-  term.attachCustomKeyEventHandler((event) => matchShortcut(event, navigator.platform) === null);
+  // Shift+Enter is the new-line key: xterm would send a plain Enter, so it is sent here instead. The
+  // handler also runs for keypress and keyup, which must not reach xterm either.
+  term.attachCustomKeyEventHandler((event) => {
+    if (isNewlineKey(event)) {
+      event.preventDefault();
+      if (event.type === "keydown") term.input(NEWLINE_INPUT);
+      return false;
+    }
+    return matchShortcut(event, navigator.platform) === null;
+  });
   // tmux sends a mouse copy (drag, double or triple click) out as OSC 52: put it on the clipboard.
   // Reads and clears are refused (lib/osc52.js). Returning true marks every OSC 52 handled.
   term.parser.registerOscHandler(52, (data) => {

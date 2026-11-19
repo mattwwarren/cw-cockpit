@@ -17,7 +17,9 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `/api/servers/relaunch`): a server command already running is answered with its session, never
     started twice, and two concurrent starts of one command share one launch.
   - `terminals-api.mjs` is the launch-and-terminals API (`/api/launchers`, `/api/launch`, `/api/terminals`
-    with its `ended` list, `/kill`, `/resume`). It records the terminals on the server's own clock
+    with its `ended` list, `/kill`, `/resume`, `/activity`: what still runs in a terminal, read by
+    `terminal-activity.mjs` from the pane's own process and what runs under it, via `ps` and the tmux
+    client's narrow `listPanes`). Its POST routes are dispatched by path through `action(path)`. It records the terminals on the server's own clock
     and tells whether an attach ended because the tmux server went (the pane stays): the tmux client's
     last words end in `[server exited`, the page is still attached, and tmux confirms. Only a kill
     forgets a record: absence never does, since a dead tmux looks the same.
@@ -113,12 +115,15 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `pane-kinds.js`: the pane-kind registry (`registerPaneKind`, `paneKindDef`). A feature registers how its
     kind restores, so `persistence.js` restores it without importing the feature. Imports nothing.
   - `launch-inputs.js`: the shared modal that collects typed values for launcher argument templates.
+  - `confirm.js`: a yes/no question in the same modal (`confirmDialog`), the safe answer focused.
 - `public/features/` one concern per file. May import lib, core and other features.
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
     functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder),
-    `tab-overflow.js` (scroll arrows and wheel on the tab strip), `persistence.js` (save and restore layout),
+    `tab-overflow.js` (scroll arrows and wheel on the tab strip), `tab-rename.js` (the inline name field),
+    `tab-close.js` (the operator's close: warns about running processes, ends the terminals, then `closeTab`;
+    outside the import cycle), `persistence.js` (save and restore layout),
     `resume.js` (ended terminals: keeps each pane's ended state in line with the terminal poll and
     resumes on a banner press; it listens for `RESUME_REQUEST_EVENT` and `TERMINALS_POLLED_EVENT`
     from `lib/events.js`, as `preview.js` does for its event, and only `app.js` imports it; `panes.js`

@@ -8,7 +8,8 @@ import { openConfigEditor } from "./config-editor/index.js";
 import { splitPane } from "./launch.js";
 import { removePane } from "./panes.js";
 import { selectServer, serverPanes } from "./servers.js";
-import { closeTab, cycleTab, gotoTab } from "./tabs.js";
+import { requestCloseTab } from "./tab-close.js";
+import { cycleTab, gotoTab } from "./tabs.js";
 import { applyCollapsed } from "./tree.js";
 
 function copySelection() {
@@ -42,7 +43,7 @@ export function runAppAction(id) {
       break;
     case "close-tab":
       if (inServers && pane) removePane(pane);
-      else if (state.activeTab) closeTab(state.activeTab);
+      else if (state.activeTab) void requestCloseTab(state.activeTab);
       break;
     case "close-pane":
       if (pane) removePane(pane);

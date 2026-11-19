@@ -11,8 +11,10 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
   tabs inside folded groups.
 - Ctrl+PageDown / Ctrl+PageUp — same as above (existing).
 - Ctrl+1…8 — jump to tab N; Ctrl+9 — last tab.
-- Ctrl+Shift+T — new tab (existing). Ctrl+Shift+W — close (detach) tab
-  (existing).
+- Ctrl+Shift+T — new tab (existing). Ctrl+Shift+W — close tab (see Tabs).
+- Shift+Enter in a terminal sends ESC CR, the same bytes as Alt+Enter, so a program that takes Alt+Enter
+  as "new line" (Claude Code) takes both. It is a translation in the pane, not an app shortcut; Alt+Enter
+  still reaches the terminal unchanged (`test/e2e/tab-session.e2e.mjs`).
 - Ctrl+Q — quit, including while a terminal is focused. With unsaved config-editor changes it asks
   first and waits for the answer (see Config editor below).
 - Ctrl+Alt+R — restart the cockpit (relaunch the app; tmux sessions survive).
@@ -53,10 +55,20 @@ Tabs:
 - Overflow: no visible scrollbar; left/right arrow buttons appear only when
   tabs overflow and disable at the ends; mouse wheel scrolls the strip; the
   active tab is always scrolled into view.
-- Middle-click on a tab closes (detaches) it.
+- Closing a tab (its × button, middle-click, Ctrl+Shift+W) ends the terminals in it. With nothing running
+  it closes at once. With a process running (a program under the shell, a script or subshell a shell runs,
+  or a program the shell replaced itself with), a dialog names it: Keep tab has focus and Esc is the same
+  answer (focus goes back where it was), Close tab ends the session. After Close tab it checks again, and a
+  terminal busy since the question is asked about. If the check fails the dialog still asks. A terminal
+  that cannot be ended keeps the tab open with the reason. Claude background sessions are detached, never ended; closing a pane, moving the
+  last pane out and quitting leave sessions running (`test/e2e/tab-close.e2e.mjs`,
+  `test/terminal-activity.test.mjs`).
+- Rename: the tab's context menu (Rename…), a double-click on the tab, or F2 on the focused tab opens a name
+  field. Enter or leaving the field keeps the text, Esc keeps the old name, and an empty name returns to the
+  automatic one. The name survives a restart and a split (`test/e2e/tab-session.e2e.mjs`).
 - Reorder: a tab moves inside its own workspace group only, never into another group. The tab's context
   menu (right-click, or the Menu key or Shift+F10 on the focused tab button, which the browser raises as
-  the same event) offers Move left and Move right; the first tab cannot move left, the last cannot move
+  the same event) offers Move left, Move right and Rename…; the first tab cannot move left, the last cannot move
   right, and focus returns to the tab. A mouse or pen drag on the tab button does the same, by the
   pointer's x position only; no click follows a drag. The order is saved and group order does not change
   across a reload (`test/e2e/pane-menu.e2e.mjs`, `test/e2e/pane-drag.e2e.mjs`, `test/e2e/pane-move.e2e.mjs`).
@@ -127,7 +139,7 @@ Panes:
   (`test/e2e/terminal-input.e2e.mjs`, `test/input-buffer.test.mjs`).
 - When a configured non-server terminal command exits, the same pane prints its exit status and
   starts a login shell. The terminal stays usable until that shell exits (for example, with Ctrl+D);
-  if it was the tab's last pane, the tab closes. Closing a tab still detaches its session. An exited
+  if it was the tab's last pane, the tab closes. An exited
   configured server keeps its pane and offers a "Relaunch server" button. The button restarts the
   configured command in the same tmux session and is available only while the process is exited. If
   that server pane had focus at exit, focus moves to the button so Enter relaunches it

@@ -58,10 +58,13 @@ export function updateTabs() {
 export function refreshTab(tab) {
   const ls = leavesOf(tab.root);
   const lead = tab.focus ?? ls[0];
-  tab.label.textContent = ls.length > 1 ? `${lead.label} +${ls.length - 1}` : lead.label;
+  const automatic = ls.length > 1 ? `${lead.label} +${ls.length - 1}` : lead.label;
+  const name = tab.name ?? automatic; // the operator's name wins (tab-rename.js)
+  tab.label.textContent = name;
   tab.dot.className = lead.dot.className;
-  tab.x.setAttribute("aria-label", `detach tab ${lead.label}`);
-  tab.main.title = [...new Set(ls.map((p) => p.dir || "Unknown location"))].join("\n");
+  tab.x.setAttribute("aria-label", `close tab ${name}`);
+  const dirs = [...new Set(ls.map((p) => p.dir || "Unknown location"))];
+  tab.main.title = (tab.name ? [automatic, ...dirs] : dirs).join("\n");
 }
 
 /**
@@ -108,27 +111,17 @@ export function gotoTab(n) {
 
 let tabSerial = 0;
 
-// Tab = one bordered box holding two real buttons: select and close.
-export function createTab(root, focus) {
+// Tab = one bordered box holding two real buttons: select and close (tab-close.js wires closing).
+/** @param {any} root @param {any} focus @param {string | null} [name]  the operator's name for it */
+export function createTab(root, focus, name = null) {
   // The id is what the group's tablist owns (ownTabs).
   const { box, main, dot, label, close: x } = tabBox({ id: `tab-${++tabSerial}` });
   const view = el("div", "tabview");
   root.el.style.flex = "1 1 0px";
   view.append(root.el);
-  const tab = { el: box, main, dot, label, x, view, root, focus };
+  const tab = { el: box, main, dot, label, x, view, root, focus, name };
   for (const p of leavesOf(root)) p.tab = tab;
   main.addEventListener("click", () => activateTab(tab));
-  x.addEventListener("click", () => closeTab(tab));
-  // Middle-click closes (detaches) like the close button. mousedown is cancelled so Linux does not
-  // start autoscroll or paste the primary selection.
-  box.addEventListener("mousedown", (event) => {
-    if (event.button === 1) event.preventDefault();
-  });
-  box.addEventListener("auxclick", (event) => {
-    if (event.button !== 1) return;
-    event.preventDefault();
-    closeTab(tab);
-  });
   tabsEl.append(box);
   panesEl.append(view);
   state.tabList.push(tab);
@@ -138,7 +131,8 @@ export function createTab(root, focus) {
 }
 
 /**
- * Closes (detaches) a tab and disposes its panes, except `keep`: a pane that was already moved to
+ * Takes a tab away and disposes its panes, leaving their sessions running (the operator's close, which
+ * ends them, is requestCloseTab in tab-close.js), except `keep`: a pane that was already moved to
  * another tab and must stay alive. When `keep`'s tab is not the active one it becomes active, in
  * place of the closed tab's neighbour. Saves exactly once on every path.
  * @param {any} tab

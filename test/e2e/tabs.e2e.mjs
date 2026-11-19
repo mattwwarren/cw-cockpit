@@ -5,7 +5,7 @@
 //    the left one is disabled at the start and the right one at the end.
 //  - Clicking an arrow and turning the mouse wheel over the strip scroll it sideways.
 //  - Ctrl+1 and Ctrl+9 bring the first / last tab into the strip's visible area.
-//  - Middle-clicking a tab closes (detaches) it.
+//  - Middle-clicking a tab closes it.
 //  - Groups fold only by hand: opening tabs, Ctrl+Tab, Ctrl+1..9 and clicks never fold a group; a
 //    group folded with its button stays folded until a switch lands on one of its tabs (it unfolds
 //    so the selection is visible) or the operator unfolds it. The fold state survives a reload.
@@ -114,7 +114,7 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
     await until("Ctrl+9 to bring the last tab into view", () => tabInView(c, last));
     await c.shot("overflow-ctrl9");
 
-    // Middle-click closes a tab; the close button's behaviour (detach) is the same code path.
+    // Middle-click closes a tab; the close button is the same code path (tab-close.e2e.mjs).
     const count = await c.page.locator("#tabs .tab").count();
     await c.page.locator("#tabs .tab:visible").first().click({ button: "middle" });
     await until("middle-click to close a tab", async () => (await c.page.locator("#tabs .tab").count()) === count - 1);

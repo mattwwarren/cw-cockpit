@@ -62,24 +62,29 @@ test("entries come in order: new tab, then Move to tab, then Swap with", () => {
   );
 });
 
+const RENAME = { action: "rename", label: "Rename…" };
+
 test("tabMenuModel disables Move left at the first tab and Move right at the last", () => {
   assert.deepEqual(tabMenuModel({ index: 0, count: 3 }), [
     { action: "left", label: "Move left", disabled: true },
     { action: "right", label: "Move right" },
+    RENAME,
   ]);
   assert.deepEqual(tabMenuModel({ index: 1, count: 3 }), [
     { action: "left", label: "Move left" },
     { action: "right", label: "Move right" },
+    RENAME,
   ]);
   assert.deepEqual(tabMenuModel({ index: 2, count: 3 }), [
     { action: "left", label: "Move left" },
     { action: "right", label: "Move right", disabled: true },
+    RENAME,
   ]);
 });
 
-test("tabMenuModel disables both moves for a tab alone in its group", () => {
+test("tabMenuModel disables both moves for a tab alone in its group, and Rename stays available", () => {
   assert.deepEqual(
     tabMenuModel({ index: 0, count: 1 }).map((e) => e.disabled),
-    [true, true],
+    [true, true, undefined],
   );
 });

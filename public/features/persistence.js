@@ -6,6 +6,7 @@ import { KEYS, store } from "../core/store.js";
 import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { cleanSpec, leavesOf, paneKey, serializeNode, specLeaves } from "../lib/layout.js";
 import { dotClass, isAttachable } from "../lib/sessions.js";
+import { cleanTabName } from "../lib/tab-name.js";
 import { createPane, disposePane } from "./panes.js";
 import { makeSplit } from "./splits.js";
 import { refreshTabGroups } from "./tab-groups.js";
@@ -21,7 +22,11 @@ export function saveLayout() {
     JSON.stringify({
       v: 1,
       active: state.tabList.indexOf(state.activeTab),
-      tabs: state.tabList.map((t) => ({ focus: t.focus?.key ?? null, root: serializeNode(t.root) })),
+      tabs: state.tabList.map((t) => ({
+        focus: t.focus?.key ?? null,
+        root: serializeNode(t.root),
+        ...(t.name ? { name: t.name } : {}),
+      })),
     }),
   );
 }
@@ -88,7 +93,7 @@ function readSaved() {
     saved = null;
   }
   if (saved?.v !== 1 || !Array.isArray(saved.tabs)) return { active: -1, tabs: [] };
-  const tabs = saved.tabs.map((t) => ({ spec: cleanSpec(t?.root), focus: t?.focus }));
+  const tabs = saved.tabs.map((t) => ({ spec: cleanSpec(t?.root), focus: t?.focus, name: cleanTabName(t?.name) }));
   return { active: saved.active, tabs };
 }
 
@@ -103,11 +108,11 @@ function restoreLayout(saved) {
   built.length = 0;
   let wanted = null;
   try {
-    for (const [i, { spec, focus }] of saved.tabs.entries()) {
+    for (const [i, { spec, focus, name }] of saved.tabs.entries()) {
       const root = spec ? buildSpec(spec) : null;
       if (!root) continue;
       const ls = leavesOf(root);
-      const tab = createTab(root, ls.find((p) => p.key === focus) ?? ls[0]);
+      const tab = createTab(root, ls.find((p) => p.key === focus) ?? ls[0], name);
       if (i === saved.active) wanted = tab;
     }
   } catch (e) {

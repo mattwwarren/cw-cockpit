@@ -43,7 +43,7 @@ const unbound = { linux: "", mac: "" };
 /** @type {Shortcut[]} */
 export const SHORTCUTS = [
   { id: "new-tab", label: "New &Tab…", menu: "File", keys: keys("Control+Shift+T"), scope: "app" },
-  { id: "close-tab", label: "&Close Tab (Detach)", menu: "File", keys: keys("Control+Shift+W"), scope: "app" },
+  { id: "close-tab", label: "&Close Tab", menu: "File", keys: keys("Control+Shift+W"), scope: "app" },
   {
     id: "edit-launchers",
     label: "Edit &Launchers…",
@@ -277,7 +277,8 @@ export function shortcutHelpText(platform) {
   }
   sections.push(
     "Next/Previous Tab cycle the Servers drawer's tabs while focus is inside the drawer. In the launcher and server editor, Ctrl+S saves.",
-    "Other terminal keys (Ctrl+C interrupt, Ctrl+Z suspend, Ctrl+R history search, Esc, Tab, arrows) always go to the terminal. Closing views or quitting does not stop tmux sessions.",
+    "Shift+Enter enters a new line in a terminal program that supports one, as Alt+Enter does. F2 renames the focused tab.",
+    "Other terminal keys (Ctrl+C interrupt, Ctrl+Z suspend, Ctrl+R history search, Esc, Tab, arrows) always go to the terminal. Closing a tab ends its terminals and asks first if something is running; closing a pane or quitting leaves them running.",
   );
   return sections.join("\n\n");
 }

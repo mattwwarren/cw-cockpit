@@ -459,8 +459,7 @@ export function createTmux({ socket = DEFAULT_TMUX_SOCKET, conf, run = execP }) 
       "#{pane_dead}",
       "#{pane_dead_status}",
     ].join(LIST_SEPARATOR);
-    /** @type {string} */
-    let stdout;
+    let stdout = "";
     try {
       ({ stdout } = await tmux(["list-sessions", "-F", fmt]));
     } catch (err) {
@@ -555,5 +554,6 @@ export function createTmux({ socket = DEFAULT_TMUX_SOCKET, conf, run = execP }) 
   }
 
   const relaunchServer = createServerRelauncher(list, tmux, SESSION_RE, PURPOSE_SERVER, RequestError);
-  return { list, launch, relaunchServer, kill, killServer, socket, exec: tmux };
+  const listPanes = async (/** @type {string} */ format) => (await tmux(["list-panes", "-a", "-F", format])).stdout;
+  return { list, launch, relaunchServer, kill, killServer, socket, listPanes };
 }

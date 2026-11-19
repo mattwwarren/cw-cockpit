@@ -10,7 +10,7 @@ import { readClaudeSessions } from "./claude-sessions.mjs";
 import { commandAvailable, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
 import { planResume } from "./resume-plan.mjs";
-import { listProcesses, PANE_FORMAT, terminalActivity } from "./terminal-activity.mjs";
+import { PANE_FORMAT, listProcesses as psProcesses, terminalActivity } from "./terminal-activity.mjs";
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -21,7 +21,7 @@ import { listProcesses, PANE_FORMAT, terminalActivity } from "./terminal-activit
  * @property {() => Promise<TmuxSession[]>} list
  * @property {(target: { cwd: string, launcher: Launcher, values?: unknown, name?: string, label?: string }) => Promise<{ name: string, label: string }>} launch
  * @property {(name: string) => Promise<void>} kill
- * @property {(args: string[]) => Promise<{ stdout: string }>} exec
+ * @property {(format: string) => Promise<string>} listPanes
  */
 /** @typedef {ReturnType<typeof import("./session-records.mjs").createSessionRecords>} Records */
 
@@ -44,6 +44,7 @@ const MAX_ACTIVITY_NAMES = 64;
  * @param {() => void} deps.requireShellAccess
  * @param {(res: ServerResponse, status: number, body: unknown) => void} deps.sendJson
  * @param {number} [deps.drainMs]  how long an ended attach's output may take to drain
+ * @param {() => Promise<string>} [deps.listProcesses]  the process table (terminal-activity.mjs)
  */
 export function createTerminalsApi({
   configPath,
@@ -56,6 +57,7 @@ export function createTerminalsApi({
   requireShellAccess,
   sendJson,
   drainMs = 1000,
+  listProcesses = psProcesses,
 }) {
   // The same trouble (an unreadable records file) is logged once until it clears, not every poll.
   let lastLogged = "";
@@ -165,7 +167,7 @@ export function createTerminalsApi({
     if (!Array.isArray(names) || names.length > MAX_ACTIVITY_NAMES) throw new RequestError("bad session names");
     if (!names.every((name) => typeof name === "string" && SESSION_RE.test(name)))
       throw new RequestError("bad session name");
-    const listPanes = async () => (await tmux.exec(["list-panes", "-a", "-F", PANE_FORMAT])).stdout;
+    const listPanes = () => tmux.listPanes(PANE_FORMAT);
     sendJson(res, 200, { running: await terminalActivity(names, { listPanes, listProcesses }) });
   }
 
@@ -244,5 +246,9 @@ export function createTerminalsApi({
     ["/api/terminals/kill", kill],
     ["/api/terminals/activity", activity],
   ]);
-  return { startRecording, record, launchers, list, launch, kill, activity, actions, watchAttach, resume };
+  /** @param {IncomingMessage} _req @param {ServerResponse} res */
+  const notFound = async (_req, res) => sendJson(res, 404, { error: "not found" });
+  /** The handler for a path under /api/terminals/ (a 404 for an unknown one). @param {string} path */
+  const action = (path) => actions.get(path) ?? notFound;
+  return { startRecording, record, launchers, list, launch, action, watchAttach };
 }

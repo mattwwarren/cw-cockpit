@@ -1,6 +1,7 @@
 // End-to-end over the real server and a real tmux on a private socket: a terminal is recorded as it
 // launches, survives its tmux server's death as an ended terminal, is resumed under its own name by
-// /api/terminals/resume, and is forgotten when killed. Also the route's guards. Skipped without tmux.
+// /api/terminals/resume, and is forgotten when killed. Also the route's guards, and what
+// /api/terminals/activity reads from a real pane. Skipped without tmux.
 // Never touches the operator's tmux, config, records or Claude session files (all temp paths).
 
 import assert from "node:assert/strict";
@@ -257,4 +258,21 @@ test("an attach tells a dead tmux server from a session that ended (real tmux)",
   await runAndWait(exited, second, "login-shell");
   tmux("send-keys", "-t", `=${second}:`, "exit", "Enter");
   assert.equal((await exited.exit).serverGone, false);
+});
+
+test("the activity route reads a real terminal: idle, then running, behind the same guards", { skip }, async () => {
+  const { name } = await (await api("/api/launch", { method: "POST", body: { path: "proj", launcher: "sh" } })).json();
+  const ask = async (/** @type {object} */ opts = {}) =>
+    api("/api/terminals/activity", { method: "POST", body: { names: [name] }, ...opts });
+  const running = async () => (await (await ask()).json()).running;
+  try {
+    assert.ok(await until(async () => JSON.stringify(await running()) === "{}"), "an idle shell");
+    tmux("send-keys", "-t", `=${name}:`, "sleep 30", "Enter");
+    assert.ok(await until(async () => (await running())[name]?.includes("sleep")), "the command it runs");
+    assert.equal((await ask({ origin: "http://evil.example" })).status, 403, "foreign Origin");
+    assert.equal((await ask({ body: { names: ["../etc"] } })).status, 400, "bad name");
+    assert.equal((await api("/api/terminals/nope", { method: "POST", body: {} })).status, 404);
+  } finally {
+    await api("/api/terminals/kill", { method: "POST", body: { name } });
+  }
 });

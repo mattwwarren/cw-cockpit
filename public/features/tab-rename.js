@@ -1,6 +1,7 @@
 // Naming a tab: an inline field in place of the tab button. Opened from the tab's menu, by a
 // double-click on the tab, or with F2 on the focused tab (a key of that focused control, so it never
-// reaches a terminal). This module is outside the import cycle: only app.js and move-menu.js import it.
+// reaches a terminal). This module is outside the import cycle: only app.js, move-menu.js and tab-close.js
+// import it.
 import { closestFrom, el } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { cleanTabName, TAB_NAME_MAX } from "../lib/tab-name.js";
@@ -9,13 +10,17 @@ import { saveLayout } from "./persistence.js";
 import { refreshTab } from "./tabs.js";
 
 const editing = new WeakSet();
+const NAME_FIELD = "tabname";
+
+/** Whether an event is in a tab's name field, which keeps its own mouse and menu behaviour. */
+export const inTabNameField = (/** @type {Event} */ event) => closestFrom(event, `.${NAME_FIELD}`) !== null;
 
 /** Opens the name field on `tab`. Enter or leaving the field keeps the text; Esc keeps the old name. */
 export function startRename(tab) {
   if (editing.has(tab)) return;
   editing.add(tab);
   const before = tab.label.textContent ?? "";
-  const input = /** @type {HTMLInputElement} */ (el("input", "tabname"));
+  const input = /** @type {HTMLInputElement} */ (el("input", NAME_FIELD));
   input.type = "text";
   input.value = before;
   input.maxLength = TAB_NAME_MAX;

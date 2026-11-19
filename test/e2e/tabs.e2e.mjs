@@ -114,7 +114,7 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
     await until("Ctrl+9 to bring the last tab into view", () => tabInView(c, last));
     await c.shot("overflow-ctrl9");
 
-    // Middle-click closes a tab; the close button is the same code path (tab-session.e2e.mjs).
+    // Middle-click closes a tab; the close button is the same code path (tab-close.e2e.mjs).
     const count = await c.page.locator("#tabs .tab").count();
     await c.page.locator("#tabs .tab:visible").first().click({ button: "middle" });
     await until("middle-click to close a tab", async () => (await c.page.locator("#tabs .tab").count()) === count - 1);

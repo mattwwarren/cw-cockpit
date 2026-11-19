@@ -164,7 +164,7 @@ test("/api/launchers serves only a clean appearance, and reports what was droppe
       list: async () => [],
       launch: async () => ({ name: "", label: "" }),
       kill: async () => {},
-      exec: async () => ({ stdout: "" }),
+      listPanes: async () => "",
     },
     records: createSessionRecords({ file: null }),
     claudeSessions: null,

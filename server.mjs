@@ -272,8 +272,8 @@ async function handleLauncherApi(req, res, url) {
       sendJson(res, 200, await listDir(cfg.root, url.searchParams.get("path") ?? ""));
     } else if (path === "/api/terminals") {
       await terminalsApi.list(req, res);
-    } else if (terminalsApi.actions.has(path)) {
-      await terminalsApi.actions.get(path)?.(req, res);
+    } else if (path.startsWith("/api/terminals/")) {
+      await terminalsApi.action(path)(req, res);
     } else if (path === "/api/launch") {
       await terminalsApi.launch(req, res);
     } else if (path === "/api/config" && req.method !== "POST") {

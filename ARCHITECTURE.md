@@ -18,7 +18,8 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     started twice, and two concurrent starts of one command share one launch.
   - `terminals-api.mjs` is the launch-and-terminals API (`/api/launchers`, `/api/launch`, `/api/terminals`
     with its `ended` list, `/kill`, `/resume`, `/activity`: what still runs in a terminal, read by
-    `terminal-activity.mjs` as the children of the pane's own process). It records the terminals on the server's own clock
+    `terminal-activity.mjs` from the pane's own process and what runs under it, via `ps` and the tmux
+    client's narrow `listPanes`). Its POST routes are dispatched by path through `action(path)`. It records the terminals on the server's own clock
     and tells whether an attach ended because the tmux server went (the pane stays): the tmux client's
     last words end in `[server exited`, the page is still attached, and tmux confirms. Only a kill
     forgets a record: absence never does, since a dead tmux looks the same.
@@ -114,6 +115,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `pane-kinds.js`: the pane-kind registry (`registerPaneKind`, `paneKindDef`). A feature registers how its
     kind restores, so `persistence.js` restores it without importing the feature. Imports nothing.
   - `launch-inputs.js`: the shared modal that collects typed values for launcher argument templates.
+  - `confirm.js`: a yes/no question in the same modal (`confirmDialog`), the safe answer focused.
 - `public/features/` one concern per file. May import lib, core and other features.
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),

@@ -1,4 +1,5 @@
-/* Launch-time values share the config editor's modal treatment and control tokens. */
+/* The shared modal: launch-time values (core/launch-inputs.js) and yes/no questions (core/confirm.js).
+   It shares the config editor's modal treatment and control tokens. */
 .launch-values {
   width: min(480px, calc(100vw - 32px));
   max-width: none;

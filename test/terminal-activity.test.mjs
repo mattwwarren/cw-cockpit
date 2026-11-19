@@ -1,63 +1,129 @@
 import assert from "node:assert/strict";
+import { basename } from "node:path";
 import { test } from "node:test";
 import { LIST_SEPARATOR, RequestError } from "../launcher.mjs";
-import { parseChildren, terminalActivity } from "../terminal-activity.mjs";
+import { listProcesses, parseProcesses, shellWork, terminalActivity } from "../terminal-activity.mjs";
 import { createTerminalsApi } from "../terminals-api.mjs";
 
-const PS = [
-  "  100     1 tmux",
-  "  200   100 bash",
-  "  201   200 sleep",
-  "  202   201 child-of-sleep",
-  "  300   100 zsh",
-].join("\n");
-const panes = (/** @type {string[][]} */ rows) => rows.map((r) => r.join(LIST_SEPARATOR)).join("\n");
-
-test("parseChildren groups command names by parent and keeps only the file name", () => {
-  // Row shape captured from `ps -axo pid=,ppid=,comm=` on Linux; the path form is what macOS prints.
-  const children = parseChildren(
-    "      1       0 systemd\n    628       2 card1-crtc3\n     10       1 /usr/bin/node\n\n",
+/** `ps -axo pid=,ppid=,args=` text from rows of [pid, ppid, args] (padded as procps pads them). */
+const table = (/** @type {(string | number)[][]} */ rows) =>
+  rows.map(([pid, ppid, args]) => `${String(pid).padStart(7)} ${String(ppid).padStart(7)} ${args}`).join("\n");
+const panes = (/** @type {(string | number)[][]} */ rows) => rows.map((r) => r.join(LIST_SEPARATOR)).join("\n");
+const PS = table([
+  [100, 1, "tmux -u -L cockpit-test new-session"],
+  [200, 100, "-bash"],
+  [201, 200, "sleep 300"],
+  [202, 201, "child-of-sleep"],
+  [300, 100, "-zsh"],
+]);
+const activityOf = (/** @type {(string | number)[][]} */ paneRows, /** @type {string} */ ps) =>
+  terminalActivity(
+    paneRows.map(([name]) => String(name)),
+    { listPanes: async () => panes(paneRows), listProcesses: async () => ps },
   );
-  assert.deepEqual(children.get(0), [{ pid: 1, command: "systemd" }]);
-  assert.deepEqual(children.get(2), [{ pid: 628, command: "card1-crtc3" }]);
-  assert.deepEqual(children.get(1), [{ pid: 10, command: "node" }]);
+
+test("parseProcesses names each process by the file name of its argv[0]", () => {
+  // Rows captured from `ps -axo pid=,ppid=,args=` on Linux (procps): a kernel thread, a login shell.
+  const procs = parseProcesses(
+    "      1       0 /usr/lib/systemd/systemd --switched-root --system --deserialize=59\n" +
+      "      2       0 [kthreadd]\n 111780   29973 -bash\n\n",
+  );
+  assert.deepEqual(procs.get(1), {
+    pid: 1,
+    parent: 0,
+    command: "systemd",
+    args: "/usr/lib/systemd/systemd --switched-root --system --deserialize=59",
+  });
+  assert.equal(procs.get(2)?.command, "[kthreadd]");
+  assert.deepEqual(procs.get(111780), { pid: 111780, parent: 29973, command: "bash", args: "-bash" });
 });
 
-test("a shell started by a launcher is looked through: idle when empty, its work when not", async () => {
-  const listPanes = async () => panes([["cockpit-a-0001", "400", "0"]]);
-  const idle = "    400     1 sh\n    401   400 bash\n";
-  assert.deepEqual(await terminalActivity(["cockpit-a-0001"], { listPanes, listProcesses: async () => idle }), {});
-  const busy = `${idle}    402   401 vim\n`;
-  assert.deepEqual(await terminalActivity(["cockpit-a-0001"], { listPanes, listProcesses: async () => busy }), {
+test("shellWork tells a bare interactive shell from one running a script or a command", () => {
+  const shell = (/** @type {string} */ args) => ({ pid: 1, parent: 0, command: "bash", args });
+  for (const idle of ["bash", "-bash", "bash -l", "bash -i --login", "bash --rcfile x.rc", "bash -o vi", "bash --"])
+    assert.equal(shellWork(shell(idle)), null, idle);
+  assert.equal(shellWork(shell("bash ./scripts/build.sh --fast")), "bash build.sh");
+  assert.equal(shellWork(shell("bash -c sleep 9")), "bash -c");
+  assert.equal(shellWork(shell("bash -lc make")), "bash -c");
+  assert.equal(shellWork(shell("bash -- run.sh")), "bash run.sh");
+});
+
+test("under a shell, a child is work and an idle shell is not", async () => {
+  assert.deepEqual(
+    await activityOf(
+      [
+        ["cockpit-a-0001", 200, 0],
+        ["cockpit-b-0002", 300, 0],
+      ],
+      PS,
+    ),
+    { "cockpit-a-0001": ["sleep"] },
+  );
+});
+
+test("a bare shell started by a launcher is looked through, at any depth", async () => {
+  const idle = [
+    [400, 1, "sh -c wrapper sh /bin/bash bash"],
+    [401, 400, "bash"],
+    [402, 401, "-zsh"],
+  ];
+  assert.deepEqual(await activityOf([["cockpit-a-0001", 400, 0]], table(idle)), {});
+  assert.deepEqual(await activityOf([["cockpit-a-0001", 400, 0]], table([...idle, [403, 402, "vim x"]])), {
     "cockpit-a-0001": ["vim"],
   });
 });
 
-test("a terminal is busy when its pane's process has a child, and idle when it has none", async () => {
-  const running = await terminalActivity(["cockpit-a-0001", "cockpit-b-0002"], {
-    listPanes: async () =>
-      panes([
-        ["cockpit-a-0001", "200", "0"],
-        ["cockpit-b-0002", "300", "0"],
-      ]),
-    listProcesses: async () => PS,
-  });
-  assert.deepEqual(running, { "cockpit-a-0001": ["sleep"] });
+test("a shell running a script is work, even with no child of its own", async () => {
+  const ps = table([
+    [500, 1, "-bash"],
+    [501, 500, "bash long-job.sh"],
+  ]);
+  assert.deepEqual(await activityOf([["cockpit-a-0001", 500, 0]], ps), { "cockpit-a-0001": ["bash long-job.sh"] });
 });
 
-test("a session nobody asked about, and a dead pane, report nothing", async () => {
+test("a pane whose own process is not a shell (`exec vim`) is that program at work", async () => {
+  const ps = table([[600, 1, "vim notes.md"]]);
+  assert.deepEqual(await activityOf([["cockpit-a-0001", 600, 0]], ps), { "cockpit-a-0001": ["vim"] });
+});
+
+test("a session nobody asked about, and a dead pane, report nothing; every pane of a session counts", async () => {
   const running = await terminalActivity(["cockpit-a-0001"], {
     listPanes: async () =>
       panes([
-        ["cockpit-a-0001", "200", "1"],
-        ["cockpit-other-0003", "200", "0"],
+        ["cockpit-a-0001", 200, 1],
+        ["cockpit-other-0003", 200, 0],
       ]),
     listProcesses: async () => PS,
   });
   assert.deepEqual(running, {});
+  const both = await activityOf(
+    [
+      ["cockpit-a-0001", 300, 0],
+      ["cockpit-a-0001", 200, 0],
+    ],
+    PS,
+  );
+  assert.deepEqual(both, { "cockpit-a-0001": ["sleep"] });
 });
 
-/** The route, over a pane whose own process is this test's parent: the real `ps` finds this test under it. */
+test("no pid for a live pane, or a source that fails, is an error: the page then asks anyway", async () => {
+  for (const pid of ["", "0", "x"])
+    await assert.rejects(activityOf([["cockpit-a-0001", pid, 0]], PS), /tmux named no process/);
+  const noServer = {
+    listPanes: async () => Promise.reject(new Error("no server running")),
+    listProcesses: async () => PS,
+  };
+  await assert.rejects(terminalActivity(["cockpit-a-0001"], noServer), /no server running/);
+});
+
+test("listProcesses reads this machine's process table", async () => {
+  // Linux's comm for node is "MainThread"; argv[0] still names the program as it was started.
+  const procs = parseProcesses(await listProcesses());
+  assert.equal(procs.get(process.pid)?.command, basename(process.argv0));
+  assert.equal(procs.get(process.pid)?.parent, process.ppid);
+});
+
+/** The route over fixed tmux and ps answers. */
 function activityRoute(guard = () => {}) {
   const name = "cockpit-a-0001";
   /** @type {any[]} */
@@ -68,7 +134,10 @@ function activityRoute(guard = () => {}) {
       list: async () => [],
       launch: async () => ({ name: "", label: "" }),
       kill: async () => {},
-      exec: async () => ({ stdout: `${name}${LIST_SEPARATOR}${process.ppid}${LIST_SEPARATOR}0\n` }),
+      listPanes: async (format) => {
+        assert.match(format, /pane_pid/);
+        return panes([[name, 200, 0]]);
+      },
     },
     records: /** @type {any} */ ({ enabled: false }),
     claudeSessions: null,
@@ -76,39 +145,30 @@ function activityRoute(guard = () => {}) {
     readJson: async (/** @type {any} */ req) => req.body,
     requireSameOriginJsonPost: guard,
     requireShellAccess: () => {},
-    sendJson: (_res, _status, body) => sent.push(body),
+    sendJson: (_res, status, body) => sent.push({ status, body }),
+    listProcesses: async () => PS,
   });
   const ask = (/** @type {unknown} */ names) =>
-    api.activity(/** @type {any} */ ({ body: { names } }), /** @type {any} */ ({}));
-  return { name, sent, ask };
+    api.action("/api/terminals/activity")(/** @type {any} */ ({ body: { names } }), /** @type {any} */ ({}));
+  return { api, name, sent, ask };
 }
 
-test("the activity route names what runs in a terminal, read from the real process list", async () => {
+test("the activity route names what runs in each asked-for terminal", async () => {
   const { name, sent, ask } = activityRoute();
   await ask([name]);
-  assert.ok(sent.at(-1).running[name].length > 0, "the pane's process has a child");
+  assert.deepEqual(sent.at(-1), { status: 200, body: { running: { [name]: ["sleep"] } } });
   await ask(["cockpit-other-0002"]);
-  assert.deepEqual(sent.at(-1), { running: {} });
+  assert.deepEqual(sent.at(-1).body, { running: {} });
 });
 
-test("the activity route refuses bad names and a foreign page", async () => {
-  const { name, ask } = activityRoute();
+test("the activity route refuses bad names and a foreign page; an unknown terminals path is a 404", async () => {
+  const { api, name, sent, ask } = activityRoute();
   for (const names of ["cockpit-a", ["../etc"], [7], Array(65).fill(name)])
     await assert.rejects(ask(names), /bad session name/);
   const refused = activityRoute(() => {
     throw new RequestError("refused", 403);
   });
   await assert.rejects(refused.ask([name]), (err) => err instanceof RequestError && err.status === 403);
-});
-
-test("every pane of a session counts", async () => {
-  const running = await terminalActivity(["cockpit-a-0001"], {
-    listPanes: async () =>
-      panes([
-        ["cockpit-a-0001", "300", "0"],
-        ["cockpit-a-0001", "200", "0"],
-      ]),
-    listProcesses: async () => PS,
-  });
-  assert.deepEqual(running, { "cockpit-a-0001": ["sleep"] });
+  await api.action("/api/terminals/nope")(/** @type {any} */ ({}), /** @type {any} */ ({}));
+  assert.deepEqual(sent.at(-1), { status: 404, body: { error: "not found" } });
 });

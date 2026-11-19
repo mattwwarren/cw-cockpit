@@ -51,7 +51,7 @@ const claudeFile = (/** @type {string} */ dir, /** @type {string} */ name, /** @
   );
 const SESSION = "00000000-0000-4000-8000-000000000001";
 let serial = 0;
-const noExec = async () => ({ stdout: "" });
+const noPanes = async () => "";
 
 /** @param {string} name @param {string} [launcher] */
 const session = (name, launcher = "claude") => ({
@@ -104,7 +104,7 @@ function setup({
       if (index < 0) throw new RequestError("no such session", 404);
       live.splice(index, 1);
     },
-    exec: noExec,
+    listPanes: noPanes,
   };
   const records = createSessionRecords({ file });
   /** @type {{ status: number, body: any }[]} */
@@ -126,7 +126,9 @@ function setup({
     drainMs: 50,
   });
   const post = (/** @type {object} */ body) => /** @type {any} */ ({ body });
-  return { api, live, calls, launches, records, sent, post, file, res: /** @type {any} */ ({}) };
+  const resume = api.action("/api/terminals/resume");
+  const kill = api.action("/api/terminals/kill");
+  return { api, resume, kill, live, calls, launches, records, sent, post, file, res: /** @type {any} */ ({}) };
 }
 
 /** A terminal that ran, was recorded, and was lost with its tmux server. */
@@ -153,7 +155,7 @@ test("recording keeps each terminal and the Claude conversation running in it", 
 
 test("resume starts the terminal again under its own name and label", async () => {
   const t = await endedTerminal();
-  await t.api.resume(t.post({ name: NAME }), t.res);
+  await t.resume(t.post({ name: NAME }), t.res);
   assert.equal(t.calls.launch, 1);
   assert.deepEqual(
     t.live.map((s) => [s.name, s.label, s.dir]),
@@ -166,7 +168,7 @@ test("resume starts the terminal again under its own name and label", async () =
 test("a terminal that is still running is not started again", async () => {
   const t = await endedTerminal();
   t.live.push(session(NAME));
-  await t.api.resume(t.post({ name: NAME }), t.res);
+  await t.resume(t.post({ name: NAME }), t.res);
   assert.equal(t.calls.launch, 0);
   assert.equal(t.sent.at(-1)?.body.resumed, false);
 });
@@ -178,7 +180,7 @@ test("two presses at once (two windows) start it once", async () => {
     open = () => resolve(undefined);
   });
   const t = await endedTerminal({ gate });
-  const both = Promise.all([t.api.resume(t.post({ name: NAME }), t.res), t.api.resume(t.post({ name: NAME }), t.res)]);
+  const both = Promise.all([t.resume(t.post({ name: NAME }), t.res), t.resume(t.post({ name: NAME }), t.res)]);
   for (let waited = 0; t.calls.launch === 0; waited += 5) {
     assert.ok(waited < 2000, "the first press reached tmux");
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -191,19 +193,19 @@ test("two presses at once (two windows) start it once", async () => {
 
 test("resume refuses a bad name, an unrecorded terminal, and a program no longer on PATH", async () => {
   const t = await endedTerminal();
-  await assert.rejects(t.api.resume(t.post({ name: "../etc" }), t.res), /bad session name/);
-  await assert.rejects(t.api.resume(t.post({ name: "cockpit-never-seen" }), t.res), /nothing was recorded/);
+  await assert.rejects(t.resume(t.post({ name: "../etc" }), t.res), /bad session name/);
+  await assert.rejects(t.resume(t.post({ name: "cockpit-never-seen" }), t.res), /nothing was recorded/);
   t.live.push(session("cockpit-proj-0002", "missing"));
   await t.api.record();
   t.live.length = 0;
-  await assert.rejects(t.api.resume(t.post({ name: "cockpit-proj-0002" }), t.res), /was not found on PATH/);
+  await assert.rejects(t.resume(t.post({ name: "cockpit-proj-0002" }), t.res), /was not found on PATH/);
   assert.equal(t.calls.launch, 0);
 });
 
 test("the request guards refuse before any record or tmux is read", async () => {
   const t = await endedTerminal({ guards: false });
   const listsBefore = t.calls.list;
-  for (const route of [t.api.resume, t.api.kill, t.api.launch])
+  for (const route of [t.resume, t.kill, t.api.launch])
     await assert.rejects(
       route(t.post({ name: NAME, launcher: "claude" }), t.res),
       (err) => err instanceof RequestError && err.status === 403,
@@ -223,7 +225,7 @@ test("without shell access the list is empty, tmux is not asked, and nothing is 
   assert.equal(t.calls.list, 0);
   assert.equal(await t.records.get(NAME), null);
   await assert.rejects(
-    t.api.resume(t.post({ name: NAME }), t.res),
+    t.resume(t.post({ name: NAME }), t.res),
     (err) => err instanceof RequestError && err.status === 403,
   );
 });
@@ -231,12 +233,12 @@ test("without shell access the list is empty, tmux is not asked, and nothing is 
 test("killing a terminal forgets it; a failed kill keeps the record", async () => {
   const t = await endedTerminal();
   await assert.rejects(
-    t.api.kill(t.post({ name: NAME }), t.res),
+    t.kill(t.post({ name: NAME }), t.res),
     (err) => err instanceof RequestError && err.status === 404,
   );
   assert.notEqual(await t.records.get(NAME), null);
   t.live.push(session(NAME));
-  await t.api.kill(t.post({ name: NAME }), t.res);
+  await t.kill(t.post({ name: NAME }), t.res);
   assert.equal(await t.records.get(NAME), null);
 });
 
@@ -247,7 +249,7 @@ test("resuming a terminal with a conversation runs claude --resume in its worktr
   mkdirSync(worktree, { recursive: true });
   claudeFile(claudeDir, NAME, worktree);
   const t = await endedTerminal({ claudeDir });
-  await t.api.resume(t.post({ name: NAME }), t.res);
+  await t.resume(t.post({ name: NAME }), t.res);
   assert.equal(t.launches[0].cwd, worktree);
   assert.deepEqual(t.launches[0].launcher.command, ["claude", "--resume", SESSION]);
   assert.equal(t.sent.at(-1)?.body.conversation, true);
@@ -310,7 +312,7 @@ test("record passes run one at a time", async () => {
   };
   const api = createTerminalsApi({
     configPath,
-    tmux: { list: tmuxList, launch: async () => ({ name: "", label: "" }), kill: async () => {}, exec: noExec },
+    tmux: { list: tmuxList, launch: async () => ({ name: "", label: "" }), kill: async () => {}, listPanes: noPanes },
     records: createSessionRecords({ file: join(root, `records-${++serial}.json`) }),
     claudeSessions: null,
     shellAccess: true,
@@ -334,7 +336,7 @@ test("with records turned off (a test's tmux socket), recording never asks tmux"
       },
       launch: async () => ({ name: "", label: "" }),
       kill: async () => {},
-      exec: noExec,
+      listPanes: noPanes,
     },
     records: createSessionRecords({ file: null }),
     claudeSessions: null,

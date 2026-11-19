@@ -58,6 +58,10 @@ export async function closeTabFlow({ targets, check, ask, end }) {
     const names = targets();
     if (names === null) return { outcome: "gone" };
     const running = names.length ? await check(names) : {};
+    // The tab can change during the check too: end only the terminals that were just checked.
+    const now = targets();
+    if (now === null) return { outcome: "gone" };
+    if (now.length !== names.length || now.some((name) => !names.includes(name))) continue;
     const uncovered = agreedToAll ? [] : running === null ? null : Object.keys(running).filter((n) => !agreed.has(n));
     if (uncovered?.length === 0) return { outcome: "ended", total: names.length, failures: await end(names) };
     if (!(await ask(running === null ? null : Object.values(running).flat()))) return { outcome: "kept" };

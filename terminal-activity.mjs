@@ -14,7 +14,7 @@ import { LIST_SEPARATOR } from "./launcher.mjs";
 /** `tmux list-panes -F`: session, the pane's own process, and whether the pane is dead. */
 export const PANE_FORMAT = ["#{session_name}", "#{pane_pid}", "#{pane_dead}"].join(LIST_SEPARATOR);
 
-const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(.*?)\s*$/;
+const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*?)\s*$/;
 // The operator's own login shell counts too: launcher.mjs starts terminals in it.
 const SHELLS = new Set(
   ["sh", "bash", "dash", "ash", "zsh", "fish", "ksh", "mksh", "oksh", "yash", "csh", "tcsh"]
@@ -26,7 +26,7 @@ const TAKES_VALUE = new Set(["-o", "-O", "+O", "--rcfile", "--init-file"]);
 // How many spaces in a command line are tried as the end of a program path that holds spaces.
 const MAX_PATH_SPACES = 16;
 
-/** @typedef {{ pid: number, parent: number, command: string, args: string }} Proc */
+/** @typedef {{ pid: number, parent: number, tty: string, command: string, args: string }} Proc */
 
 /** @param {string} path */
 function isFileOnDisk(path) {
@@ -52,7 +52,7 @@ function argv0(args, isFile) {
 }
 
 /**
- * The process table, from `ps -axo pid=,ppid=,args=`. A process is named by the file name of its
+ * The process table, from `ps -axo pid=,ppid=,tty=,args=`. A process is named by the file name of its
  * argv[0], not by `comm`: Linux cuts comm to 15 characters and node renames its own to "MainThread".
  * macOS prints a full path, and a login shell's argv[0] starts with "-".
  * @param {string} text
@@ -66,9 +66,9 @@ export function parseProcesses(text, isFile = isFileOnDisk) {
     const row = PS_ROW.exec(line);
     if (!row) continue;
     const pid = Number(row[1]);
-    const args = row[3] ?? "";
+    const args = row[4] ?? "";
     const command = basename(argv0(args, isFile)).replace(/^-/, "");
-    procs.set(pid, { pid, parent: Number(row[2]), command, args });
+    procs.set(pid, { pid, parent: Number(row[2]), tty: row[3] ?? "", command, args });
   }
   return procs;
 }
@@ -100,8 +100,10 @@ export function shellWork(shell) {
 function workUnder(shell, children) {
   return (children.get(shell.pid) ?? []).flatMap((child) => {
     if (!SHELLS.has(child.command)) return [child.command];
-    // A subshell is a fork: it keeps its parent's command line, and lives only while it has work.
-    const work = shellWork(child) ?? (child.args === shell.args ? `${child.command} subshell` : null);
+    // A subshell is a fork: it keeps its parent's command line and terminal, and lives only while it has
+    // work. A fork on a terminal of its own (zsh's zpty, used by async prompts) is a helper that idles.
+    const fork = child.args === shell.args && child.tty === shell.tty;
+    const work = shellWork(child) ?? (fork ? `${child.command} subshell` : null);
     return work ? [work] : workUnder(child, children);
   });
 }
@@ -110,7 +112,7 @@ function workUnder(shell, children) {
 export function listProcesses() {
   return new Promise((resolve, reject) => {
     const opts = { timeout: 5000, maxBuffer: 16 * 1024 * 1024 };
-    execFile("ps", ["-axo", "pid=,ppid=,args="], opts, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    execFile("ps", ["-axo", "pid=,ppid=,tty=,args="], opts, (err, stdout) => (err ? reject(err) : resolve(stdout)));
   });
 }
 

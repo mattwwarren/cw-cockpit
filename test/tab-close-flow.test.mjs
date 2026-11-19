@@ -7,15 +7,17 @@ import { closeTabFlow } from "../public/lib/tab-close.js";
 /**
  * A tab whose terminals and their work are scripted. `onAsk` runs while the question is open, so a test
  * can move panes or start work then; `answers` are the operator's replies in order.
- * @param {{ names: string[] | null, busy?: Record<string, string[]>, answers?: boolean[], failing?: boolean, onAsk?: (world: any, asked: number) => void }} start
+ * `onCheck` runs while a check is in flight.
+ * @param {{ names: string[] | null, busy?: Record<string, string[]>, answers?: boolean[], failing?: boolean, onAsk?: (world: any, asked: number) => void, onCheck?: (world: any, checked: number) => unknown }} start
  */
-function world({ names, busy = {}, answers = [], failing = false, onAsk = () => {} }) {
+function world({ names, busy = {}, answers = [], failing = false, onAsk = () => {}, onCheck = () => {} }) {
   const w = { names, busy, checks: /** @type {string[][]} */ ([]), asked: /** @type {(string[] | null)[]} */ ([]) };
   const ended = /** @type {string[][]} */ ([]);
   const run = closeTabFlow({
     targets: () => w.names,
     check: async (asked) => {
       w.checks.push(asked);
+      onCheck(w, w.checks.length);
       if (failing) return null;
       return Object.fromEntries(asked.filter((n) => w.busy[n]).map((n) => [n, w.busy[n] ?? []]));
     },
@@ -100,6 +102,26 @@ test("a pane that joins while it asks is checked before it is ended; one that le
   });
   assert.equal((await left.run).outcome, "ended");
   assert.deepEqual(left.ended, [["a"]], "b moved to another tab: not this close's to end");
+});
+
+test("a pane that moves while the check runs is not ended with the stale list", async () => {
+  const t = world({
+    names: ["a", "b"],
+    onCheck: (w, n) => {
+      if (n === 1) w.names = ["a"];
+    },
+  });
+  assert.equal((await t.run).outcome, "ended");
+  assert.deepEqual(t.w.checks, [["a", "b"], ["a"]], "the new set is checked");
+  assert.deepEqual(t.ended, [["a"]], "b moved to another tab during the check: not ended");
+  const gone = world({
+    names: ["a"],
+    onCheck: (w) => {
+      w.names = null;
+    },
+  });
+  assert.deepEqual(await gone.run, { outcome: "gone" });
+  assert.deepEqual(gone.ended, []);
 });
 
 test("a tab that went away while it asks ends nothing", async () => {

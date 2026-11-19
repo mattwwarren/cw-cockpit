@@ -5,9 +5,14 @@ import { LIST_SEPARATOR, RequestError } from "../launcher.mjs";
 import { listProcesses, parseProcesses, shellWork, terminalActivity } from "../terminal-activity.mjs";
 import { createTerminalsApi } from "../terminals-api.mjs";
 
-/** `ps -axo pid=,ppid=,args=` text from rows of [pid, ppid, args] (padded as procps pads them). */
+/** `ps -axo pid=,ppid=,tty=,args=` text from rows of [pid, ppid, args, tty?] (padded as procps pads them). */
 const table = (/** @type {(string | number)[][]} */ rows) =>
-  rows.map(([pid, ppid, args]) => `${String(pid).padStart(7)} ${String(ppid).padStart(7)} ${args}`).join("\n");
+  rows
+    .map(
+      ([pid, ppid, args, tty = "pts/3"]) =>
+        `${String(pid).padStart(7)} ${String(ppid).padStart(7)} ${String(tty).padEnd(8)} ${args}`,
+    )
+    .join("\n");
 const panes = (/** @type {(string | number)[][]} */ rows) => rows.map((r) => r.join(LIST_SEPARATOR)).join("\n");
 const PS = table([
   [100, 1, "tmux -u -L cockpit-test new-session"],
@@ -23,25 +28,26 @@ const activityOf = (/** @type {(string | number)[][]} */ paneRows, /** @type {st
   );
 
 test("parseProcesses names each process by the file name of its argv[0]", () => {
-  // Rows captured from `ps -axo pid=,ppid=,args=` on Linux (procps): a kernel thread, a login shell.
+  // Rows captured from `ps -axo pid=,ppid=,tty=,args=` on Linux (procps): a kernel thread, a login shell.
   const procs = parseProcesses(
-    "      1       0 /usr/lib/systemd/systemd --switched-root --system --deserialize=59\n" +
-      "      2       0 [kthreadd]\n 111780   29973 -bash\n\n",
+    "      1       0 ?        /usr/lib/systemd/systemd --switched-root --system --deserialize=59\n" +
+      "      2       0 ?        [kthreadd]\n 111780   29973 pts/34   -bash\n\n",
   );
   assert.deepEqual(procs.get(1), {
     pid: 1,
     parent: 0,
+    tty: "?",
     command: "systemd",
     args: "/usr/lib/systemd/systemd --switched-root --system --deserialize=59",
   });
   assert.equal(procs.get(2)?.command, "[kthreadd]");
-  assert.deepEqual(procs.get(111780), { pid: 111780, parent: 29973, command: "bash", args: "-bash" });
+  assert.deepEqual(procs.get(111780), { pid: 111780, parent: 29973, tty: "pts/34", command: "bash", args: "-bash" });
 });
 
 test("a program path with spaces in it is named by the longest prefix that is a file", () => {
   const files = new Set(["/Users/A B/.nvm/bin/node"]);
   const procs = parseProcesses(
-    "    10     1 /Users/A B/.nvm/bin/node server.mjs --port 1\n    11     1 /no such/thing x\n",
+    "    10     1 pts/34   /Users/A B/.nvm/bin/node server.mjs --port 1\n    11     1 pts/34   /no such/thing x\n",
     (path) => files.has(path),
   );
   assert.equal(procs.get(10)?.command, "node");
@@ -49,7 +55,7 @@ test("a program path with spaces in it is named by the longest prefix that is a 
 });
 
 test("shellWork tells a bare interactive shell from one running a script or a command", () => {
-  const shell = (/** @type {string} */ args) => ({ pid: 1, parent: 0, command: "bash", args });
+  const shell = (/** @type {string} */ args) => ({ pid: 1, parent: 0, tty: "pts/3", command: "bash", args });
   const idle = ["bash", "-bash", "bash -l", "bash -i --login", "bash --rcfile x.rc", "bash -o vi", "bash --"];
   idle.push("bash -O extglob", "bash +O globstar", "bash --init-file f", "bash -x", "bash -C", "bash -o vi -o emacs");
   for (const args of idle) assert.equal(shellWork(shell(args)), null, args);
@@ -99,6 +105,14 @@ test("a subshell the shell forked (`( ... ) &`) is work, even on builtins alone"
     [701, 700, "-bash"],
   ]);
   assert.deepEqual(await activityOf([["cockpit-a-0001", 700, 0]], ps), { "cockpit-a-0001": ["bash subshell"] });
+});
+
+test("a fork on a terminal of its own (an async prompt's zpty worker) is a helper, not work", async () => {
+  const ps = table([
+    [710, 1, "-zsh", "pts/3"],
+    [711, 710, "-zsh", "pts/9"],
+  ]);
+  assert.deepEqual(await activityOf([["cockpit-a-0001", 710, 0]], ps), {});
 });
 
 test("a login shell beyond the common few is a shell, not work", async () => {

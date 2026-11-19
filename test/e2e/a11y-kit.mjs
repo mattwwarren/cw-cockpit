@@ -228,7 +228,7 @@ export function defineA11ySuite(scheme) {
       "collapse workspace",
       "Sessions and launchers",
       "2 tabs",
-      "detach tab",
+      "close tab",
       "Start server",
     ]) {
       assert.ok(

@@ -19,7 +19,9 @@ import { initPreview } from "./features/preview.js";
 import { initRail } from "./features/rail.js";
 import { initResume } from "./features/resume.js";
 import { initServers } from "./features/servers.js";
+import { initTabClose } from "./features/tab-close.js";
 import { initTabOverflow } from "./features/tab-overflow.js";
+import { initTabRename } from "./features/tab-rename.js";
 import { initTree } from "./features/tree.js";
 
 initDesktopChrome();
@@ -42,5 +44,7 @@ initDesktopActions();
 initExitRequest();
 initKeyboard();
 initTabOverflow();
+initTabClose();
+initTabRename();
 initTree();
 startPolling();

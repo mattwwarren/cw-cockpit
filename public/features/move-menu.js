@@ -11,6 +11,7 @@ import { showActionMenu } from "./menu.js";
 import { movePaneToNewTab, movePaneToTab, paneOf, swapWith, tabOf } from "./pane-move.js";
 import { saveLayout } from "./persistence.js";
 import { groupTabsOf, moveTabInGroup, workspaceOf } from "./tab-groups.js";
+import { startRename } from "./tab-rename.js";
 
 function openPaneMenu(button) {
   const pane = paneOf(button.closest(".pane"));
@@ -62,6 +63,7 @@ function openTabMenu(tab, event) {
     items: model.map((entry) => ({
       ...entry,
       onPick: () => {
+        if (entry.action === "rename") return startRename(tab);
         if (moveTabInGroup(tab, shiftIndex(group.length, index, entry.action === "left" ? -1 : 1))) saveLayout();
         tab.main.focus();
       },
@@ -77,6 +79,7 @@ export function initMoveMenu() {
   // The tab's own menu: right-click, and the Menu key or Shift+F10 on a focused tab button, which the
   // browser raises as the same event (no key handler of ours, so no terminal key is touched).
   document.addEventListener("contextmenu", (e) => {
+    if (closestFrom(e, ".tabname")) return; // the name field keeps its own cut / copy / paste menu
     const box = closestFrom(e, "#tabs .tab");
     const tab = tabOf(box);
     if (!tab) return;

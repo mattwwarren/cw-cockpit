@@ -3,7 +3,7 @@
 
 /**
  * @typedef {object} MenuEntry
- * @property {"new-tab" | "to-tab" | "swap" | "left" | "right"} action
+ * @property {"new-tab" | "to-tab" | "swap" | "left" | "right" | "rename"} action
  * @property {string} [id]  which tab or pane the entry acts on
  * @property {string} label
  * @property {string} [hint]  shown beside the label
@@ -31,8 +31,8 @@ export function paneMenuModel({ alone, siblings, tabs }) {
 }
 
 /**
- * Entries of a tab's menu: Move left and Move right inside its group; an end position (or a tab
- * alone in its group) disables the move that has nowhere to go.
+ * Entries of a tab's menu: Move left and Move right inside its group, then Rename. An end position
+ * (or a tab alone in its group) disables the move that has nowhere to go.
  * @param {{ index: number, count: number }} spec  the tab's place among its group's tabs
  * @returns {MenuEntry[]}
  */
@@ -43,5 +43,5 @@ export function tabMenuModel({ index, count }) {
   const right = { action: "right", label: "Move right" };
   if (index <= 0) left.disabled = true;
   if (index >= count - 1) right.disabled = true;
-  return [left, right];
+  return [left, right, { action: "rename", label: "Rename…" }];
 }

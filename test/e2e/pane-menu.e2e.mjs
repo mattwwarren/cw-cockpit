@@ -153,7 +153,7 @@ test("the tab menu reorders a tab inside its group by right-click and returns fo
   await first.click({ button: "right" });
   await menuOpen().waitFor();
   assert.match((await c.page.locator("#menu .menuhead").textContent()) ?? "", /^Tab actions · .+/);
-  assert.deepEqual(await menuItems().allTextContents(), ["Move left", "Move right"]);
+  assert.deepEqual(await menuItems().allTextContents(), ["Move left", "Move right", "Rename…"]);
   assert.equal(await menuItems().nth(0).isDisabled(), true, "the first tab cannot move left");
   assert.equal(await menuItems().nth(1).isDisabled(), false);
   await assertAccessible(c.page, "tab-menu", { within: "#menu" });

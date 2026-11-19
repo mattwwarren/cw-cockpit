@@ -555,5 +555,5 @@ export function createTmux({ socket = DEFAULT_TMUX_SOCKET, conf, run = execP }) 
   }
 
   const relaunchServer = createServerRelauncher(list, tmux, SESSION_RE, PURPOSE_SERVER, RequestError);
-  return { list, launch, relaunchServer, kill, killServer, socket };
+  return { list, launch, relaunchServer, kill, killServer, socket, exec: tmux };
 }

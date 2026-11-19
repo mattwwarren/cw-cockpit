@@ -272,8 +272,8 @@ async function handleLauncherApi(req, res, url) {
       sendJson(res, 200, await listDir(cfg.root, url.searchParams.get("path") ?? ""));
     } else if (path === "/api/terminals") {
       await terminalsApi.list(req, res);
-    } else if (path === "/api/terminals/resume") {
-      await terminalsApi.resume(req, res);
+    } else if (terminalsApi.actions.has(path)) {
+      await terminalsApi.actions.get(path)?.(req, res);
     } else if (path === "/api/launch") {
       await terminalsApi.launch(req, res);
     } else if (path === "/api/config" && req.method !== "POST") {
@@ -290,8 +290,6 @@ async function handleLauncherApi(req, res, url) {
       const { saved, validation } = await saveConfigText(CONFIG_PATH, (await readJson(req, CONFIG_BODY_MAX)).text);
       if (saved) sendJson(res, 200, { saved: true, ...validation });
       else sendJson(res, 400, { error: "config has problems; nothing was saved", saved: false, ...validation });
-    } else if (path === "/api/terminals/kill") {
-      await terminalsApi.kill(req, res);
     } else {
       sendJson(res, 404, { error: "not found" });
     }

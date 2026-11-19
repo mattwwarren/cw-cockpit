@@ -122,6 +122,19 @@ main {
   border: 0;
   cursor: pointer;
 }
+.tab .tabmain[hidden] {
+  display: none;
+}
+/* The name field stands where the tab button was while a tab is being renamed. */
+.tabname {
+  width: 24ch;
+  min-height: var(--control-sm);
+  padding: 0 var(--space-3);
+  border: 0;
+  background: var(--term-bg);
+  color: var(--term-fg);
+  font: var(--font-label) / 1.3 var(--font-mono);
+}
 .tab.active {
   background: var(--term-bg);
   color: var(--fg);

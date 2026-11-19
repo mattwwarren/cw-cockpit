@@ -67,3 +67,12 @@
   border: 2px solid var(--accent);
   font-weight: 600;
 }
+/* Outside the button: the shared inset ring would vanish into these buttons' 2px borders. */
+.launch-values-btn:focus-visible {
+  outline-offset: 2px;
+}
+.launch-values-danger {
+  border: 2px solid var(--bad);
+  color: var(--bad);
+  font-weight: 600;
+}

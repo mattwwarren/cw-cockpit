@@ -149,7 +149,9 @@ the registry in `public/lib/shortcuts.js`, the only place a binding is defined.
 Linux/Windows keys (macOS uses Cmd where noted in the menus; it is unverified):
 - `Ctrl+Tab` / `Ctrl+Shift+Tab` (or `Ctrl+PageDown` / `Ctrl+PageUp`): next / previous tab, in tab-strip order, wrapping
 - `Ctrl+1`…`8`: jump to that tab; `Ctrl+9`: last tab
-- `Ctrl+Shift+T` / `Ctrl+Shift+W`: new tab / close (detach) tab
+- `Ctrl+Shift+T` / `Ctrl+Shift+W`: new tab / close tab (ends its terminals, and asks first if something is running)
+- `Shift+Enter`: new line in a terminal program that supports one (same as `Alt+Enter`)
+- `F2` on a focused tab, a double-click, or its right-click menu: rename the tab
 - `Ctrl+Q`: quit; `Ctrl+Alt+R`: restart the cockpit (tmux sessions survive both)
 - `Ctrl+=` / `Ctrl+-` / `Ctrl+0`: zoom in / out / reset
 - `Ctrl+Shift+C` / `Ctrl+Shift+V`: copy / paste in the terminal
@@ -192,9 +194,9 @@ leaves the session unstarted.
 Launched sessions are real interactive terminals (so Monitor and orchestrators
 work), held by a **private tmux server** (`tmux -L cw-cockpit`, config in
 `tmux.conf`). You never see tmux: no status bar, no prefix key. Sessions survive
-closing the tab, restarting the app or server, and phone disconnects. Open tabs
-and splits are saved in window storage and restored on startup; closing a tab
-only detaches it. Terminal counts beside workspace directories include their
+closing a pane, restarting the app or server, and phone disconnects. Open tabs,
+their names and splits are saved in window storage and restored on startup; closing
+a tab ends its terminals, after a warning if something is still running. Terminal counts beside workspace directories include their
 subdirectories, even when collapsed. Open a directory's **⋯** menu (or
 right-click / long-press) to **Show** an open terminal, **Reattach** a detached
 terminal, or view retained output from an exited command. Server terminals are
@@ -293,7 +295,7 @@ menu picks the change up immediately.
 
 A `command` is an argv array: the program and each argument are passed directly, without shell
 expansion. After a configured terminal command exits, the same terminal opens a login shell so it
-stays available until you exit that shell. Closing the tab detaches the session. `command: null`
+stays available until you exit that shell. Closing the tab ends the session. `command: null`
 starts directly in the login shell. Arguments that contain a NUL, or are exactly `;` or end with `;`
 (tmux reads that as the end of the command and would parse what follows as a tmux command), are
 rejected, as is a program name containing `=`. The editor surfaces these validation errors before

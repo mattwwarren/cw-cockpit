@@ -51,6 +51,7 @@ const claudeFile = (/** @type {string} */ dir, /** @type {string} */ name, /** @
   );
 const SESSION = "00000000-0000-4000-8000-000000000001";
 let serial = 0;
+const noExec = async () => ({ stdout: "" });
 
 /** @param {string} name @param {string} [launcher] */
 const session = (name, launcher = "claude") => ({
@@ -103,6 +104,7 @@ function setup({
       if (index < 0) throw new RequestError("no such session", 404);
       live.splice(index, 1);
     },
+    exec: noExec,
   };
   const records = createSessionRecords({ file });
   /** @type {{ status: number, body: any }[]} */
@@ -308,7 +310,7 @@ test("record passes run one at a time", async () => {
   };
   const api = createTerminalsApi({
     configPath,
-    tmux: { list: tmuxList, launch: async () => ({ name: "", label: "" }), kill: async () => {} },
+    tmux: { list: tmuxList, launch: async () => ({ name: "", label: "" }), kill: async () => {}, exec: noExec },
     records: createSessionRecords({ file: join(root, `records-${++serial}.json`) }),
     claudeSessions: null,
     shellAccess: true,
@@ -332,6 +334,7 @@ test("with records turned off (a test's tmux socket), recording never asks tmux"
       },
       launch: async () => ({ name: "", label: "" }),
       kill: async () => {},
+      exec: noExec,
     },
     records: createSessionRecords({ file: null }),
     claudeSessions: null,

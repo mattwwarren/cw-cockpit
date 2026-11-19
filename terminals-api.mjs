@@ -10,6 +10,7 @@ import { readClaudeSessions } from "./claude-sessions.mjs";
 import { commandAvailable, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
 import { planResume } from "./resume-plan.mjs";
+import { listProcesses, PANE_FORMAT, terminalActivity } from "./terminal-activity.mjs";
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -20,6 +21,7 @@ import { planResume } from "./resume-plan.mjs";
  * @property {() => Promise<TmuxSession[]>} list
  * @property {(target: { cwd: string, launcher: Launcher, values?: unknown, name?: string, label?: string }) => Promise<{ name: string, label: string }>} launch
  * @property {(name: string) => Promise<void>} kill
+ * @property {(args: string[]) => Promise<{ stdout: string }>} exec
  */
 /** @typedef {ReturnType<typeof import("./session-records.mjs").createSessionRecords>} Records */
 
@@ -28,6 +30,7 @@ import { planResume } from "./resume-plan.mjs";
 // ended (probed on tmux 3.3). Only the very end of the output counts: the screen can show the text.
 const SERVER_EXITED = /\[server exited[^\]\r\n]*\]\s*$/;
 const RECORD_EVERY_MS = 10_000;
+const MAX_ACTIVITY_NAMES = 64;
 
 /**
  * @param {object} deps
@@ -154,6 +157,18 @@ export function createTerminalsApi({
     sendJson(res, 200, { ok: true });
   }
 
+  /** What is still running in the named terminals, asked before a tab closes. @param {IncomingMessage} req @param {ServerResponse} res */
+  async function activity(req, res) {
+    requireSameOriginJsonPost(req);
+    requireShellAccess();
+    const { names } = await readJson(req);
+    if (!Array.isArray(names) || names.length > MAX_ACTIVITY_NAMES) throw new RequestError("bad session names");
+    if (!names.every((name) => typeof name === "string" && SESSION_RE.test(name)))
+      throw new RequestError("bad session name");
+    const listPanes = async () => (await tmux.exec(["list-panes", "-a", "-F", PANE_FORMAT])).stdout;
+    sendJson(res, 200, { running: await terminalActivity(names, { listPanes, listProcesses }) });
+  }
+
   /**
    * Follows a page's attach to tmux session `name` (the tmux client's output). The returned function,
    * called when the attach process has exited on its own (not when the page left: server.mjs does
@@ -223,5 +238,11 @@ export function createTerminalsApi({
     }
   }
 
-  return { startRecording, record, launchers, list, launch, kill, watchAttach, resume };
+  // The POST routes under /api/terminals/, by path.
+  const actions = new Map([
+    ["/api/terminals/resume", resume],
+    ["/api/terminals/kill", kill],
+    ["/api/terminals/activity", activity],
+  ]);
+  return { startRecording, record, launchers, list, launch, kill, activity, actions, watchAttach, resume };
 }

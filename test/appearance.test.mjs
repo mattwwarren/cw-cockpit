@@ -160,7 +160,12 @@ test("/api/launchers serves only a clean appearance, and reports what was droppe
   const sent = [];
   const api = createTerminalsApi({
     configPath: hostile,
-    tmux: { list: async () => [], launch: async () => ({ name: "", label: "" }), kill: async () => {} },
+    tmux: {
+      list: async () => [],
+      launch: async () => ({ name: "", label: "" }),
+      kill: async () => {},
+      exec: async () => ({ stdout: "" }),
+    },
     records: createSessionRecords({ file: null }),
     claudeSessions: null,
     shellAccess: true,

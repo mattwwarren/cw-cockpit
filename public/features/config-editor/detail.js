@@ -63,6 +63,20 @@ export function createDetail(editor, { onBack }) {
       });
       fields.default = defaultField;
       body.append(defaultField.root);
+      const notesField = field({
+        label: "Scratch notes folder",
+        hint: editor.s.hints.notesDir,
+        control: (id) =>
+          textInput({
+            id,
+            value: doc.notesDir,
+            placeholder: "notes/scratch",
+            mono: true,
+            onInput: (v) => editor.setField(doc, "notesDir", v),
+          }),
+      });
+      fields.notesDir = notesField;
+      body.append(notesField.root);
       // How the app draws its text (config.json `appearance`): applied when saved.
       const fontField = field({
         label: "Font",

@@ -47,7 +47,9 @@ function put(target, field, message) {
 }
 
 // The General item's fields a problem can name: the root, the default launcher, each appearance key.
-const GENERAL_FIELD = new RegExp(`^(root|default|${APPEARANCE_KEYS.map((k) => `appearance\\.${k}`).join("|")})\\b`);
+const GENERAL_FIELD = new RegExp(
+  `^(root|default|notesDir|${APPEARANCE_KEYS.map((k) => `appearance\\.${k}`).join("|")})\\b`,
+);
 
 /**
  * Places each server problem on the item and field it names; everything else is "general".

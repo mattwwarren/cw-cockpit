@@ -3,6 +3,7 @@
 import { addTabBtn, closestFrom, el, menuEl, reportError, treeList } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { relDir } from "../core/workspace.js";
+import { NOTE_NEW_EVENT } from "../lib/events.js";
 import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { navigateKey } from "../lib/list-keys.js";
@@ -74,9 +75,18 @@ export function showActionMenu({ title, x, y, items, returnFocus }) {
 }
 
 /**
- * @param {{ title: string, x: number, y: number, onPick: (launcherId: string, returnFocus: () => HTMLElement | null) => void, treePath?: string | null, returnFocus?: () => HTMLElement | null }} spec
+ * @param {{ title: string, x: number, y: number, onPick: (launcherId: string, returnFocus: () => HTMLElement | null) => void, treePath?: string | null, returnFocus?: () => HTMLElement | null, extras?: { label: string, onPick: () => void }[] }} spec
+ *   `extras`: entries that start no session, listed under the launchers.
  */
-export async function showLauncherMenu({ title, x, y, onPick, treePath = null, returnFocus = () => null }) {
+export async function showLauncherMenu({
+  title,
+  x,
+  y,
+  onPick,
+  treePath = null,
+  returnFocus = () => null,
+  extras = [],
+}) {
   const ctx = { title, onPick, treePath, returnFocus };
   menuCtx = ctx;
   state.menuPath = treePath;
@@ -145,6 +155,17 @@ export async function showLauncherMenu({ title, x, y, onPick, treePath = null, r
         menuEl.append(b);
       }
     }
+    for (const extra of state.launchInfo.shellAccess ? extras : []) {
+      const b = el("button");
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.append(el("span", "", extra.label));
+      b.addEventListener("click", () => {
+        closeMenu();
+        extra.onPick();
+      });
+      menuEl.append(b);
+    }
     const edit = el("button", "menuedit");
     edit.type = "button";
     edit.setAttribute("role", "menuitem");
@@ -197,6 +218,7 @@ function wireAddTab() {
       x: rect.left,
       y: rect.bottom,
       returnFocus: () => addTabBtn,
+      extras: [{ label: "New scratch note", onPick: () => window.dispatchEvent(new Event(NOTE_NEW_EVENT)) }],
       onPick: (launcherId, returnFocus) => launch(path, launcherId, returnFocus),
     });
   });

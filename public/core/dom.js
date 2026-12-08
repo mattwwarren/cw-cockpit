@@ -93,6 +93,7 @@ export function ownTabs(list, tabs, visible = true) {
 /** Puts the keyboard in a pane's content. A terminal that is not mounted yet takes it on mount. */
 export function focusBody(pane) {
   if (pane.mounted) pane.term.focus();
+  else pane.focusContent?.();
 }
 
 // event.target is an EventTarget; narrow it to the nearest matching HTMLElement.

@@ -5,7 +5,7 @@
 
 import { isObject } from "./values.js";
 
-/** @typedef {"root" | "default" | "id" | "label" | "program" | "path" | "fontFamily" | "fontSize"} HintName */
+/** @typedef {"root" | "default" | "id" | "label" | "program" | "path" | "fontFamily" | "fontSize" | "notesDir"} HintName */
 
 /** @type {Record<HintName, string>} */
 export const FALLBACK_HINTS = {
@@ -17,6 +17,7 @@ export const FALLBACK_HINTS = {
   path: "Relative to the workspace root. Leave blank to use the root itself.",
   fontFamily: "The font of the app's fixed-width text and every terminal. Leave blank for the bundled font.",
   fontSize: "Terminal text size in pixels (10 to 28). Leave blank for 15.",
+  notesDir: "Where scratch notes are saved. Relative to the workspace root; leave blank for notes/scratch.",
 };
 
 /**
@@ -44,5 +45,6 @@ export function hintsFrom(schema, collection) {
     path: pick(itemProps.path, "path"),
     fontFamily: pick(appearanceProps.fontFamily, "fontFamily"),
     fontSize: pick(appearanceProps.fontSize, "fontSize"),
+    notesDir: pick(props.notesDir, "notesDir"),
   };
 }

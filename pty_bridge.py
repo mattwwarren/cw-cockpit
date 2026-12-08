@@ -65,6 +65,13 @@ def main() -> int:
     rows = int(sys.argv[3]) if len(sys.argv) > 4 else 30
     cols = int(sys.argv[4]) if len(sys.argv) > 4 else 100
 
+    # Looked for before the fork: with no control channel, the pty master would take number 3.
+    try:
+        os.fstat(CONTROL_FD)
+        has_control = True
+    except OSError:
+        has_control = False
+
     pid, master = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "xterm-256color"
@@ -90,11 +97,8 @@ def main() -> int:
     stdin_fd = sys.stdin.fileno()
     stdout_fd = sys.stdout.fileno()
     watch = [master, stdin_fd]
-    try:
-        os.fstat(CONTROL_FD)
+    if has_control:
         watch.append(CONTROL_FD)
-    except OSError:
-        pass
 
     while True:
         readable, _, _ = select.select(watch, [], [])
@@ -109,9 +113,13 @@ def main() -> int:
         if stdin_fd in readable:
             data = os.read(stdin_fd, 65536)
             if not data:
+                # The parent is gone (app quit, restart or crash) and sent no signal. The client
+                # would stay attached for good, and waitpid below with it: hang it up.
+                os.close(master)
+                os.kill(pid, signal.SIGHUP)
                 break
             os.write(master, data)
-        if CONTROL_FD in readable:
+        if has_control and CONTROL_FD in readable:
             chunk = os.read(CONTROL_FD, 4096)
             if not chunk:
                 watch.remove(CONTROL_FD)

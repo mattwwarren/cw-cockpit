@@ -2,7 +2,8 @@
 // native menu, an empty stretch of the row drags the window (and, natively, a double-click on it
 // maximizes), and the Minimize / Maximize-Restore / Close buttons on the right replace the
 // operating system's. All of it exists only in the desktop window; the browser and phone UI never
-// get the "desktop-menus" class. macOS keeps its native traffic lights and only needs room for them.
+// get the "desktop-menus" class. macOS keeps its native traffic lights and menu: its row is only
+// the drag region.
 
 import { closestFrom, desktopMenuBar, windowControls, windowMaximizeBtn } from "../core/dom.js";
 
@@ -25,7 +26,9 @@ function wireWindowControls(desktop) {
 
 export function initDesktopChrome() {
   const desktop = window.CockpitDesktop;
-  if (desktop && /^Mac/.test(navigator.platform)) document.documentElement.classList.add("native-traffic-lights");
+  // macOS: the title row is an empty drag strip under the native traffic lights, so the tabs sit below
+  // it and a double-click on it always has room to land. The native menu bar holds the menus.
+  if (desktop && /^Mac/.test(navigator.platform)) document.body.classList.add("mac-titlebar");
   if (new URLSearchParams(location.search).get("desktopMenus") !== "1" || typeof desktop?.popupMenu !== "function")
     return;
   document.body.classList.add("desktop-menus");

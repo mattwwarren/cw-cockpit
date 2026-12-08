@@ -13,7 +13,8 @@ body {
   font: var(--font-body) / 1.4 var(--font-mono);
   display: flex;
 }
-body.desktop-menus {
+body.desktop-menus,
+body.mac-titlebar {
   padding-top: var(--menubar-height);
 }
 button {

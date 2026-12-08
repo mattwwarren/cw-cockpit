@@ -5,14 +5,10 @@
   display: flex;
   flex-direction: column;
 }
-/* macOS: native traffic lights at the left of the sidebar header (the menu is the native one) */
-html.native-traffic-lights {
-  --traffic-lights-inset: var(--traffic-lights-width);
-}
 #tree h1 {
   font: 600 var(--font-label) / 1 var(--font-mono);
   margin: 0;
-  padding: 0 0 0 calc(12px + var(--traffic-lights-inset));
+  padding: 0 0 0 12px;
   -webkit-app-region: drag;
   letter-spacing: 0.12em;
   text-transform: uppercase;

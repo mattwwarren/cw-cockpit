@@ -1,6 +1,6 @@
 // One terminal pane: its DOM, its xterm, its WebSocket, and how it is focused and removed.
 import { ptyUrl } from "../core/api.js";
-import { el, icon, paneButton, reportError, serverDrawer, serverStart } from "../core/dom.js";
+import { el, focusBody, icon, paneButton, reportError, serverDrawer, serverStart } from "../core/dom.js";
 import { onMonoFontLate } from "../core/fonts.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
@@ -333,7 +333,7 @@ export function focusPane(pane, focusTerm = true) {
   const changed = tab.focus !== pane;
   tab.focus = pane;
   if (changed) markFocus(tab);
-  if (focusTerm && tab === state.activeTab && pane.mounted) pane.term.focus();
+  if (focusTerm && tab === state.activeTab) focusBody(pane);
   if (changed) {
     refreshTab(tab);
     invalidateRail(); // active row highlight changed
@@ -374,7 +374,7 @@ export function removePane(pane) {
   if (!detachLeaf(pane)) return closeTab(tab);
   markFocus(tab);
   refreshTab(tab);
-  if (tab === state.activeTab && tab.focus.mounted) tab.focus.term.focus();
+  if (tab === state.activeTab) focusBody(tab.focus);
   invalidateRail();
   saveLayout();
 }

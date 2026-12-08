@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
+import { runCw } from "./cw-run.mjs";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import { createTmux, DEFAULT_TMUX_SOCKET, listDir, loadConfig, RequestError, SESSION_RE } from "./launcher.mjs";
 import { createPreviewApi } from "./preview-api.mjs";
@@ -99,22 +100,6 @@ function listAgents() {
 // cw enrichment. Each cw call is a ~0.5s Python process, so the feed is
 // demand-driven and shared by every viewer: one process per source per
 // interval, and none at all while nobody is looking.
-/**
- * @param {string[]} args
- * @returns {Promise<unknown>}
- */
-function runCw(args) {
-  return new Promise((resolve, reject) => {
-    execFile("cw", args, { timeout: 25000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
-      if (err) return reject(err);
-      try {
-        resolve(JSON.parse(stdout));
-      } catch (e) {
-        reject(e);
-      }
-    });
-  });
-}
 const cwFeed = createFeed({
   run: runCw,
   intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,

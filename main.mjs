@@ -70,6 +70,8 @@ async function main() {
     title: "cw cockpit",
     icon: ICON,
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
+    // macOS: centre the traffic lights in the page's title row (--menubar-height); ignored elsewhere.
+    trafficLightPosition: { x: 12, y: 9 },
     autoHideMenuBar: false,
     webPreferences: {
       contextIsolation: true,

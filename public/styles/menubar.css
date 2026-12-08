@@ -10,8 +10,13 @@
   border-bottom: 1px solid var(--line);
   -webkit-app-region: drag;
 }
-body.desktop-menus #desktopmenubar {
+body.desktop-menus #desktopmenubar,
+body.mac-titlebar #desktopmenubar {
   display: flex;
+}
+/* macOS draws its own window buttons and menu; the row keeps only the drag region */
+body.mac-titlebar #desktopmenubar > * {
+  display: none;
 }
 #desktopmenubar button {
   flex: none;

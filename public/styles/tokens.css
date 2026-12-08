@@ -4,9 +4,6 @@
   /* app-drawn title bar (desktop window): the one top row and its window buttons */
   --menubar-height: 32px;
   --window-button-width: 46px;
-  /* macOS: room for the native traffic lights at the left of the first row (unverified, no Mac) */
-  --traffic-lights-width: 72px;
-  --traffic-lights-inset: 0px;
 
   --font-body: 16px;
   --font-label: 14px;

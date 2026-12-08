@@ -2,7 +2,7 @@
 
 import { addTabBtn, closestFrom, el, menuEl, reportError, treeList } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { relDir } from "../core/workspace.js";
+import { launchDirOf, relDir } from "../core/workspace.js";
 import { NOTE_NEW_EVENT } from "../lib/events.js";
 import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
@@ -211,7 +211,7 @@ export function showMenu(path, x, y) {
 // -- + button: pick a launcher for the focused pane's directory, open in a new tab --
 function wireAddTab() {
   addTabBtn.addEventListener("click", () => {
-    const path = relDir(state.activeTab?.focus?.dir ?? "") ?? "";
+    const path = relDir(launchDirOf(state.activeTab?.focus)) ?? "";
     const rect = addTabBtn.getBoundingClientRect();
     showLauncherMenu({
       title: `new tab · ${path || state.launchRoot}`,

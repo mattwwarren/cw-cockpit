@@ -7,7 +7,7 @@ import { lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/pro
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { MAX_CONFIG_BYTES } from "./config-editor.mjs";
-import { errCode, isJsonObject } from "./errors.mjs";
+import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { expandHome, RequestError } from "./launcher.mjs";
 import { DEFAULT_NOTES_DIR, isNoteName, notesDirProblems } from "./public/lib/notes.js";
 
@@ -23,14 +23,22 @@ export function resolveNotesDir(value, root, home = homedir()) {
   return resolve(root, expandHome(usable ? value.trim() : DEFAULT_NOTES_DIR, home));
 }
 
-/** The folder configured in the launcher config file. @param {string} configPath @param {string} root */
+/**
+ * The folder configured in the launcher config file. No file means the default; a file that cannot
+ * be understood is an error, so notes never move to another folder unasked.
+ * @param {string} configPath @param {string} root
+ */
 export async function readNotesDir(configPath, root) {
   try {
-    if ((await stat(configPath)).size > MAX_CONFIG_BYTES) throw new Error("too large");
+    if ((await stat(configPath)).size > MAX_CONFIG_BYTES) throw new Error("it is too large");
     const raw = JSON.parse(await readFile(configPath, "utf8"));
-    return resolveNotesDir(isJsonObject(raw) ? raw.notesDir : undefined, root);
-  } catch {
-    return resolveNotesDir(undefined, root); // the launcher config reports its own problems
+    const value = isJsonObject(raw) ? raw.notesDir : undefined;
+    const [problem] = notesDirProblems(value);
+    if (problem) throw new Error(problem);
+    return resolveNotesDir(value, root);
+  } catch (e) {
+    if (errCode(e) === "ENOENT") return resolveNotesDir(undefined, root);
+    throw new RequestError(`the notes folder is unknown, the config file cannot be used: ${errMessage(e)}`, 503);
   }
 }
 

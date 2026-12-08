@@ -130,7 +130,7 @@ export function createTerminalsApi({
       shellAccess,
       source: cfg.source,
       appearance,
-      notesDir: await readNotesDir(configPath, cfg.root),
+      notesDir: await readNotesDir(configPath, cfg.root).catch(() => ""),
     });
   }
 

@@ -1,4 +1,5 @@
-// Scratch notes (UX-CONVENTIONS.md "Scratch notes").
+// Scratch notes (UX-CONVENTIONS.md "Scratch notes"). The ways text could be lost are in
+// notes-safety.e2e.mjs.
 //
 // Acceptance criteria:
 //  - "New scratch note" in the + menu, or Ctrl+Shift+N from a terminal, opens a tab with a focused
@@ -14,70 +15,45 @@
 //  - Quitting (Ctrl+Q) saves text typed just before it.
 
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
 import { openShell, until } from "./flows.mjs";
-import { launchCockpit, pressNativeKey } from "./harness.mjs";
+import { pressNativeKey } from "./harness.mjs";
+import {
+  clickTabClose,
+  editor,
+  files,
+  launchNoteCockpit,
+  newNote,
+  notesDir,
+  savedFile,
+  status,
+  statusStarts,
+  tabCount,
+} from "./note-flows.mjs";
 
 let c;
+let reset;
 before(async () => {
-  c = await launchCockpit({ workspaceDirs: ["alpha"] });
+  ({ c, reset } = await launchNoteCockpit());
 });
 after(async () => {
   await c?.close();
 });
-beforeEach(async () => {
-  // Every test starts with no tabs, so none depends on another's leftovers.
-  await c.page.evaluate(() => localStorage.clear());
-  await c.page.reload();
-  await c.page.locator("#treelist .noderow").first().waitFor();
-});
-
-const notesDir = () => join(c.root, "notes", "scratch");
-const files = (dir = notesDir()) => {
-  try {
-    return readdirSync(dir).sort();
-  } catch {
-    return [];
-  }
-};
-const editor = () => c.page.locator(".tabview.active textarea.note-text");
-const status = () => c.page.locator(".tabview.active .note-status");
-const tabs = () => c.page.locator("#tabs .tab").count();
-const emptyNotes = () => rmSync(join(c.root, "notes"), { recursive: true, force: true });
-
-async function newNote() {
-  const had = await tabs();
-  await c.page.locator("#addtab").click();
-  await c.page.getByRole("menuitem", { name: "New scratch note" }).click();
-  await until("the note's tab", async () => (await tabs()) > had);
-  await editor().waitFor();
-}
-
-/** The one note file, once it holds `text`. */
-async function savedFile(text, dir = notesDir()) {
-  await until(`the note to be saved as ${JSON.stringify(text)}`, () => {
-    const [name] = files(dir);
-    return name !== undefined && readFileSync(join(dir, name), "utf8") === text;
-  });
-  return join(dir, files(dir)[0]);
-}
-
-const clickClose = () => c.page.locator("#tabs .tab .x").last().click();
+beforeEach(() => reset());
 
 test("new note from the + menu: focused, saved as markdown, copied whole, back after a reload", async () => {
-  emptyNotes();
-  await newNote();
-  assert.equal(await editor().evaluate((el) => el === document.activeElement), true, "the editor has focus");
-  assert.deepEqual(files(), [], "no file before there is text");
+  await newNote(c);
+  assert.equal(await editor(c).evaluate((el) => el === document.activeElement), true, "the editor has focus");
+  assert.deepEqual(files(notesDir(c)), [], "no file before there is text");
   await c.shot("note-empty");
 
   await c.page.keyboard.type("# Title\nalpha");
-  const file = await savedFile("# Title\nalpha");
+  const file = await savedFile(c, "# Title\nalpha");
   assert.match(file, /\d{4}-\d{2}-\d{2}-\d{6}\.md$/);
-  await until("the pane to say where", async () => (await status().textContent())?.includes(file));
+  await until("the pane to say where", async () => (await status(c).textContent())?.includes(file));
   await c.shot("note-saved");
   await assertAccessible(c.page, "note");
 
@@ -87,26 +63,24 @@ test("new note from the + menu: focused, saved as markdown, copied whole, back a
   assert.equal(await c.app.evaluate(({ clipboard }) => clipboard.readText()), "# Title\nalpha");
 
   await c.page.reload();
-  await until("the note to come back", async () => (await editor().inputValue()) === "# Title\nalpha");
+  await until("the note to come back", async () => (await editor(c).inputValue()) === "# Title\nalpha");
 });
 
 test("Ctrl+Shift+N from a terminal opens a note; closing the tab keeps text typed just before", async () => {
-  emptyNotes();
   await openShell(c, "alpha");
   await c.page.keyboard.press("Control+Shift+N");
-  await editor().waitFor();
-  await until("the editor to have focus", () => editor().evaluate((el) => el === document.activeElement));
+  await editor(c).waitFor();
+  await until("the editor to have focus", () => editor(c).evaluate((el) => el === document.activeElement));
   await c.page.keyboard.type("last words");
-  await clickClose();
-  await until("the tab to close", async () => (await tabs()) === 1);
-  await savedFile("last words");
+  await clickTabClose(c);
+  await until("the tab to close", async () => (await tabCount(c)) === 1);
+  await savedFile(c, "last words");
 });
 
 test("a file changed elsewhere is not overwritten until asked", async () => {
-  emptyNotes();
-  await newNote();
+  await newNote(c);
   await c.page.keyboard.type("mine");
-  const file = await savedFile("mine");
+  const file = await savedFile(c, "mine");
   writeFileSync(file, "theirs");
   await c.page.keyboard.type(" more");
   await c.page.getByRole("button", { name: "Keep mine" }).waitFor();
@@ -114,33 +88,32 @@ test("a file changed elsewhere is not overwritten until asked", async () => {
   await c.shot("note-conflict");
   await assertAccessible(c.page, "note-conflict");
   await c.page.getByRole("button", { name: "Keep mine" }).click();
-  await savedFile("mine more");
+  await savedFile(c, "mine more");
 
   writeFileSync(file, "theirs again");
-  await editor().focus();
+  await editor(c).focus();
   await c.page.keyboard.type("!");
   await c.page.getByRole("button", { name: "Load file" }).click();
-  await until("the file's text", async () => (await editor().inputValue()) === "theirs again");
+  await until("the file's text", async () => (await editor(c).inputValue()) === "theirs again");
 });
 
 test("when saving fails, closing asks and Keep note keeps the text", async () => {
-  emptyNotes();
   writeFileSync(join(c.root, "notes"), "a file where the folder should be");
-  await newNote();
+  await newNote(c);
   await c.page.keyboard.type("precious");
-  await until("the failure", async () => (await status().textContent())?.startsWith("Could not save"));
+  await statusStarts(c, "Could not save");
   await c.shot("note-save-failed");
-  await clickClose();
+  await clickTabClose(c);
   const dialog = c.page.getByRole("dialog");
   await dialog.waitFor();
   await c.shot("note-close-question");
   await assertAccessible(c.page, "note-close-question");
   await dialog.getByRole("button", { name: "Keep note" }).click();
-  assert.equal(await editor().inputValue(), "precious");
-  await clickClose();
+  assert.equal(await editor(c).inputValue(), "precious");
+  await clickTabClose(c);
   await dialog.getByRole("button", { name: "Discard text" }).click();
-  await until("the tab to close", async () => (await tabs()) === 0);
-  emptyNotes();
+  await until("the tab to close", async () => (await tabCount(c)) === 0);
+  rmSync(join(c.root, "notes"));
 });
 
 test("the notes folder is a General setting, applied to the next note", async () => {
@@ -158,19 +131,18 @@ test("the notes folder is a General setting, applied to the next note", async ()
   await until("the save to settle", () => close.evaluate((b) => b === document.activeElement));
   await close.click();
   await c.page.locator("dialog.ce").waitFor({ state: "detached" });
-  await newNote();
+  await newNote(c);
   await c.page.keyboard.type("elsewhere");
-  await savedFile("elsewhere", join(c.root, "pad"));
+  await savedFile(c, "elsewhere", join(c.root, "pad"));
 });
 
 // Last in the file: it ends the app.
 test("quitting saves text typed just before", async () => {
-  await newNote();
+  await newNote(c);
   await c.page.keyboard.type("on the way out");
   const gone = new Promise((resolve) => c.app.process().once("exit", resolve));
   await pressNativeKey(c.app, "Control+Q");
   await gone;
-  const dir = join(c.root, "pad"); // the folder the settings test chose
-  const texts = files(dir).map((name) => readFileSync(join(dir, name), "utf8"));
-  assert.ok(texts.includes("on the way out"), texts.join(" | "));
+  const texts = files(notesDir(c)).map((name) => readFileSync(join(notesDir(c), name), "utf8"));
+  assert.deepEqual(texts, ["on the way out"]);
 });

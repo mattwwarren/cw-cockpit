@@ -43,6 +43,9 @@ test("the configured folder is read from the launcher config; a missing file giv
   assert.equal(await readNotesDir(config, "/ws"), "/ws/notes/scratch");
   await writeFile(config, JSON.stringify({ notesDir: "pad" }));
   assert.equal(await readNotesDir(config, "/ws"), "/ws/pad");
+  // A broken file must not quietly send notes to another folder.
+  await writeFile(config, "{ nope");
+  await assert.rejects(readNotesDir(config, "/ws"), /notes folder is unknown/);
 });
 
 test("saving creates the folder; a change made elsewhere is a conflict, never an overwrite", async (t) => {

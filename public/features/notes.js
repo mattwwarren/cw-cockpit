@@ -17,6 +17,7 @@ import { focusPane, removePane } from "./panes.js";
 import { activateTab, createTab } from "./tabs.js";
 
 const SAVE_DELAY_MS = 500;
+const CLOSE_WAIT_MS = 5000;
 const CONFLICT = 409;
 
 const notePanes = () => [...state.panes.values()].filter((p) => p.kind === KIND_NOTE);
@@ -41,6 +42,16 @@ function say(pane, message, actions = /** @type {[string, () => void][]} */ ([])
 }
 
 /**
+ * The file this note was saved to is not there, so the editor may hold the only copy. Nothing
+ * recreates it unasked.
+ * @param {any} pane
+ */
+function fileGone(pane) {
+  Object.assign(pane, { saved: "", version: "", conflict: true });
+  say(pane, `Not saved: the file is gone from ${pane.path}.`, [["Save it again", () => void save(pane, true)]]);
+}
+
+/**
  * Takes the file's text, unless the editor holds changes of its own (`replace` overrides that).
  * @param {any} pane
  */
@@ -48,12 +59,15 @@ async function load(pane, { replace = false } = {}) {
   try {
     const note = await getJson(`/api/notes/read?name=${encodeURIComponent(pane.sid)}`);
     pane.path = note.path;
-    if (replace || !isDirty(pane)) {
+    if (!note.version && pane.version) fileGone(pane);
+    else if (replace || !isDirty(pane)) {
       if (pane.text.value !== note.text) pane.text.value = note.text;
-      pane.saved = note.text;
+      // The editor's own form of it: a textarea turns CRLF into LF, which is not an edit.
+      pane.saved = pane.text.value;
       pane.version = note.version;
       pane.conflict = false;
-      say(pane, note.version ? `Saved to ${note.path}` : "Not saved yet: nothing typed.");
+      const empty = pane.fresh ? "Not saved yet: nothing typed." : `Nothing saved at ${note.path}`;
+      say(pane, note.version ? `Saved to ${note.path}` : empty);
     }
     pane.text.readOnly = false;
   } catch (e) {
@@ -77,7 +91,7 @@ async function write(pane, force) {
         ["Keep mine", () => void save(pane, true)],
         ["Load file", () => void load(pane, { replace: true })],
       ]);
-    } else say(pane, `Could not save: ${e.message}`, [["Try again", () => void save(pane)]]);
+    } else say(pane, `Could not save: ${e.message}`, [["Try again", () => void save(pane, force)]]);
     return false;
   }
 }
@@ -89,15 +103,27 @@ function save(pane, force = false) {
   return pane.queue;
 }
 
-/** Saves, and asks before losing text that could not be. @returns {Promise<boolean>} whether to go on */
-async function confirmClose(pane) {
-  if ((await save(pane)) && !isDirty(pane)) return true;
+async function askToClose(pane) {
+  // A save that never answers (a stalled mount) must not leave Close or Quit doing nothing.
+  await Promise.race([save(pane), new Promise((resolve) => setTimeout(resolve, CLOSE_WAIT_MS))]);
+  if (!isDirty(pane)) return true;
   return confirmDialog({
     title: "Close without saving?",
     body: `${pane.label} could not be saved. Closing it discards what is not on disk.`,
     keepLabel: "Keep note",
     confirmLabel: "Discard text",
   });
+}
+
+/**
+ * Saves, and asks before losing text that could not be: one question however often it is asked.
+ * @returns {Promise<boolean>} whether to go on
+ */
+function confirmClose(pane) {
+  pane.closing ??= askToClose(pane).finally(() => {
+    pane.closing = null;
+  });
+  return pane.closing;
 }
 
 async function copyAll(pane) {
@@ -157,6 +183,10 @@ function createNotePane({ name }) {
     sid: name,
     label,
     dir: state.launchInfo.notesDir,
+    // A terminal opened from here starts in the root, not among the notes.
+    launchDir: state.launchInfo.root,
+    fresh: false,
+    closing: null,
     tab: null,
     node: null,
     el: root,
@@ -178,7 +208,7 @@ function createNotePane({ name }) {
     focusContent: () => text.focus(),
     confirmClose: () => confirmClose(pane),
     requestClose: async () => {
-      if (await confirmClose(pane)) removePane(pane);
+      if ((await confirmClose(pane)) && !pane.closed) removePane(pane);
     },
     // Every operator close has saved already (confirmClose); this is for a pane taken away otherwise.
     dispose() {
@@ -213,6 +243,7 @@ function openNote() {
   if (!state.launchInfo.shellAccess)
     return reportError("Notes are disabled while the server is bound to a LAN address.");
   const pane = createNotePane({ name: newNoteName(new Date(), new Set(notePanes().map((p) => p.sid))) });
+  pane.fresh = true;
   pane.text.readOnly = false;
   activateTab(createTab(pane.node, pane));
 }
@@ -232,4 +263,11 @@ export function initNotes() {
     sourceDecided: () => true,
   });
   window.addEventListener(NOTE_NEW_EVENT, () => openNote());
+  // The desktop app asks through exit-request.js; a browser has only this.
+  if (!window.CockpitDesktop)
+    window.addEventListener("beforeunload", (event) => {
+      if (!hasUnsavedNotes()) return;
+      for (const pane of notePanes()) void save(pane);
+      event.preventDefault();
+    });
 }

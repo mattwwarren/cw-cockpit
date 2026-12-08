@@ -170,8 +170,11 @@ Scratch notes (`test/e2e/notes.e2e.mjs`):
   (`notesDir`, default `notes/scratch` under the workspace root); no file exists until there is text.
 - It saves as you type and the pane says where. "Copy all" copies the whole note.
 - Closing a note keeps its file. A file changed elsewhere is never overwritten without asking
-  ("Keep mine" / "Load file"). When text cannot be saved, closing or quitting asks first, with
-  "Keep note" focused.
+  ("Keep mine" / "Load file"). When text cannot be saved, closing or quitting asks once, with
+  "Keep note" focused, even if the save never answers. In a browser, reload and tab close are held
+  back by the browser's own question.
+- A deleted or moved file never empties the editor: the pane says so and offers "Save it again".
+- A terminal opened from a note starts in the workspace root.
 - A note pane moves and splits like any pane and, like a preview, decides a tab's group only when
   alone in it.
 

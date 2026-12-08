@@ -60,6 +60,9 @@ main {
   -webkit-app-region: drag;
 }
 #tabs {
+  /* Contains the screen-reader-only (absolutely placed) text in the tabs: without it, text in a tab
+     scrolled off to the right widens the whole window. */
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;

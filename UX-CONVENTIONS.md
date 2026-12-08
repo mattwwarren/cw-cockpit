@@ -98,7 +98,11 @@ Servers drawer:
 Window chrome:
 - One app-drawn top row: menu buttons, drag region, and app-drawn minimize /
   maximize-restore / close buttons using the app's tokens and focus styles
-  (Linux/Windows). macOS keeps native traffic lights.
+  (Linux/Windows). macOS keeps native traffic lights and the native menu bar; its top row is an
+  empty drag region holding the traffic lights, with the tabs and sidebar below it
+  (`test/e2e/mac-titlebar.e2e.mjs`).
+- The window never scrolls sideways: tab overflow stays inside the tab strip
+  (`test/e2e/tabs.e2e.mjs`).
 - Double-click on the empty drag region maximizes/restores (native; tested with
   real X11 input, `test/e2e/x-input.mjs`). The window buttons' names follow the
   window state ("Maximize" / "Restore").
@@ -261,7 +265,7 @@ not listed here is expected to hold today.
 - Work tabs are marked up as a tablist but do not yet have arrow-key navigation (the Servers drawer does);
   each tab is a normal Tab stop.
 - Window chrome: drag-resizing a frameless window from its edges is unverified on GNOME/KDE
-  (the e2e window manager, icewm, cannot judge it), and the macOS traffic-light inset
-  (`--traffic-lights-width`) is a guess (no Mac in the loop).
+  (the e2e window manager, icewm, cannot judge it), and on macOS the traffic-light position and the
+  double-click on the title row are unverified (no Mac in the loop).
 - Not covered by any scan: hover and focus states of controls not listed in `test/e2e/a11y-kit.mjs`,
   and screen-reader output beyond what axe and the accessibility tree show (whether a name is meaningful).

@@ -1,6 +1,7 @@
 // Tab strip: overflow, middle-click close and manual group folding (UX-CONVENTIONS.md "Tabs").
 //
 // Acceptance criteria:
+//  - With more tabs than fit, the window itself never scrolls sideways.
 //  - With more tabs than fit, no scrollbar is drawn; "Scroll tabs left/right" buttons appear,
 //    the left one is disabled at the start and the right one at the end.
 //  - Clicking an arrow and turning the mouse wheel over the strip scroll it sideways.
@@ -63,6 +64,14 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
       }),
       0,
       "the strip draws no scrollbar",
+    );
+    assert.equal(
+      await c.page.evaluate(() => {
+        const page = /** @type {Element} */ (document.scrollingElement);
+        return page.scrollWidth - page.clientWidth;
+      }),
+      0,
+      "the strip's overflow stays inside the strip: the window has nothing to scroll sideways",
     );
     await c.page.evaluate(() => {
       /** @type {HTMLElement} */ (document.getElementById("tabs")).scrollLeft = 0;

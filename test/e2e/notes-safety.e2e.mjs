@@ -58,6 +58,19 @@ test("a deleted file keeps the text and can be saved again", async () => {
   await statusStarts(c, `Nothing saved at ${file}`);
 });
 
+test("Save it again does not overwrite a file that came back changed", async () => {
+  await newNote(c);
+  await c.page.keyboard.type("older");
+  const file = await savedFile(c, "older");
+  rmSync(file);
+  await refocus(c);
+  await statusStarts(c, "Not saved: the file is gone");
+  writeFileSync(file, "newer");
+  await button("Save it again").click();
+  await button("Keep mine").waitFor();
+  assert.equal(readFileSync(file, "utf8"), "newer");
+});
+
 test("reading a file with Windows line endings does not rewrite it", async () => {
   await newNote(c);
   await c.page.keyboard.type("a");

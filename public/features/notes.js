@@ -48,7 +48,12 @@ function say(pane, message, actions = /** @type {[string, () => void][]} */ ([])
  */
 function fileGone(pane) {
   Object.assign(pane, { saved: "", version: "", conflict: true });
-  say(pane, `Not saved: the file is gone from ${pane.path}.`, [["Save it again", () => void save(pane, true)]]);
+  const saveAgain = () => {
+    // An ordinary save: if the file has come back different, it asks instead of overwriting.
+    pane.conflict = false;
+    void save(pane);
+  };
+  say(pane, `Not saved: the file is gone from ${pane.path}.`, [["Save it again", saveAgain]]);
 }
 
 /**
@@ -59,7 +64,7 @@ async function load(pane, { replace = false } = {}) {
   try {
     const note = await getJson(`/api/notes/read?name=${encodeURIComponent(pane.sid)}`);
     pane.path = note.path;
-    if (!note.version && pane.version) fileGone(pane);
+    if (!note.version && pane.version && pane.text.value) fileGone(pane);
     else if (replace || !isDirty(pane)) {
       if (pane.text.value !== note.text) pane.text.value = note.text;
       // The editor's own form of it: a textarea turns CRLF into LF, which is not an edit.

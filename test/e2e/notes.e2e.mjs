@@ -133,6 +133,7 @@ test("when saving fails, closing asks and Keep note keeps the text", async () =>
   await clickClose();
   const dialog = c.page.getByRole("dialog");
   await dialog.waitFor();
+  await c.shot("note-close-question");
   await assertAccessible(c.page, "note-close-question");
   await dialog.getByRole("button", { name: "Keep note" }).click();
   assert.equal(await editor().inputValue(), "precious");

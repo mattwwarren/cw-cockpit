@@ -60,6 +60,10 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   (sanitize-html plus marked, a CSP-first document, a renderer registry), the contained file read
   (realpath containment and an extension check on the resolved path, a 2 MB cap, `PreviewError` with
   typed codes), and the `/api/preview` handler (`sendJson` injected, as in `servers-api.mjs`).
+- `notes.mjs`, `notes-api.mjs`: scratch note files (the folder comes from config `notesDir`, names
+  from the allowlist in `public/lib/notes.js`; a save states the version it was based on, and a file
+  changed elsewhere answers 409) and `/api/notes/read|save`. `files-api.mjs` wires them and the
+  preview into the server. `cw-run.mjs` runs one `cw` read command for the feed.
 - `public/`: the front end. Native ES modules, no bundler, no framework. The server
   serves it at `/m/<token>/<path>` (`.js` and `.css` only, realpath-contained in
   `public/`), so relative imports inherit the per-run token. `public/index.html` is
@@ -131,6 +135,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - Preview: `preview.js` (a read-only pane kind: the sandboxed frame, polling, `openPreview`, the page
     event `cockpit:preview-open` that Ctrl-click dispatches). Nothing in the import cycle imports it,
     so it sits outside the cycle; it is opened by that page event, not by an import.
+  - Notes: `notes.js` (the scratch note pane kind: editor, autosave, conflicts, copy; opened by
+    `NOTE_NEW_EVENT`, so like `preview.js` it sits outside the import cycle).
   - Moving: `pane-move.js` (move a pane to a new tab, beside another pane, into another tab, or swap it;
     re-parents the pane's element and never disposes it), `move-menu.js` (the `⋯` and tab context menus,
     drawn with `showActionMenu` from `menu.js`), `pane-drag.js` (pointer drag of a pane header or a tab, with

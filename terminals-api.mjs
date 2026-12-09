@@ -9,6 +9,7 @@ import { readAppearance } from "./appearance.mjs";
 import { readClaudeSessions } from "./claude-sessions.mjs";
 import { commandAvailable, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
+import { readNotesDir } from "./notes.mjs";
 import { planResume } from "./resume-plan.mjs";
 import { PANE_FORMAT, listProcesses as psProcesses, terminalActivity } from "./terminal-activity.mjs";
 
@@ -129,6 +130,7 @@ export function createTerminalsApi({
       shellAccess,
       source: cfg.source,
       appearance,
+      notesDir: await readNotesDir(configPath, cfg.root).catch(() => ""),
     });
   }
 

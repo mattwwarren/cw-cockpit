@@ -31,12 +31,13 @@ import { dirname, resolve } from "node:path";
 import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs";
 import { appearanceProblems } from "./public/lib/appearance.js";
+import { notesDirProblems } from "./public/lib/notes.js";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
 /** @type {Record<string, unknown>} */
 export const CONFIG_SCHEMA = JSON.parse(readFileSync(new URL("./config.schema.json", import.meta.url), "utf8"));
-// `appearance` is read on its own (appearance.mjs), not by normalizeConfig.
-const TOP_LEVEL_KEYS = [...CONFIG_KEYS.top, "appearance"];
+// `appearance` and `notesDir` are read on their own (appearance.mjs, notes.mjs), not by normalizeConfig.
+const TOP_LEVEL_KEYS = [...CONFIG_KEYS.top, "appearance", "notesDir"];
 const LAUNCHER_KEYS = CONFIG_KEYS.launcher;
 
 /**
@@ -94,7 +95,7 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
   for (const key of Object.keys(parsed)) {
     if (!TOP_LEVEL_KEYS.includes(key)) problems.push(`unknown key "${key}" (expected ${TOP_LEVEL_KEYS.join(", ")})`);
   }
-  problems.push(...appearanceProblems(parsed.appearance));
+  problems.push(...appearanceProblems(parsed.appearance), ...notesDirProblems(parsed.notesDir));
   if (Array.isArray(parsed.launchers)) {
     for (const [i, launcher] of parsed.launchers.entries()) {
       if (!isJsonObject(launcher)) continue; // normalizeConfig reports non-objects

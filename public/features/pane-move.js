@@ -5,6 +5,7 @@
 //
 // This module sits outside the import cycle on purpose: it imports cycle members, and only
 // move-menu.js and pane-drag.js (wired from app.js) import it.
+import { focusBody } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { edgeSplit, leavesOf } from "../lib/layout.js";
 import { markFocus } from "./panes.js";
@@ -36,7 +37,7 @@ function finishInTab(tab, pane) {
   refreshTabGroups(); // the tab's first pane may have changed, and with it its group
   invalidateRail();
   saveLayout();
-  if (tab === state.activeTab && pane.mounted) pane.term.focus();
+  if (tab === state.activeTab) focusBody(pane);
 }
 
 /** Moves a pane into a new tab of its own (not offered for a pane that is alone in its tab). */
@@ -83,7 +84,7 @@ export function movePaneBeside(pane, target, edge) {
     refreshTabGroups();
     invalidateRail();
     if (!alone) saveLayout(); // an alone move was already saved by closeTab
-    if (pane.mounted) pane.term.focus(); // `to` is active and nothing else focused the pane
+    focusBody(pane); // `to` is active and nothing else focused the pane
   }
   return true;
 }

@@ -335,6 +335,14 @@ _source_ is unavailable (say `claude` is not installed but a saved pane was a Cl
 restore waits up to 15s for the source, restores what it can, and then **does not save layout
 changes for that session**, so the stored layout is never overwritten with a reduced one.
 
+### Scratch notes
+
+`+` > New scratch note (or Ctrl+Shift+N) opens a plain markdown editor in its own tab, for text
+you want to paste around. It saves as you type to a `.md` file and has a "Copy all" button.
+Notes go in `notes/scratch` under the workspace root; set `notesDir` in the config (or
+"Scratch notes folder" in the config editor's General page) to put them elsewhere on this
+machine. Anything that can read your files, agents included, can read them.
+
 ### Preview
 
 Ctrl-click (Cmd-click on macOS) a printed path to a `.md`, `.markdown`, `.html` or `.htm` file and

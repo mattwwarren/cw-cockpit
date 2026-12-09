@@ -4,7 +4,7 @@ import { reportError, setTreeMsg, treeList } from "../core/dom.js";
 import { askLaunchInputs } from "../core/launch-inputs.js";
 import { onLongPress } from "../core/long-press.js";
 import { LAN_TERMINALS_OFF, state } from "../core/state.js";
-import { relDir } from "../core/workspace.js";
+import { launchDirOf, relDir } from "../core/workspace.js";
 import { KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
@@ -88,10 +88,11 @@ export async function splitPane(pane, direction, launcherId, returnFocus = () =>
   if (!id) return reportError("no plain terminal preset; add one with command null in Edit launchers");
   const values = await valuesFor(id, returnFocus);
   if (values === null) return;
-  const mapped = relDir(pane.dir);
+  const mapped = relDir(launchDirOf(pane));
   const path = mapped ?? "";
   // "Same directory" cannot be honored for a directory outside the root: say so, launch in the root.
-  const notice = mapped === null ? `${shortCwd(pane.dir)} is outside the workspace root; opened in the root` : "";
+  const notice =
+    mapped === null ? `${shortCwd(launchDirOf(pane))} is outside the workspace root; opened in the root` : "";
   setTreeMsg(notice || `splitting in ${path || state.launchRoot}…`);
   try {
     const body = await requestLaunch(path, id, values);
@@ -113,7 +114,7 @@ export async function splitPane(pane, direction, launcherId, returnFocus = () =>
 function chooseLauncherFor(pane, direction, anchor) {
   const rect = anchor.getBoundingClientRect();
   showLauncherMenu({
-    title: `split ${direction === "row" ? "right" : "down"} · ${relDir(pane.dir) || state.launchRoot}`,
+    title: `split ${direction === "row" ? "right" : "down"} · ${relDir(launchDirOf(pane)) || state.launchRoot}`,
     x: rect.left,
     y: rect.bottom,
     returnFocus: () => anchor,

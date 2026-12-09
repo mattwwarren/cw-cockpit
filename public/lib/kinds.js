@@ -8,6 +8,8 @@ export const KIND_TMUX = "tmux";
 export const KIND_CLAUDE = "claude";
 /** A read-only view of a previewed workspace file. It has no session behind it: it is restored by path. */
 export const KIND_PREVIEW = "preview";
+/** A scratch note: a markdown editor over one file in the notes folder, restored by file name. */
+export const KIND_NOTE = "note";
 
 /** Preview API codes shared by the server handler and browser error text. */
 export const PREVIEW_CODES = Object.freeze({
@@ -22,7 +24,7 @@ export const PREVIEW_CODES = Object.freeze({
 });
 
 /** Every kind a saved layout may hold. @param {unknown} kind */
-export const isPaneKind = (kind) => kind === KIND_TMUX || kind === KIND_CLAUDE || kind === KIND_PREVIEW;
+export const isPaneKind = (kind) => [KIND_TMUX, KIND_CLAUDE, KIND_PREVIEW, KIND_NOTE].includes(String(kind));
 
 export const PURPOSE_SERVER = "server";
 export const PURPOSE_TERMINAL = "terminal";

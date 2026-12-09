@@ -34,6 +34,7 @@ export async function requestCloseTab(tab) {
   if (closing.has(tab)) return;
   closing.add(tab);
   try {
+    for (const pane of leavesOf(tab.root)) if (pane.confirmClose && !(await pane.confirmClose())) return;
     const result = await closeTabFlow({
       targets: () => (state.tabList.includes(tab) ? closeTargets(leavesOf(tab.root)) : null),
       check: runningIn,

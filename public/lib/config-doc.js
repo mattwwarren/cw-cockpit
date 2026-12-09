@@ -15,7 +15,7 @@ const DEFAULT_ROOT = "~/workspace";
  *   key: string, id: string, label: string, command: string[] | null, env: EnvRow[], path: string,
  *   idAuto: boolean, extras: Record<string, unknown>,
  * }} Item
- * @typedef {{ root: string, default: string, items: Item[], appearance: Record<string, unknown>, extras: Record<string, unknown> }} Doc
+ * @typedef {{ root: string, default: string, items: Item[], appearance: Record<string, unknown>, notesDir: string, extras: Record<string, unknown> }} Doc
  *   `appearance`: the launcher config's appearance block as written (lib/appearance.js); empty when absent.
  * @typedef {{ id: string, label: string, menu: string, command: string[], env?: Record<string, string>, path?: string }} Preset
  * @typedef {"launchers" | "servers"} ModeName
@@ -198,6 +198,8 @@ export function hydrate(raw, modeName) {
   /** @type {Record<string, unknown>} */
   let appearance = {};
   if (mode.hasAppearance && isObject(source.appearance)) appearance = { ...source.appearance };
+  const hasNotes = mode.hasAppearance && typeof source.notesDir === "string";
+  const notesDir = hasNotes ? String(source.notesDir) : "";
   let def = items[0]?.id ?? "";
   if (mode.hasDefault) {
     if (typeof source.default === "string") def = source.default;
@@ -208,9 +210,10 @@ export function hydrate(raw, modeName) {
   for (const [k, v] of Object.entries(source)) {
     // An appearance that is not an object stays an extra: unsupported, so the editor offers to remove it.
     if (k === "appearance" && mode.hasAppearance && isObject(v)) continue;
+    if (k === "notesDir" && hasNotes) continue;
     if (k !== "root" && k !== "default" && k !== mode.collection) extras[k] = v;
   }
-  return { doc: { root, default: mode.hasDefault ? def : "", items, appearance, extras }, notes };
+  return { doc: { root, default: mode.hasDefault ? def : "", items, appearance, notesDir, extras }, notes };
 }
 
 /** @param {EnvRow[]} rows  rows with a name, in order; a repeated name keeps its last value */
@@ -243,6 +246,7 @@ export function toDocument(doc, modeName) {
   if (mode.hasDefault) out.default = doc.default;
   out[mode.collection] = doc.items.map((item) => itemDocument(item, mode));
   if (mode.hasAppearance && Object.keys(doc.appearance).length) out.appearance = { ...doc.appearance };
+  if (doc.notesDir.trim()) out.notesDir = doc.notesDir.trim();
   for (const [k, v] of Object.entries(doc.extras)) if (!(k in out)) out[k] = v;
   return out;
 }

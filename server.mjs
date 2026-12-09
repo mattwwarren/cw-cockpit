@@ -22,9 +22,10 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
+import { runCw } from "./cw-run.mjs";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
+import { createFilesApi } from "./files-api.mjs";
 import { createTmux, DEFAULT_TMUX_SOCKET, listDir, loadConfig, RequestError, SESSION_RE } from "./launcher.mjs";
-import { createPreviewApi } from "./preview-api.mjs";
 import { createPtyInput } from "./pty-input.mjs";
 import { recordsFor } from "./records-config.mjs";
 import { defaultServerConfigText, SERVER_CONFIG_SCHEMA, validateServerConfigText } from "./server-config.mjs";
@@ -99,22 +100,6 @@ function listAgents() {
 // cw enrichment. Each cw call is a ~0.5s Python process, so the feed is
 // demand-driven and shared by every viewer: one process per source per
 // interval, and none at all while nobody is looking.
-/**
- * @param {string[]} args
- * @returns {Promise<unknown>}
- */
-function runCw(args) {
-  return new Promise((resolve, reject) => {
-    execFile("cw", args, { timeout: 25000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
-      if (err) return reject(err);
-      try {
-        resolve(JSON.parse(stdout));
-      } catch (e) {
-        reject(e);
-      }
-    });
-  });
-}
 const cwFeed = createFeed({
   run: runCw,
   intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,
@@ -190,31 +175,23 @@ function errorBody(err) {
   ];
 }
 
+const httpDeps = { readJson, requireSameOriginJsonPost, requireShellAccess, sendJson };
 const serversApi = createServersApi({
   configPath: SERVER_CONFIG_PATH,
   tmux,
   shellAccess: SHELL_ACCESS,
-  readJson,
-  requireSameOriginJsonPost,
-  requireShellAccess,
-  sendJson,
+  ...httpDeps,
 });
 const terminalsApi = createTerminalsApi({
   configPath: CONFIG_PATH,
   tmux,
   ...recordsFor(process.env, TMUX_SOCKET),
   shellAccess: SHELL_ACCESS,
-  readJson,
-  requireSameOriginJsonPost,
-  requireShellAccess,
-  sendJson,
+  ...httpDeps,
 });
 terminalsApi.startRecording();
-const previewApi = createPreviewApi({
-  getRoot: async () => (await loadConfig(CONFIG_PATH)).root,
-  sendJson,
-  isAllowed: () => SHELL_ACCESS,
-});
+
+const filesApi = createFilesApi({ ...httpDeps, configPath: CONFIG_PATH, isAllowed: () => SHELL_ACCESS });
 
 // Launcher API. Returns true when it handled the request.
 /**
@@ -321,7 +298,7 @@ const server = createServer(async (req, res) => {
     }
   }
   if (await handleLauncherApi(req, res, url)) return;
-  if (await previewApi(req, res, url)) return;
+  if (await filesApi(req, res, url)) return;
   if (url.pathname === "/api/cw") return sendJson(res, 200, await cwFeed.get());
   const entry = STATIC[url.pathname];
   if (!entry) {

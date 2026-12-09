@@ -8,6 +8,9 @@ export function dirOf(kind, sid) {
   return state.agents.find((x) => x.id === sid)?.cwd ?? "";
 }
 
+/** Where a session opened from this pane starts: its own directory, unless the pane names another. */
+export const launchDirOf = (pane) => pane?.launchDir ?? pane?.dir ?? "";
+
 // Absolute directory -> path relative to the workspace root. "" = the root itself (or an
 // unknown, empty directory); null = a directory that is not under the root and cannot be mapped.
 export function relDir(dir) {

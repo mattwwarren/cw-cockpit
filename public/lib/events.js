@@ -12,3 +12,5 @@ export const PREVIEW_OPEN_EVENT = "cockpit:preview-open";
 export const RESUME_REQUEST_EVENT = "cockpit:resume-request";
 /** A terminal poll succeeded and `state.terminals` / `state.ended` are fresh. */
 export const TERMINALS_POLLED_EVENT = "cockpit:terminals-polled";
+/** "New scratch note" was chosen (menu or shortcut): features/notes.js opens one. */
+export const NOTE_NEW_EVENT = "cockpit:note-new";

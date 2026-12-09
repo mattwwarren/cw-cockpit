@@ -74,6 +74,12 @@
         }
       }
     },
+    "notesDir": {
+      "title": "Scratch notes folder",
+      "description": "Where scratch notes are saved as .md files. A relative path is under the workspace root; ~/ and absolute paths work too. Leave blank for notes/scratch.",
+      "type": "string",
+      "minLength": 1
+    },
     "appearance": {
       "title": "Appearance",
       "description": "How the cockpit draws its text. Changes apply as soon as they are saved.",

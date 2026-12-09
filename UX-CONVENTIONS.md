@@ -11,7 +11,8 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
   tabs inside folded groups.
 - Ctrl+PageDown / Ctrl+PageUp — same as above (existing).
 - Ctrl+1…8 — jump to tab N; Ctrl+9 — last tab.
-- Ctrl+Shift+T — new tab (existing). Ctrl+Shift+W — close tab (see Tabs).
+- Ctrl+Shift+T — new tab (existing). Ctrl+Shift+W — close tab (see Tabs). Ctrl+Shift+N — new
+  scratch note.
 - Shift+Enter in a terminal sends ESC CR, the same bytes as Alt+Enter, so a program that takes Alt+Enter
   as "new line" (Claude Code) takes both. It is a translation in the pane, not an app shortcut; Alt+Enter
   still reaches the terminal unchanged (`test/e2e/tab-session.e2e.mjs`).
@@ -162,6 +163,20 @@ Panes:
   tab's button moves the pane into that tab, and empty tab strip makes a new tab (not offered for a pane that
   is alone in its tab). A drop on the dragged pane itself or on its own tab's button does nothing. Esc cancels
   (see the Keyboard section) (`test/e2e/pane-drag.e2e.mjs`).
+
+Scratch notes (`test/e2e/notes.e2e.mjs`):
+- "New scratch note" in the `+` menu, File > New Scratch Note or Ctrl+Shift+N opens a tab with a
+  focused plain-markdown editor. The note is one `.md` file in the configured folder
+  (`notesDir`, default `notes/scratch` under the workspace root); no file exists until there is text.
+- It saves as you type and the pane says where. "Copy all" copies the whole note.
+- Closing a note keeps its file. A file changed elsewhere is never overwritten without asking
+  ("Keep mine" / "Load file"). When text cannot be saved, closing or quitting asks once, with
+  "Keep note" focused, even if the save never answers. In a browser, reload and tab close are held
+  back by the browser's own question.
+- A deleted or moved file never empties the editor: the pane says so and offers "Save it again".
+- A terminal opened from a note starts in the workspace root.
+- A note pane moves and splits like any pane and, like a preview, decides a tab's group only when
+  alone in it.
 
 Launchers:
 - An argument containing `{{name}}` asks for that value before launch. Each distinct name appears

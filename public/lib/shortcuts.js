@@ -43,6 +43,7 @@ const unbound = { linux: "", mac: "" };
 /** @type {Shortcut[]} */
 export const SHORTCUTS = [
   { id: "new-tab", label: "New &Tab…", menu: "File", keys: keys("Control+Shift+T"), scope: "app" },
+  { id: "new-note", label: "New Scratch &Note", menu: "File", keys: keys("Control+Shift+N"), scope: "app" },
   { id: "close-tab", label: "&Close Tab", menu: "File", keys: keys("Control+Shift+W"), scope: "app" },
   {
     id: "edit-launchers",

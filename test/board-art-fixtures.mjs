@@ -1,0 +1,69 @@
+import { deflateSync } from "node:zlib";
+import { computeRevision, sha256 } from "../board-art-contract.mjs";
+
+const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const CRC_TABLE = new Uint32Array(256);
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let bit = 0; bit < 8; bit++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  CRC_TABLE[n] = c >>> 0;
+}
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 255] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function chunk(type, data) {
+  const name = Buffer.from(type);
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(data.length);
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE(crc32(Buffer.concat([name, data])));
+  return Buffer.concat([size, name, data, checksum]);
+}
+
+export function makePng({ width = 1, height = 1, background = false, filter = 0, splitIdat = false } = {}) {
+  const channels = background ? 3 : 4;
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = background ? 2 : 6;
+  const row = Buffer.alloc(1 + width * channels);
+  row[0] = filter;
+  const image = Buffer.alloc(row.length * height);
+  for (let y = 0; y < height; y++) row.copy(image, y * row.length);
+  const compressed = deflateSync(image);
+  const dataChunks = splitIdat
+    ? [
+        chunk("IDAT", compressed.subarray(0, Math.ceil(compressed.length / 2))),
+        chunk("IDAT", compressed.subarray(Math.ceil(compressed.length / 2))),
+      ]
+    : [chunk("IDAT", compressed)];
+  return Buffer.concat([SIGNATURE, chunk("IHDR", header), ...dataChunks, chunk("IEND", Buffer.alloc(0))]);
+}
+
+export function makePack() {
+  const manifest = Buffer.from(
+    `${JSON.stringify({
+      name: "Fixture Pack",
+      tiers: 4,
+      tier_names: ["rookie", "champion", "ultimate", "mega"],
+      background: "background.png",
+      default_families: ["a"],
+    })}\n`,
+  );
+  const assets = new Map([
+    ["background.png", makePng({ width: 640, height: 360, background: true })],
+    ["manifest.json", manifest],
+    ["a/metadata.json", Buffer.from("{}\n")],
+    ...[0, 1, 2, 3].map((stage) => /** @type {[string,Buffer]} */ ([`a/${stage}.png`, makePng()])),
+  ]);
+  const files = [...assets]
+    .map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: sha256(bytes) }))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const index = { schema: 1, revision: computeRevision(files), files };
+  return { index, indexBytes: Buffer.from(JSON.stringify(index)), assets };
+}

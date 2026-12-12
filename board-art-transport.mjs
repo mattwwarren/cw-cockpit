@@ -154,6 +154,7 @@ export function createBoardArtTransport({ artUrl, fetchImpl = fetch, timeoutMs =
       const result = await request("/v1/board/index.json", "json", false, signal);
       if (result.status !== 200) throw new Error("Home index status was not successful");
       const index = parseIndexBytes(result.bytes);
+      const revision = index.revision;
       const indexed = new Set(index.files.map(({ path }) => path));
       return {
         index,
@@ -162,7 +163,7 @@ export function createBoardArtTransport({ artUrl, fetchImpl = fetch, timeoutMs =
         asset: (path) => {
           if (!safePath(path) || !indexed.has(path)) return Promise.reject(new Error("asset path is not indexed"));
           const kind = path.endsWith(".json") ? "json" : "png";
-          return /** @type {Promise<AssetRead>} */ (request(`/v1/board/${index.revision}/${path}`, kind, true, signal));
+          return /** @type {Promise<AssetRead>} */ (request(`/v1/board/${revision}/${path}`, kind, true, signal));
         },
       };
     },

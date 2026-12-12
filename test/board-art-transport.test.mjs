@@ -41,8 +41,9 @@ test("index returns checked bytes and revision-bound indexed asset reader", asyn
   const home = await transport.index();
   assert.equal(home.index.revision, pack.index.revision);
   assert.deepEqual(home.indexBytes, pack.indexBytes);
+  home.index.revision = "0".repeat(64);
   assert.deepEqual(await home.asset("manifest.json"), { status: 200, bytes: pack.assets.get("manifest.json") });
-  assert.match(calls[1][0], new RegExp(pack.index.revision));
+  assert.equal(calls[1][0], `http://home.example/v1/board/${pack.index.revision}/manifest.json`);
   for (const [, options] of calls) {
     assert.equal(options.method, "GET");
     assert.equal(options.redirect, "error");

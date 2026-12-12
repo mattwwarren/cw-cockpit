@@ -68,6 +68,7 @@ export function createBoard({ now, intervalMs }) {
   /** @type {Map<string, RolePair<Binding>>} */
   const bindings = new Map();
   let bindingCounter = 0;
+  let reconciledFresh = false;
 
   /** @param {unknown} tasks */
   function terminalRows(tasks) {
@@ -159,6 +160,7 @@ export function createBoard({ now, intervalMs }) {
           targets: rolePair(),
         };
       }
+      reconciledFresh = false;
       return;
     }
 
@@ -199,6 +201,7 @@ export function createBoard({ now, intervalMs }) {
       });
       row.links = { stale: false, state, current, historical: rolePair(), targets };
     }
+    reconciledFresh = true;
   }
 
   /** @param {Outcome} outcome @param {number | null} dataAt @returns {SourceMeta} */
@@ -298,7 +301,9 @@ export function createBoard({ now, intervalMs }) {
   /** @param {number} [at] @returns {BoardSnapshot} */
   function snapshot(at = now()) {
     for (const name of names) sources[name].stale = sourceStale(sources[name], at);
-    if (!linksFresh(at)) reconcile(members, null, null, false, false);
+    const fresh = linksFresh(at);
+    // A clock rollback can make the committed inputs fresh again after expiry.
+    if (fresh !== reconciledFresh) reconcile(members, selected.peek, selected.sessions, fresh, false);
     const rows = [...members.values()].map(({ taskBacked, session, surface, ...ticket }) => ticket);
     const status = selected.status;
     // Board client rows share the legacy gate projection from the current selected status.

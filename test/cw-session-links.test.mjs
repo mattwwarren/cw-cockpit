@@ -230,3 +230,42 @@ test("roster and sessions publications use one clock sample across the expiry bo
     }
   }
 });
+
+test("cache reads restore fresh links with new bindings after a clock rollback", () => {
+  const input = candidate();
+  let clock = 0;
+  const board = createBoard({ now: () => clock, intervalMs: 20 });
+  for (const name of /** @type {const} */ (["tasks", "peek", "sessions"])) {
+    board.settle(name, {
+      ok: true,
+      data: input[name],
+      attemptAt: clock,
+      settledAt: clock,
+      okAt: clock,
+      error: null,
+    });
+  }
+  const links = (snapshot) => snapshot.clients[0].tickets[0].links;
+  const initial = board.snapshot();
+  assert.equal(links(initial).state, "verified");
+
+  clock = initial.maxAgeMs;
+  const expired = board.snapshot();
+  assert.equal(expired.roster.stale, true);
+  assert.equal(links(expired).stale, true);
+  assert.deepEqual(links(expired).targets, { worker: null, parent: null });
+
+  clock -= 1;
+  const recovered = board.snapshot();
+  assert.equal(recovered.sequence, initial.sequence);
+  assert.deepEqual(recovered.roster, initial.roster);
+  assert.deepEqual(recovered.sources, initial.sources);
+  assert.equal(links(recovered).stale, false);
+  assert.equal(links(recovered).state, "verified");
+  assert.deepEqual(links(recovered).historical, { worker: null, parent: null });
+  assert.deepEqual(links(recovered).current, links(initial).current);
+  for (const role of ["worker", "parent"]) {
+    assert.notEqual(links(recovered).targets[role].bindingId, links(initial).targets[role].bindingId);
+  }
+  assert.deepEqual(links(board.snapshot()).targets, links(recovered).targets);
+});

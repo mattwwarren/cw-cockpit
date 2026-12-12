@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFeed } from "../cw_feed.mjs";
+import { createBoard } from "../cw-board.mjs";
 import { resolveSessionLinks } from "../cw-session-links.mjs";
 import { fakeRun, makeAttemptGates } from "./cw-captures.mjs";
 import { makeLinkCandidates } from "./cw-link-fixtures.mjs";
@@ -178,4 +179,54 @@ test("roster A to B to A rotates bindings at publications without intermediate r
   assert.equal(finalTicket.links.current.worker.cwSessionId, input.sessions[0].id);
   assert.notEqual(finalTicket.links.targets.worker.bindingId, firstBindings.worker.bindingId);
   assert.notEqual(finalTicket.links.targets.parent.bindingId, firstBindings.parent.bindingId);
+});
+
+test("roster and sessions publications use one clock sample across the expiry boundary", () => {
+  for (const expiring of ["roster", "sessions"]) {
+    for (const at of [59, 60]) {
+      const input = candidate();
+      let clock = 0;
+      let step = 0;
+      const now = () => {
+        const sampled = clock;
+        clock += step;
+        return sampled;
+      };
+      const board = createBoard({ now, intervalMs: 20 });
+      const settle = (name, settledAt) =>
+        board.settle(name, {
+          ok: true,
+          data: input[name],
+          attemptAt: settledAt,
+          settledAt,
+          okAt: settledAt,
+          error: null,
+        });
+      const pair = (settledAt) => {
+        settle("tasks", settledAt);
+        settle("peek", settledAt);
+      };
+      const links = (snapshot) => snapshot.clients[0].tickets[0].links;
+      if (expiring === "roster") pair(0);
+      else settle("sessions", 0);
+      clock = 30;
+      if (expiring === "roster") settle("sessions", 30);
+      else pair(30);
+      const first = links(board.snapshot(30));
+      assert.equal(first.state, "verified");
+
+      clock = at;
+      step = 1;
+      if (expiring === "roster") pair(58);
+      else settle("sessions", 58);
+      const published = board.snapshot(at);
+      const next = links(published);
+      assert.equal(published.roster.publishedAt, expiring === "roster" ? at : 30);
+      assert.equal(clock, at + 1);
+      assert.equal(next.state, "verified");
+      for (const role of ["worker", "parent"]) {
+        assert.equal(next.targets[role].bindingId === first.targets[role].bindingId, at < 60);
+      }
+    }
+  }
 });

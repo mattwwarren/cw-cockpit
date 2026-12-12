@@ -80,24 +80,32 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000 }) {
     const attemptAt = now();
     s.attemptAt = attemptAt;
     s.inflight = Promise.resolve()
-      .then(() => run(SOURCES[name].args))
-      .then((data) => {
-        if (!SOURCES[name].valid(data))
-          throw new Error(`unexpected payload shape from cw ${SOURCES[name].args.join(" ")}`);
-        s.data = data;
-        s.okAt = now();
-        s.error = null;
-        version += 1;
-        board.settle(name, { ok: true, data, attemptAt, settledAt: s.okAt, okAt: s.okAt, error: null });
-      })
-      .catch((err) => {
-        s.error = errMessage(err).slice(0, 300);
+      .then(async () => {
+        let data = null;
+        let error = null;
+        try {
+          data = await run(SOURCES[name].args);
+          if (!SOURCES[name].valid(data))
+            throw new Error(`unexpected payload shape from cw ${SOURCES[name].args.join(" ")}`);
+        } catch (err) {
+          error = errMessage(err).slice(0, 300);
+        }
         const settledAt = now();
-        board.settle(name, { ok: false, data: null, attemptAt, settledAt, okAt: s.okAt, error: s.error });
+        const ok = error === null;
+        s.error = error;
+        if (ok) {
+          s.data = data;
+          s.okAt = settledAt;
+          version += 1;
+        }
+        board.settle(name, { ok, data: ok ? data : null, attemptAt, settledAt, okAt: s.okAt, error });
       })
       .finally(() => {
         s.inflight = null;
       });
+    // Default reads don't await refreshes. Report projection errors once while
+    // still letting callers that await a completion handle see its rejection.
+    void s.inflight.catch((err) => console.error(`cw board publication failed for ${name}`, err));
     return s.inflight;
   }
 

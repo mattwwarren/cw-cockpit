@@ -59,7 +59,7 @@ export function createBoard({ now, intervalMs }) {
   let hasPair = false;
   /** @type {{ticketId: string, client: string, status: string, disposition: string | null}[]} */
   let terminalEvidence = [];
-  let provisionalRows = new Map();
+  /** @type {Set<string>} */
   let provisionalSuppressed = new Set();
   /** @type {Map<string, BoardTicket>} */
   let members = new Map();
@@ -128,21 +128,29 @@ export function createBoard({ now, intervalMs }) {
     return { rows: boardRows, blocked, evidence, peekBy, taskBy };
   }
 
-  /** @param {SourceName} name @param {number} [at] */
-  function sourceStale(name, at = now()) {
-    const meta = sources[name];
+  /** @param {SourceMeta} meta @param {number} at */
+  function sourceStale(meta, at) {
     return !meta.ok || meta.dataAt === null || at - meta.dataAt >= maxAgeMs;
   }
 
   /** @param {number} at */
-  function reconcile(at) {
-    const uncertain =
-      rosterState !== "paired" || sourceStale("tasks", at) || sourceStale("peek", at) || sourceStale("sessions", at);
-    const sessions = Array.isArray(selected.sessions) ? selected.sessions : [];
-    for (const [key, row] of members) {
-      if (uncertain) {
+  const rosterFresh = (at) =>
+    rosterState === "paired" && !sourceStale(sources.tasks, at) && !sourceStale(sources.peek, at);
+  /** @param {number} at */
+  const linksFresh = (at) => rosterFresh(at) && !sourceStale(sources.sessions, at);
+
+  /**
+   * @param {Map<string, BoardTicket>} rows
+   * @param {unknown} peek
+   * @param {unknown} sessions
+   * @param {boolean} fresh
+   * @param {boolean} reuseBindings
+   */
+  function reconcile(rows, peek, sessions, fresh, reuseBindings) {
+    if (!fresh) {
+      bindings.clear();
+      for (const [key, row] of rows) {
         const prior = history.get(key) ?? rolePair();
-        bindings.delete(key);
         row.links = {
           stale: true,
           state: prior.worker || prior.parent ? "stale" : "unknown",
@@ -150,18 +158,24 @@ export function createBoard({ now, intervalMs }) {
           historical: prior,
           targets: rolePair(),
         };
-        continue;
       }
+      return;
+    }
+
+    // Prepare every join before changing published links, history, or bindings.
+    let nextCounter = bindingCounter;
+    const updates = [...rows].map(([key, row]) => {
       const found = resolveSessionLinks({
         ticketId: row.ticketId,
         client: row.client,
-        peekRows: Array.isArray(selected.peek) ? selected.peek : [],
-        sessions,
+        peekRows: Array.isArray(peek) ? peek : [],
+        sessions: Array.isArray(sessions) ? sessions : [],
       });
       const current = found.current;
       /** @type {RolePair<LinkTarget>} */
       const targets = rolePair();
-      const old = bindings.get(key) ?? rolePair();
+      const old = reuseBindings ? bindings.get(key) : undefined;
+      /** @type {RolePair<Binding>} */
       const next = rolePair();
       /** @type {Role[]} */
       const roles = ["worker", "parent"];
@@ -169,116 +183,96 @@ export function createBoard({ now, intervalMs }) {
         const raw = found.targets[role];
         if (!raw) continue;
         const signature = JSON.stringify(raw.binding);
-        next[role] = old[role]?.signature === signature ? old[role].id : `${instanceId}:${++bindingCounter}`;
-        targets[role] = { surfaceRef: raw.surfaceRef, expectedSessionId: raw.expectedSessionId, bindingId: next[role] };
+        const bindingId = old?.[role]?.signature === signature ? old[role].id : `${instanceId}:${++nextCounter}`;
+        next[role] = { id: bindingId, signature };
+        targets[role] = { surfaceRef: raw.surfaceRef, expectedSessionId: raw.expectedSessionId, bindingId };
       }
-      if (next.worker || next.parent)
-        bindings.set(key, {
-          worker:
-            next.worker && found.targets.worker
-              ? { id: next.worker, signature: JSON.stringify(found.targets.worker.binding) }
-              : null,
-          parent:
-            next.parent && found.targets.parent
-              ? { id: next.parent, signature: JSON.stringify(found.targets.parent.binding) }
-              : null,
-        });
+      return { key, row, next, current, state: found.state, targets };
+    });
+    bindingCounter = nextCounter;
+    for (const { key, row, next, current, state, targets } of updates) {
+      if (next.worker || next.parent) bindings.set(key, next);
       else bindings.delete(key);
       history.set(key, {
         worker: current.worker ? { cwSessionId: current.worker.cwSessionId, label: current.worker.label } : null,
         parent: current.parent ? { cwSessionId: current.parent.cwSessionId, label: current.parent.label } : null,
       });
-      row.links = { stale: false, state: found.state, current, historical: rolePair(), targets };
+      row.links = { stale: false, state, current, historical: rolePair(), targets };
     }
   }
 
-  /** @param {SourceName} name @param {Outcome} outcome @param {boolean} [adoptData] */
-  function adoptSource(name, outcome, adoptData = true) {
-    const meta = sources[name];
-    meta.ok = outcome.ok;
-    meta.attemptAt = outcome.attemptAt;
-    meta.settledAt = outcome.settledAt;
-    meta.okAt = outcome.okAt;
-    meta.error = outcome.error;
-    if (outcome.ok && adoptData) {
-      selected[name] = outcome.data;
-      meta.dataAt = outcome.settledAt;
-    }
+  /** @param {Outcome} outcome @param {number | null} dataAt @returns {SourceMeta} */
+  function sourceMeta({ ok, attemptAt, settledAt, okAt, error }, dataAt) {
+    return { ok, attemptAt, settledAt, okAt, dataAt, stale: true, error };
   }
 
   function commitRoster() {
     const taskResult = latest.tasks;
     const peekResult = latest.peek;
     if (!taskResult || !peekResult) return;
-    const before = now();
-    reconcile(before);
-    const hadPair = hasPair;
-    const freshPair = taskResult.outcome.ok && peekResult.outcome.ok;
-    if (!hadPair && (taskResult.outcome.ok || peekResult.outcome.ok)) {
-      selected.tasks = taskResult.outcome.ok ? taskResult.outcome.data : null;
-      selected.peek = peekResult.outcome.ok ? peekResult.outcome.data : null;
+    const at = now();
+    const tasks = taskResult.outcome;
+    const peek = peekResult.outcome;
+    const complete = tasks.ok && peek.ok;
+    const partial = !hasPair && tasks.ok !== peek.ok;
+    const replace = complete || partial;
+    const nextTasks = replace ? (tasks.ok ? tasks.data : null) : selected.tasks;
+    const nextPeek = replace ? (peek.ok ? peek.data : null) : selected.peek;
+    const taskMeta = sourceMeta(tasks, replace ? (tasks.ok ? tasks.settledAt : null) : sources.tasks.dataAt);
+    const peekMeta = sourceMeta(peek, replace ? (peek.ok ? peek.settledAt : null) : sources.peek.dataAt);
+    let rows = members;
+    let evidence = terminalEvidence;
+    let suppressed = provisionalSuppressed;
+    if (complete) {
+      const built = projections(nextTasks, nextPeek);
+      rows = built.rows;
+      evidence = built.evidence;
+      suppressed = new Set();
+    } else if (partial) {
+      const incoming = projections(nextTasks, nextPeek);
+      rows = new Map(members);
+      suppressed = new Set(provisionalSuppressed);
+      for (const key of incoming.blocked) {
+        suppressed.add(key);
+        rows.delete(key);
+      }
+      for (const [key, row] of incoming.rows) {
+        if (suppressed.has(key)) continue;
+        const old = rows.get(key);
+        if (peek.ok && old?.taskBacked) {
+          rows.set(key, {
+            ...old,
+            live: row.live,
+            ageMin: row.ageMin,
+            idleMin: row.idleMin,
+            recommend: row.recommend,
+            reason: row.reason,
+            prState: row.prState,
+          });
+        } else rows.set(key, { ...row, taskBacked: tasks.ok });
+      }
+      evidence = incoming.evidence;
     }
-    adoptSource("tasks", taskResult.outcome, !hadPair || freshPair);
-    adoptSource("peek", peekResult.outcome, !hadPair || freshPair);
-    if (!hadPair && (taskResult.outcome.ok || peekResult.outcome.ok)) {
-      sources.tasks.dataAt = taskResult.outcome.ok ? taskResult.outcome.settledAt : null;
-      sources.peek.dataAt = peekResult.outcome.ok ? peekResult.outcome.settledAt : null;
+
+    const fresh = complete && ![taskMeta, peekMeta, sources.sessions].some((meta) => sourceStale(meta, at));
+    reconcile(rows, nextPeek, selected.sessions, fresh, linksFresh(at));
+    if (complete) {
+      for (const key of history.keys()) if (!rows.has(key)) history.delete(key);
+      for (const key of bindings.keys()) if (!rows.has(key)) bindings.delete(key);
     }
+    selected.tasks = nextTasks;
+    selected.peek = nextPeek;
+    sources.tasks = taskMeta;
+    sources.peek = peekMeta;
+    members = rows;
+    terminalEvidence = evidence;
+    provisionalSuppressed = suppressed;
+    rosterState = complete ? "paired" : hasPair ? "retained" : partial ? "provisional" : rosterState;
+    hasPair ||= complete;
     consumed.tasks = taskResult.sequence;
     consumed.peek = peekResult.sequence;
     sequence += 1;
-    publishedAt = now();
-    if (hadPair && !freshPair) {
-      rosterState = "retained";
-    } else if (selected.tasks !== null && selected.peek !== null) {
-      const built = projections(selected.tasks, selected.peek);
-      members = built.rows;
-      terminalEvidence = built.evidence;
-      rosterState = "paired";
-      hasPair = true;
-      provisionalRows = new Map();
-      provisionalSuppressed = new Set();
-      for (const key of [...history.keys()]) if (!members.has(key)) history.delete(key);
-      for (const key of [...bindings.keys()]) if (!members.has(key)) bindings.delete(key);
-    } else {
-      const source = taskResult.outcome.ok ? "tasks" : "peek";
-      const data = selected[source];
-      if (data !== null) {
-        const incoming = source === "tasks" ? projections(data, null) : projections(null, data);
-        const merged = new Map(provisionalRows);
-        for (const key of incoming.blocked) {
-          provisionalSuppressed.add(key);
-          merged.delete(key);
-        }
-        for (const [key, row] of incoming.rows) {
-          if (provisionalSuppressed.has(key)) continue;
-          const old = merged.get(key);
-          if (source === "peek" && old?.taskBacked) {
-            merged.set(key, {
-              ...old,
-              live: row.live,
-              ageMin: row.ageMin,
-              idleMin: row.idleMin,
-              recommend: row.recommend,
-              reason: row.reason,
-              prState: row.prState,
-            });
-          } else merged.set(key, { ...row, taskBacked: source === "tasks" || old?.taskBacked === true });
-        }
-        provisionalRows = merged;
-        members = new Map([...merged].map(([key, row]) => [key, row]));
-        if (taskResult.outcome.ok) terminalEvidence = incoming.evidence;
-        else if (peekResult.outcome.ok) terminalEvidence = [];
-        rosterState = "provisional";
-      } else if (selected.tasks !== null || selected.peek !== null) {
-        // A usable empty or terminal-only input is still a provisional
-        // publication, and total failures must retain that uncertainty state.
-        rosterState = "provisional";
-      } else {
-        rosterState = "empty";
-      }
-    }
-    reconcile(now());
+    publishedAt = at;
   }
 
   /** @param {SourceName} name @param {Outcome} outcome */
@@ -287,18 +281,24 @@ export function createBoard({ now, intervalMs }) {
       latest[name] = { sequence: ++seq[name], outcome };
       if (latest.tasks && latest.peek && latest.tasks.sequence > consumed.tasks && latest.peek.sequence > consumed.peek)
         commitRoster();
-    } else {
-      reconcile(now());
-      adoptSource(name, outcome);
-      reconcile(now());
+      return;
     }
+    const meta = sourceMeta(outcome, outcome.ok ? outcome.settledAt : sources[name].dataAt);
+    const data = outcome.ok ? outcome.data : selected[name];
+    if (name === "sessions") {
+      const at = now();
+      const fresh = rosterFresh(at) && !sourceStale(meta, at);
+      reconcile(members, selected.peek, data, fresh, linksFresh(at));
+    }
+    selected[name] = data;
+    sources[name] = meta;
   }
 
   /** @param {number} [at] */
   /** @param {number} [at] @returns {BoardSnapshot} */
   function snapshot(at = now()) {
-    for (const name of names) sources[name].stale = sourceStale(name, at);
-    reconcile(at);
+    for (const name of names) sources[name].stale = sourceStale(sources[name], at);
+    if (!linksFresh(at)) reconcile(members, null, null, false, false);
     const rows = [...members.values()].map(({ taskBacked, session, surface, ...ticket }) => ticket);
     const status = selected.status;
     // Board client rows share the legacy gate projection from the current selected status.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFeed } from "../cw_feed.mjs";
 import { captured, fakeRun, makeAttemptGates } from "./cw-captures.mjs";
+import { makeLinkCandidates } from "./cw-link-fixtures.mjs";
 
 // ---- feed (cache, in-flight guard, per-source degrade) ----
 
@@ -165,4 +166,64 @@ test("settled fast roster results reach the rail before the pair barrier", async
   gates1.status.resolve(data.status);
   gates1.sessions.resolve(data.sessions);
   await Promise.all([next.status, next.sessions]);
+});
+
+test("a board projection error preserves the preceding pair and the successful command outcomes", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const input = makeLinkCandidates();
+  const error = new Error("binding serialization failed");
+  let now = 0;
+  const gates = makeAttemptGates();
+  const { run } = fakeRun(gates.overrides);
+  const feed = createFeed({ run, now: () => now, intervalMs: 20 });
+  const arm = () => Object.fromEntries(["tasks", "peek", "status", "sessions"].map((name) => [name, gates.arm(name)]));
+  const initial = arm();
+  const starting = feed.refreshDue();
+  initial.tasks.resolve(input.tasks);
+  initial.peek.resolve([]);
+  initial.status.resolve({});
+  initial.sessions.resolve([
+    {
+      ...input.sessions[0],
+      started_at: {
+        toJSON() {
+          throw error;
+        },
+      },
+    },
+    input.sessions[1],
+  ]);
+  await Promise.all(Object.values(starting));
+  const baseline = (await feed.get()).board;
+
+  now = 20;
+  const next = arm();
+  const refreshing = feed.refreshDue();
+  next.peek.resolve(input.peek);
+  await refreshing.peek;
+  const rejected = assert.rejects(refreshing.tasks, (actual) => actual === error);
+  next.tasks.resolve(input.tasks);
+  await rejected;
+  const after = await feed.get();
+  assert.deepEqual(after.board, baseline);
+  assert.deepEqual(after.sources.tasks, { ok: true, okAt: 20, error: null });
+  assert.deepEqual(after.sources.peek, { ok: true, okAt: 20, error: null });
+  assert.equal(after.clients[0].tickets[0].session, input.sessions[0].id);
+
+  next.status.resolve({});
+  next.sessions.resolve(input.sessions);
+  await Promise.all([refreshing.status, refreshing.sessions]);
+  now = 40;
+  const retry = arm();
+  const recovering = feed.refreshDue();
+  retry.tasks.resolve(input.tasks);
+  await recovering.tasks;
+  const recovered = (await feed.get()).board;
+  assert.equal(recovered.sequence, baseline.sequence + 1);
+  assert.equal(recovered.sources.peek.attemptAt, 20);
+  assert.equal(recovered.clients[0].tickets[0].links.state, "verified");
+  retry.peek.resolve(input.peek);
+  retry.status.resolve({});
+  retry.sessions.resolve(input.sessions);
+  await Promise.all(Object.values(recovering));
 });

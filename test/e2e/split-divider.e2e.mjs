@@ -118,7 +118,14 @@ for (const orientation of ["row", "col"]) {
     await c.page.keyboard.press("Shift+Tab");
     assert.equal(await c.page.evaluate(() => document.activeElement?.getAttribute("role")), "separator");
     await divider.focus();
-    assert.match(await divider.evaluate((node) => getComputedStyle(node).boxShadow), /rgb\(/);
+    const focusPaint = await divider.evaluate((node) => {
+      const { outlineStyle, outlineWidth, outlineOffset, boxShadow } = getComputedStyle(node);
+      return { outlineStyle, outlineWidth, outlineOffset, boxShadow };
+    });
+    assert.equal(focusPaint.outlineStyle, "solid");
+    assert.ok(Number.parseFloat(focusPaint.outlineWidth) > 0);
+    assert.ok(Number.parseFloat(focusPaint.outlineOffset) < 0);
+    assert.equal(focusPaint.boxShadow, "none");
     await c.page.keyboard.press(axisKeys[1]);
     await c.page.keyboard.press(axisKeys[1]);
     const saved = Number(await divider.getAttribute("aria-valuenow"));

@@ -75,7 +75,6 @@
 }
 .divider:focus-visible {
   background: var(--panel);
-  box-shadow: inset 0 0 0 2px var(--accent);
 }
 /* one terminal pane: framed, header bar on top. Focus is shown by the accent header underline and
    the accent outer border colour only, never by anything that paints inside the terminal. */

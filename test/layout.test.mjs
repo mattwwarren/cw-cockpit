@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  clampSplitRatio,
   cleanSpec,
   dropZone,
   edgeSplit,
@@ -11,6 +12,22 @@ import {
   swapLeaves,
   unlinkLeaf,
 } from "../public/lib/layout.js";
+
+test("clampSplitRatio preserves interiors and clamps creation and restore ratios", () => {
+  assert.equal(clampSplitRatio(0.42), 0.42);
+  assert.equal(clampSplitRatio(-1), 0.05);
+  assert.equal(clampSplitRatio(2), 0.95);
+});
+
+test("clampSplitRatio uses measured minimum pane bounds and safe fallbacks", () => {
+  assert.equal(clampSplitRatio(0, 400), 0.3);
+  assert.equal(clampSplitRatio(1, 400), 0.7);
+  assert.equal(clampSplitRatio(0.43, 400), 0.43);
+  assert.equal(clampSplitRatio(0.1, 240), 0.5);
+  assert.equal(clampSplitRatio(0.1, 239), 0.5);
+  assert.equal(clampSplitRatio(Number.NaN, 400), 0.5);
+  assert.equal(clampSplitRatio(0.2, Number.POSITIVE_INFINITY), 0.5);
+});
 
 const leaf = (key) => ({ type: "leaf", pane: { key, kind: "tmux", sid: key, label: key } });
 const split = (a, b) => ({ type: "split", dir: "row", ratio: 0.5, a, b });

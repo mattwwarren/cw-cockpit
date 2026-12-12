@@ -1,23 +1,22 @@
 // Split nodes of a tab's layout tree: the DOM box, the draggable divider and ratio handling.
 import { el } from "../core/dom.js";
-import { leavesOf, swapLeaves, unlinkLeaf } from "../lib/layout.js";
+import { clampSplitRatio, leavesOf, swapLeaves, unlinkLeaf } from "../lib/layout.js";
 import { saveLayout } from "./persistence.js";
 import { refreshTab } from "./tabs.js";
 
-const MIN_PANE = 120; // px: the smallest a split child may be dragged to
 const DIVIDER = 8; // px: divider thickness (keep in sync with .divider in styles/panes.css)
 
 export function applyRatio(split) {
   // x1000 so flex-grow values always sum to >= 1 and fill the container.
   split.a.el.style.flex = `${split.ratio * 1000} 1 0px`;
   split.b.el.style.flex = `${(1 - split.ratio) * 1000} 1 0px`;
+  split.divider.setAttribute("aria-valuenow", String(Number((split.ratio * 100).toFixed(2))));
 }
 
 function setRatio(split, r) {
   const rect = split.el.getBoundingClientRect();
   const total = (split.dir === "row" ? rect.width : rect.height) - DIVIDER;
-  const min = total > 2 * MIN_PANE ? MIN_PANE / total : 0.5;
-  split.ratio = Number.isFinite(r) ? Math.min(1 - min, Math.max(min, r)) : 0.5;
+  split.ratio = clampSplitRatio(r, total);
   applyRatio(split);
 }
 
@@ -67,14 +66,17 @@ export function makeSplit(direction, ratio, a, b) {
   divider.setAttribute("role", "separator");
   divider.setAttribute("aria-orientation", direction === "row" ? "vertical" : "horizontal");
   divider.setAttribute("aria-label", "resize panes");
+  divider.setAttribute("aria-valuemin", "0");
+  divider.setAttribute("aria-valuemax", "100");
   divider.title = "drag to resize";
   divider.tabIndex = 0;
   const split = {
     type: "split",
     dir: direction,
-    ratio: Math.min(0.95, Math.max(0.05, ratio)),
+    ratio: clampSplitRatio(ratio),
     a,
     b,
+    divider,
     el: box,
     parent: null,
   };

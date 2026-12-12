@@ -21,12 +21,12 @@ import { after, before, beforeEach, test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
 import { sleep, until, waitForPrompt } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
+import { fillTerminal, measureLastRow, settleTerminal } from "./terminal-rows.mjs";
 import { pagePointOnScreen, xClick } from "./x-input.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
 const MARKER = "LAST-ROW-MARKER";
-const FILL = `clear; for i in $(seq 1 200); do echo "line $i"; done; printf '${MARKER}'`;
 // Window content heights to sweep: spans more than one terminal row height (about 18px), so every
 // remainder of (available height / row height) is hit.
 const HEIGHTS = [700, 703, 706, 709, 712, 715, 718, 721];
@@ -187,46 +187,13 @@ test("double-clicking the drag region toggles maximize; double-clicking elsewher
   await button("Maximize").waitFor();
 });
 
-/** Types the fill command into the focused terminal and waits for the marker on the last row. */
-async function fillTerminal() {
-  await c.page.keyboard.type(`${FILL}\n`);
-  await until(
-    `${MARKER} on the terminal's last row`,
-    () =>
-      c.page.evaluate(
-        (marker) =>
-          document.querySelector(".tabview.active .xterm-rows > div:last-child")?.textContent?.includes(marker) ??
-          false,
-        MARKER,
-      ),
-    15_000,
-  );
-}
-
-/** Waits until the pane's terminal geometry stops changing (resize observer + fit + redraw). */
-async function settled() {
-  const read = () =>
-    c.page.evaluate(() => {
-      const screen = document.querySelector(".tabview.active .xterm-screen")?.getBoundingClientRect();
-      return `${screen?.height}x${screen?.width}`;
-    });
-  let previous = "";
-  for (let i = 0; i < 40; i++) {
-    const now = await read();
-    if (now === previous) return;
-    previous = now;
-    await sleep(250);
-  }
-  throw new Error("terminal geometry never settled");
-}
-
 /**
  * What the page paints over the terminal, and where its last row sits, for the focused pane.
  * Painted focus indicators (outline, box-shadow, border) are rings; a ring "hits" the terminal
  * when it intersects the .xterm-screen rect without that rect lying wholly inside the ring's hole.
  */
-function measureFocusedPane() {
-  return c.page.evaluate(() => {
+async function measureFocusedPane() {
+  const paint = await c.page.evaluate(() => {
     /** @typedef {{l: number, t: number, r: number, b: number}} Box */
     const box = (/** @type {DOMRect} */ r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
     const grow = (/** @type {Box} */ q, /** @type {number} */ by) => ({
@@ -288,28 +255,10 @@ function measureFocusedPane() {
       }
     }
 
-    const host = /** @type {HTMLElement} */ (pane.querySelector(".phost"));
-    const term = /** @type {HTMLElement} */ (pane.querySelector(".xterm"));
-    const hostStyle = getComputedStyle(host);
-    const termStyle = getComputedStyle(term);
-    const hostRect = host.getBoundingClientRect();
-    const rows = [...pane.querySelectorAll(".xterm-rows > div")];
-    const last = /** @type {Element} */ (rows.at(-1)).getBoundingClientRect();
-    return {
-      hits,
-      seen,
-      lastRowBottom: last.bottom,
-      // The terminal's own box: the phost minus its border, its padding and the .xterm padding.
-      innerBottom:
-        hostRect.bottom -
-        num(hostStyle.borderBottomWidth) -
-        num(hostStyle.paddingBottom) -
-        num(termStyle.paddingBottom),
-      hostBottom: hostRect.bottom,
-      lastRowText: rows.at(-1)?.textContent ?? "",
-      screenBottom: screen.b,
-    };
+    return { hits, seen, screenBottom: screen.b };
   });
+  const pane = c.page.locator(".tabview.active .pane.focused");
+  return { ...paint, ...(await measureLastRow(pane)) };
 }
 
 test("the focus indicator stays off the terminal and its last row is fully visible at every window height", async () => {
@@ -329,10 +278,11 @@ test("the focus indicator stays off the terminal and its last row is fully visib
       ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h),
       [WIDTH, height],
     );
-    await settled();
+    const pane = c.page.locator(".tabview.active .pane.focused");
+    await settleTerminal(pane);
     await c.page.locator(".tabview.active .pane.focused .xterm").first().click();
-    await fillTerminal();
-    await settled();
+    await fillTerminal(pane, MARKER);
+    await settleTerminal(pane);
     const m = await measureFocusedPane();
     const note = `height ${height}`;
     if (m.hits.length > 0) failures.push(`${note}: painted over the terminal: ${m.hits.join("; ")}`);

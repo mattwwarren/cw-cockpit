@@ -17,6 +17,15 @@ export function serializeNode(node) {
   return { t: "s", d: node.dir, r: node.ratio, a: serializeNode(node.a), b: serializeNode(node.b) };
 }
 
+/** Clamp a split ratio to construction bounds or measured minimum-pane bounds. */
+export function clampSplitRatio(ratio, usableSpan) {
+  if (!Number.isFinite(ratio)) return 0.5;
+  if (usableSpan === undefined) return Math.min(0.95, Math.max(0.05, ratio));
+  if (!Number.isFinite(usableSpan) || usableSpan <= 240) return 0.5;
+  const min = 120 / usableSpan;
+  return Math.min(1 - min, Math.max(min, ratio));
+}
+
 // Defensive shape check: anything malformed anywhere in a tab drops that tab.
 export function cleanSpec(raw, depth = 0) {
   if (!raw || typeof raw !== "object" || depth > 12) return null;

@@ -115,6 +115,12 @@ Window chrome:
   hover underline on a path (the click is mapped to its cell, so nothing is armed on hover).
 
 Panes:
+- A split divider is a focusable `separator` named “resize panes” with a fixed 0–100 percentage
+  scale for the first pane's share. Its value follows creation, restoration, pointer resizing and
+  keyboard resizing. Left/Right resize side-by-side panes; Up/Down resize stacked panes in 3-point
+  steps, retain focus and clamp each pane to 120px when the available span permits. Pointer dragging
+  uses the same limits. The divider has a visible focus indicator and a 24px hit target
+  (`test/e2e/split-divider.e2e.mjs`, `test/layout.test.mjs`).
 - Terminals draw in the configured font and text size (config.json `appearance`); a saved change
   reaches every open terminal at once, background tabs included, and refits it, with no reload
   (`test/e2e/appearance.e2e.mjs`).
@@ -261,9 +267,6 @@ task that delivers it; that task deletes its own line when it lands. A behaviour
 not listed here is expected to hold today.
 - Touch cannot drag panes or tabs, and tab reorder has no touch route yet: pane moves have the `⋯` menu,
   but reordering a tab by touch has nothing (the tab context menu needs a right-click, Menu key or Shift+F10). Not scheduled.
-- A split's focusable divider (`role="separator"`, `tabindex="0"`) has no `aria-valuenow`, which axe reports as
-  a critical `aria-required-attr` on any page that has a split open. The axe sweeps scan no split, so the
-  allowlist stays empty; the pane and tab menu scans are scoped to `#menu`. Not scheduled.
 - macOS: the Command-key shortcuts and the native application menu are generated
   from the registry but unverified (no Mac in the loop). The Linux/Windows keys
   are covered by `test/e2e/keyboard.e2e.mjs`.

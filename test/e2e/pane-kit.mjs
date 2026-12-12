@@ -152,12 +152,18 @@ export async function tabKeys(c) {
 }
 
 /** Clicks "split right" on the focused pane, waits for the new pane and its prompt. @param {Cockpit} c */
-export async function splitRight(c) {
+async function split(c, direction) {
   const before = await paneCount(c);
-  await c.page.locator(".tabview.active .pane.focused .splitbtn[aria-label='split right']").click();
+  await c.page.locator(`.tabview.active .pane.focused .splitbtn[aria-label='split ${direction}']`).click();
   await until("the new pane", async () => (await paneCount(c)) === before + 1);
   await waitForPrompt(c);
 }
+
+/** Clicks "split right" on the focused pane, waits for its prompt. @param {Cockpit} c */
+export const splitRight = (c) => split(c, "right");
+
+/** Clicks "split down" on the focused pane, waits for its prompt. @param {Cockpit} c */
+export const splitDown = (c) => split(c, "down");
 
 /** Panes in the active tab. @param {Cockpit} c */
 export const paneCount = (c) => c.page.locator(".tabview.active .pane").count();

@@ -50,7 +50,7 @@ const PAIRS = [
   ["warn", ["bg", "panel"], TEXT_MIN, "warning text"],
   ["done", ["bg", "panel"], TEXT_MIN, "success text"],
   ["on-accent", ["accent", "warn", "bad"], TEXT_MIN, "text on accent, warning and error fills"],
-  ["line", ["bg", "panel"], UI_MIN, "structural rules and control borders"],
+  ["line", ["bg", "panel", "term-bg"], UI_MIN, "structural rules and control borders"],
   ["accent", SURFACES, UI_MIN, "focus ring and active-tab bar"],
   ["working", SURFACES, UI_MIN, "status dot: working"],
   ["idle", SURFACES, UI_MIN, "status dot: idle"],

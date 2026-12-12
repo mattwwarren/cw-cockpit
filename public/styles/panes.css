@@ -36,6 +36,7 @@
 .divider {
   flex: none;
   position: relative;
+  z-index: var(--z-raised);
   background: var(--panel);
   touch-action: none;
   user-select: none;
@@ -57,17 +58,23 @@
   position: absolute;
 }
 .divider.h::after {
-  inset: 0 -7px;
+  inset: 0 auto;
+  width: var(--target-min);
+  left: 50%;
+  transform: translateX(-50%);
 }
 .divider.v::after {
-  inset: -7px 0;
+  inset: auto 0;
+  height: var(--target-min);
+  top: 50%;
+  transform: translateY(-50%);
 }
 .divider:hover,
 .divider.drag {
   background: var(--accent);
 }
 .divider:focus-visible {
-  outline-offset: 0;
+  background: var(--panel);
 }
 /* one terminal pane: framed, header bar on top. Focus is shown by the accent header underline and
    the accent outer border colour only, never by anything that paints inside the terminal. */

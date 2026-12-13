@@ -3,6 +3,10 @@ import { execFile } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { keyOf } from "../public/lib/board/identity.js";
+import { BODY_SIZES, FIELD, tallyAnchor } from "../public/lib/board/layout.js";
+import { createBoardStep, createReplayBoardStep } from "../public/lib/board/step.js";
+import { board, clock, ticket } from "./board-fixtures.mjs";
 
 const exec = promisify(execFile);
 const entry = fileURLToPath(new URL("./replay/board-moments.mjs", import.meta.url));
@@ -53,4 +57,94 @@ test("replay output is stable across processes and row order", async () => {
   assert.equal(pose(at(11.25), "LC-1").kind, "fold");
   assert.equal(pose(at(13.5), "LC-1").kind, "unfold");
   assert.deepEqual([pose(at(13.5), "LC-1").x, pose(at(13.5), "LC-1").y, pose(at(13.5), "LC-1").px], [20, 139, 0]);
+});
+
+function overflowReplay() {
+  const time = clock();
+  const step = createReplayBoardStep({ now: time.now });
+  const capacity = FIELD.right - FIELD.left - BODY_SIZES[3] + 1;
+  const fillers = Array.from({ length: capacity }, (_, i) => ticket({ ticketId: String(i) }));
+  let sequence = 0;
+  return {
+    key: keyOf("Z", "cockpit"),
+    fillers,
+    poll(at, tickets) {
+      time.set(at);
+      sequence += 1;
+      return step.advance({ requestOrdinal: sequence, board: board({ sequence, tickets }) }).frame;
+    },
+  };
+}
+
+test("an overflow HATCH grows in place with the ticket's sprite when a slot opens", () => {
+  const { key, fillers, poll } = overflowReplay();
+  const arriving = ticket({ ticketId: "Z" });
+  poll(0, fillers);
+  const overflow = poll(1, [...fillers, arriving]);
+  assert.equal(overflow.overflow[0]?.key, key);
+  assert.equal(overflow.poses.get(key)?.visible, false);
+  assert.deepEqual([overflow.poses.get(key).spriteFrom, overflow.poses.get(key).spriteTo], [3, 3]);
+  const restored = poll(1.6, [...fillers.slice(1), arriving]);
+  const placement = restored.placements.find((p) => p.key === key);
+  const hatch = restored.poses.get(key);
+  assert.equal(hatch.kind, "hatch");
+  assert.deepEqual([hatch.x, hatch.y, hatch.px], [placement.x, placement.y, placement.px / 2]);
+  assert.deepEqual([hatch.spriteFrom, hatch.spriteTo], [placement.tier, placement.tier]);
+});
+
+test("an UNFOLD that begins in overflow uses the running tier when a slot opens", () => {
+  const { key, fillers, poll } = overflowReplay();
+  const pending = ticket({ ticketId: "Z", status: "pending" });
+  const running = ticket({ ticketId: "Z" });
+  poll(0, [pending, ...fillers]);
+  assert.equal(poll(3, [pending, ...fillers]).backlog[0]?.key, key);
+  const overflow = poll(4, [running, ...fillers]);
+  assert.equal(overflow.overflow[0]?.key, key);
+  const restored = poll(4.4, [...fillers.slice(1), running]);
+  const placement = restored.placements.find((p) => p.key === key);
+  const unfold = restored.poses.get(key);
+  assert.equal(unfold.kind, "unfold");
+  assert.equal(unfold.px, placement.px / 2);
+  assert.deepEqual([unfold.spriteFrom, unfold.spriteTo], [placement.tier, placement.tier]);
+});
+
+test("FOLD starts at zero size when it replaces a suppressed overflow EVOLVE", () => {
+  const { key, fillers, poll } = overflowReplay();
+  const pending = ticket({ ticketId: "Z", status: "pending" });
+  poll(0, [...fillers, ticket({ ticketId: "Z", stage: "plan" })]);
+  const overflow = poll(1, [...fillers, pending]);
+  assert.equal(overflow.overflow[0]?.key, key);
+  assert.equal(overflow.poses.get(key)?.kind, "evolve");
+  const folding = poll(4, [...fillers, pending]);
+  assert.equal(folding.backlog[0]?.key, key);
+  const { kind, x, y, px, visible } = folding.poses.get(key);
+  assert.deepEqual({ kind, x, y, px, visible }, { kind: "fold", ...tallyAnchor(pending.stage), visible: false });
+});
+
+test("reselecting an interaction pair restarts its lifetime without duplicating the record", () => {
+  const time = clock();
+  const step = createBoardStep({ now: time.now });
+  const poll = (sequence, stageA, stageB) =>
+    step.advance({
+      requestOrdinal: sequence,
+      board: board({
+        sequence,
+        tickets: [ticket({ ticketId: "A", stage: stageA }), ticket({ ticketId: "B", stage: stageB })],
+      }),
+    }).frame.interactions;
+  poll(1, "plan", "plan");
+  time.set(1);
+  const first = poll(2, "impl", "impl");
+  assert.equal(first.length, 1);
+  time.set(1.25);
+  assert.ok(step.sample().interactions[0].progress > 0);
+  const second = poll(3, "impl", "review");
+  assert.equal(second.length, 1);
+  assert.deepEqual(second[0].pair, first[0].pair);
+  assert.notEqual(second[0].y, first[0].y);
+  assert.equal(second[0].progress, 0);
+  time.set(1.4);
+  assert.equal(step.sample().interactions.length, 1);
+  time.set(1.65);
+  assert.deepEqual(step.sample().interactions, []);
 });

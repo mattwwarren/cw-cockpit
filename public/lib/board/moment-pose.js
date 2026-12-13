@@ -8,6 +8,7 @@ import {
   HATCH_FLASH_END,
   HATCH_FLASH_PEAK_AT,
   HOLD_WALK,
+  MOMENT_KIND,
   PULSE_BURST_MAX,
   PULSE_BURST_PEAK_AT,
   REVEAL,
@@ -22,7 +23,7 @@ const whiteoutStart = (moment) => moment.at + HOLD_WALK;
 const whiteoutEnd = (moment) => whiteoutStart(moment) + WHITEOUT;
 const revealStart = (moment) => Math.max(whiteoutEnd(moment), moment.releaseAt ?? Infinity);
 export const expired = (moment, at) =>
-  at >= (moment.kind === "evolve" ? revealStart(moment) + REVEAL : moment.at + DURATION[moment.kind]);
+  at >= (moment.kind === MOMENT_KIND.EVOLVE ? revealStart(moment) + REVEAL : moment.at + DURATION[moment.kind]);
 
 function bodyPose(moment, at, target) {
   const p = progress(at, moment.at, DURATION[moment.kind]);
@@ -31,7 +32,7 @@ function bodyPose(moment, at, target) {
     x,
     y,
     px;
-  if (moment.kind === "evolve") {
+  if (moment.kind === MOMENT_KIND.EVOLVE) {
     const walk = progress(at, moment.at, HOLD_WALK);
     x = mix(moment.from.x, target.x, walk);
     y = mix(moment.from.y, target.y, walk);
@@ -40,26 +41,21 @@ function bodyPose(moment, at, target) {
     reveal = progress(at, revealAt, REVEAL);
     flash = at >= whiteoutEnd(moment) ? 1 : progress(at, whiteoutStart(moment), WHITEOUT);
     if (at >= revealAt) flash = 1 - reveal;
-  } else if (moment.kind === "sink") {
+  } else if (moment.kind === MOMENT_KIND.SINK) {
     x = mix(moment.from.x, target.x, p);
     y = mix(moment.from.y, target.y, p);
     px = mix(moment.from.px, target.px, p);
     reveal = 1 - p;
-  } else if (moment.kind === "devolve") {
+  } else if (moment.kind === MOMENT_KIND.DEVOLVE) {
     const jolt = p * p;
     x = mix(moment.from.x, target.x, jolt);
     y = mix(moment.from.y, target.y, jolt);
     px = mix(moment.from.px, target.px, jolt);
     flash = Math.max(0, 1 - p / DEVOLVE_JOLT);
-  } else {
-    x = mix(moment.from.x, target.x, p);
-    y = mix(moment.from.y, target.y, p);
+  } else if (moment.kind === MOMENT_KIND.HATCH) {
+    x = target.x;
+    y = target.y;
     px = mix(moment.from.px, target.px, p);
-  }
-  const devolveTier = moment.kind === "devolve" ? (p < DEVOLVE_SWAP ? moment.spriteFrom : moment.spriteTo) : null;
-  const spriteFrom = devolveTier ?? moment.spriteFrom;
-  const spriteTo = moment.kind === "devolve" ? spriteFrom : moment.spriteTo;
-  if (moment.kind === "hatch") {
     flash =
       p <= 0
         ? 0
@@ -68,8 +64,16 @@ function bodyPose(moment, at, target) {
           : p < HATCH_FLASH_END
             ? 1 - (p - HATCH_FLASH_PEAK_AT) / (HATCH_FLASH_END - HATCH_FLASH_PEAK_AT)
             : 0;
+  } else {
+    x = mix(moment.from.x, target.x, p);
+    y = mix(moment.from.y, target.y, p);
+    px = mix(moment.from.px, target.px, p);
   }
-  if (moment.kind === "fold" || moment.kind === "unfold") flash = 1;
+  const swapAt = moment.at + DURATION[MOMENT_KIND.DEVOLVE] * DEVOLVE_SWAP;
+  const devolveTier = moment.kind === MOMENT_KIND.DEVOLVE ? (at < swapAt ? moment.spriteFrom : moment.spriteTo) : null;
+  const spriteFrom = devolveTier ?? moment.spriteFrom;
+  const spriteTo = devolveTier ?? moment.spriteTo;
+  if (moment.kind === MOMENT_KIND.FOLD || moment.kind === MOMENT_KIND.UNFOLD) flash = 1;
   return {
     ...identityOf(moment),
     kind: moment.kind,
@@ -86,7 +90,7 @@ function bodyPose(moment, at, target) {
     ringBurst: moment.pulse
       ? PULSE_BURST_MAX * (p < PULSE_BURST_PEAK_AT ? p / PULSE_BURST_PEAK_AT : (1 - p) / (1 - PULSE_BURST_PEAK_AT))
       : 0,
-    ringOverride: moment.kind === "devolve" && at < moment.at + RING_OVERRIDE ? CONDITIONS.CRITICAL : null,
+    ringOverride: moment.kind === MOMENT_KIND.DEVOLVE && at < moment.at + RING_OVERRIDE ? CONDITIONS.CRITICAL : null,
     visible: px > 0,
   };
 }
@@ -97,8 +101,8 @@ export function sampleBody(moment, at, placement) {
 }
 
 export function samplePulse(moment, at) {
-  if (!moment || at >= moment.at + DURATION.pulse) return null;
-  const p = progress(at, moment.at, DURATION.pulse);
+  if (!moment || at >= moment.at + DURATION[MOMENT_KIND.PULSE]) return null;
+  const p = progress(at, moment.at, DURATION[MOMENT_KIND.PULSE]);
   return {
     ringFrom: moment.fromCondition,
     ringTo: moment.toCondition,
@@ -116,7 +120,7 @@ export function makePose(identity, body, pulse, placement, ticket) {
   if (!body)
     return {
       ...identity,
-      kind: "pulse",
+      kind: MOMENT_KIND.PULSE,
       x: placement.x,
       y: placement.y,
       px: placement.px,

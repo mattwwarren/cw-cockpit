@@ -196,32 +196,37 @@ test("DEVOLVE uses its jolt, critical window, and half-duration hard swap", () =
   assert.equal(step.sample().poses.get(key), undefined);
 });
 
-test("an interrupted DEVOLVE carries its current placement geometry and pre-swap sprite into EVOLVE", () => {
-  const time = clock(0);
-  const step = createBoardStep({ now: time.now });
-  const key = keyOf("63", "cockpit");
-  const egg = ticket({ stage: "plan", status: "pending" });
-  step.advance({ requestOrdinal: 1, board: board({ tickets: [ticket()] }) });
-  time.set(1);
-  const devolving = step.advance({ requestOrdinal: 2, board: board({ sequence: 2, tickets: [egg] }) });
-  time.set(1.2);
-  const neighbor = ticket({ ticketId: "01", stage: "plan", status: "pending" });
-  const repacked = step.advance({ requestOrdinal: 3, board: board({ sequence: 3, tickets: [egg, neighbor] }) });
-  assert.notEqual(repacked.frame.placements.find((p) => p.key === key).x, devolving.frame.placements[0].x);
-  time.set(1.6);
-  const outgoing = step.sample().poses.get(key);
-  assert.equal(outgoing.kind, "devolve");
-  assert.equal(outgoing.spriteTo, 3);
-  assert.notEqual(outgoing.x, devolving.frame.placements[0].x);
-  const replaced = step.advance({
-    requestOrdinal: 4,
-    board: board({ sequence: 4, tickets: [ticket({ status: "pending" }), neighbor] }),
+for (const [interruptAt, tier] of [
+  [3.7, 3],
+  [3.8, 0],
+]) {
+  test(`DEVOLVE interrupted at ${interruptAt}s carries its sampled geometry and sprite into EVOLVE`, () => {
+    const time = clock(0);
+    const step = createBoardStep({ now: time.now });
+    const key = keyOf("63", "cockpit");
+    const egg = ticket({ stage: "plan", status: "pending" });
+    step.advance({ requestOrdinal: 1, board: board({ tickets: [ticket()] }) });
+    time.set(3.1);
+    const devolving = step.advance({ requestOrdinal: 2, board: board({ sequence: 2, tickets: [egg] }) });
+    time.set(3.3);
+    const neighbor = ticket({ ticketId: "01", stage: "plan", status: "pending" });
+    const repacked = step.advance({ requestOrdinal: 3, board: board({ sequence: 3, tickets: [egg, neighbor] }) });
+    assert.notEqual(repacked.frame.placements.find((p) => p.key === key).x, devolving.frame.placements[0].x);
+    time.set(interruptAt);
+    const outgoing = step.sample().poses.get(key);
+    assert.equal(outgoing.kind, "devolve");
+    assert.deepEqual([outgoing.spriteFrom, outgoing.spriteTo], [tier, tier]);
+    assert.notEqual(outgoing.x, devolving.frame.placements[0].x);
+    const replaced = step.advance({
+      requestOrdinal: 4,
+      board: board({ sequence: 4, tickets: [ticket({ status: "pending" }), neighbor] }),
+    });
+    const incoming = replaced.frame.poses.get(key);
+    assert.equal(incoming.kind, "evolve");
+    assert.deepEqual(geometry(incoming), geometry(outgoing));
+    assert.equal(incoming.spriteFrom, outgoing.spriteTo);
   });
-  const incoming = replaced.frame.poses.get(key);
-  assert.equal(incoming.kind, "evolve");
-  assert.deepEqual(geometry(incoming), geometry(outgoing));
-  assert.equal(incoming.spriteFrom, outgoing.spriteTo);
-});
+}
 
 test("condition pulses remain private without a body or placement and expire on their own clock", () => {
   const time = clock(0);

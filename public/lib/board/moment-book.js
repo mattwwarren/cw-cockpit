@@ -1,23 +1,24 @@
 import { EVENT_TYPE } from "./diff.js";
 import { compareTuple, identityOf, keyOf, ticketOrder } from "./identity.js";
 import { createInteraction, readInteractions } from "./moment-interaction.js";
-import { DURATION, LIVE_STATUS } from "./moment-model.js";
+import { DURATION, LIVE_STATUS, MOMENT_KIND } from "./moment-model.js";
 import { expired, makePose, sampleBody, samplePulse } from "./moment-pose.js";
 import { backlogBody, makeBody } from "./moment-transition.js";
 
 export function createMomentBook() {
   const bodies = new Map(),
-    pulses = new Map();
-  let interactions = [];
+    pulses = new Map(),
+    interactions = new Map();
   function clear() {
     bodies.clear();
     pulses.clear();
-    interactions = [];
+    interactions.clear();
   }
   function advance(transition, at) {
     for (const [key, body] of bodies) if (expired(body, at)) bodies.delete(key);
-    for (const [key, pulse] of pulses) if (at >= pulse.at + DURATION.pulse) pulses.delete(key);
-    interactions = interactions.filter((x) => at < x.at + DURATION.interaction);
+    for (const [key, pulse] of pulses) if (at >= pulse.at + DURATION[MOMENT_KIND.PULSE]) pulses.delete(key);
+    for (const [key, interaction] of interactions)
+      if (at >= interaction.at + DURATION.interaction) interactions.delete(key);
     const previous = new Map(transition.previousPlacements.map((x) => [x.key, x]));
     const current = new Map(transition.currentPlacements.map((x) => [x.key, x]));
     const claimed = new Set();
@@ -51,7 +52,8 @@ export function createMomentBook() {
             compareTuple([a.ticketId, a.client], [b.ticketId, b.client]),
         );
       if (candidates.length) {
-        interactions.push(createInteraction(event, candidates[0], origin, candidates[0], at));
+        const interaction = createInteraction(event, candidates[0], origin, candidates[0], at);
+        interactions.set(JSON.stringify(interaction.pair), interaction);
         break;
       }
     }
@@ -64,9 +66,9 @@ export function createMomentBook() {
       const placement = current.get(key);
       const active = bodies.get(key);
       if (!beforeBacklog.has(key) && afterBacklog.has(key))
-        bodies.set(key, backlogBody("fold", row, at, prior, placement, active));
+        bodies.set(key, backlogBody(MOMENT_KIND.FOLD, row, at, prior, active));
       else if (beforeBacklog.has(key) && !afterBacklog.has(key) && row.status === LIVE_STATUS)
-        bodies.set(key, backlogBody("unfold", row, at, prior, placement, active));
+        bodies.set(key, backlogBody(MOMENT_KIND.UNFOLD, row, at, prior, active));
       else if (
         !active &&
         prior &&
@@ -75,7 +77,7 @@ export function createMomentBook() {
       ) {
         bodies.set(key, {
           ...identityOf(row),
-          kind: "shift",
+          kind: MOMENT_KIND.SHIFT,
           at,
           from: { x: prior.x, y: prior.y, px: prior.px },
           spriteFrom: prior.tier,
@@ -88,7 +90,7 @@ export function createMomentBook() {
     for (const row of transition.current.tickets)
       if (row.status === LIVE_STATUS) {
         const body = bodies.get(keyOf(row.ticketId, row.client));
-        if (body?.kind === "evolve" && body.releaseAt === null) body.releaseAt = at;
+        if (body?.kind === MOMENT_KIND.EVOLVE && body.releaseAt === null) body.releaseAt = at;
       }
   }
   function read(at, placements, tickets) {
@@ -117,7 +119,7 @@ export function createMomentBook() {
     const lookup = new Map(frozenPoses.map((pose) => [pose.key, pose]));
     return {
       poses: Object.freeze({ get: (key) => lookup.get(key), values: () => frozenPoses }),
-      interactions: readInteractions(interactions, at),
+      interactions: readInteractions(interactions.values(), at),
     };
   }
   return { advance, clear, read };

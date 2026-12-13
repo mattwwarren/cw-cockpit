@@ -2,7 +2,7 @@ import { EVENT_TYPE } from "./diff.js";
 import { COMPLETED, renderTier } from "./evolution.js";
 import { identityOf } from "./identity.js";
 import { FIELD, tallyAnchor } from "./layout.js";
-import { CONDITIONS } from "./moment-model.js";
+import { CONDITIONS, MOMENT_KIND } from "./moment-model.js";
 import { sampleBody } from "./moment-pose.js";
 
 const geometry = ({ x, y, px }) => ({ x, y, px });
@@ -20,7 +20,7 @@ export function makeBody(event, transition, at, prior, placement, active) {
     const completed = event.terminalStatus === COMPLETED;
     return {
       ...common,
-      kind: completed ? "ascend" : "sink",
+      kind: completed ? MOMENT_KIND.ASCEND : MOMENT_KIND.SINK,
       from,
       frozenTarget: completed ? { x: from.x, y: FIELD.top, px: 8 } : { ...from, y: from.y + 6 },
       spriteFrom: event.tier,
@@ -32,7 +32,7 @@ export function makeBody(event, transition, at, prior, placement, active) {
   if (event.type === EVENT_TYPE.EVOLVED || event.type === EVENT_TYPE.DEVOLVED) {
     return {
       ...common,
-      kind: event.type === EVENT_TYPE.EVOLVED ? "evolve" : "devolve",
+      kind: event.type === EVENT_TYPE.EVOLVED ? MOMENT_KIND.EVOLVE : MOMENT_KIND.DEVOLVE,
       from: geometry(start),
       spriteFrom: resumed?.spriteTo ?? renderTier({ stage: event.fromStage, status: currentTicket?.status }),
       spriteTo: renderTier({ stage: event.toStage, status: currentTicket?.status }),
@@ -40,22 +40,26 @@ export function makeBody(event, transition, at, prior, placement, active) {
   }
   if (event.type === EVENT_TYPE.APPEARED) {
     const destination = placement ?? start;
+    const tier = renderTier(currentTicket);
     return {
       ...common,
-      kind: "hatch",
+      kind: MOMENT_KIND.HATCH,
       from: { x: destination.x, y: destination.y, px: 0 },
-      spriteFrom: 0,
-      spriteTo: placement?.tier ?? resumed?.spriteTo ?? prior?.tier ?? 0,
+      spriteFrom: tier,
+      spriteTo: tier,
     };
   }
   return null;
 }
-export function backlogBody(kind, ticket, at, prior, placement, active) {
+export function backlogBody(kind, ticket, at, prior, active) {
   const anchor = tallyAnchor(ticket.stage);
-  const resumed = sampleBody(active, at, prior);
-  const folding = kind === "fold";
+  const folding = kind === MOMENT_KIND.FOLD;
+  const pose = sampleBody(active, at, prior);
+  // Without a placement, only a prior fold can still be drawn for a ticket entering backlog.
+  const resumed = !folding || prior || (pose?.kind === MOMENT_KIND.FOLD && pose.visible) ? pose : null;
   const from = resumed ?? (folding ? prior : null) ?? anchor;
-  const spriteFrom = resumed?.spriteTo ?? (folding ? prior : placement)?.tier ?? 0;
+  const tier = renderTier(ticket);
+  const spriteFrom = resumed?.spriteTo ?? (folding ? prior?.tier : null) ?? tier;
   return {
     ...identityOf(ticket),
     kind,
@@ -63,7 +67,7 @@ export function backlogBody(kind, ticket, at, prior, placement, active) {
     from: geometry(from),
     frozenTarget: folding ? anchor : undefined,
     spriteFrom,
-    spriteTo: folding ? spriteFrom : (placement?.tier ?? spriteFrom),
+    spriteTo: folding ? spriteFrom : tier,
     condition: ticket.condition,
     releaseAt: null,
   };

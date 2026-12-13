@@ -18,7 +18,7 @@ export function createInteraction(a, b, pa, pb, at) {
   };
 }
 export function readInteractions(items, at) {
-  return items
+  return [...items]
     .filter((x) => at < x.at + DURATION.interaction)
     .map(({ pair, x, y, at: start }) => ({
       pair: pair.map((tuple) => [...tuple]),

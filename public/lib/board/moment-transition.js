@@ -2,99 +2,68 @@ import { EVENT_TYPE } from "./diff.js";
 import { COMPLETED, renderTier } from "./evolution.js";
 import { identityOf } from "./identity.js";
 import { FIELD, tallyAnchor } from "./layout.js";
+import { CONDITIONS } from "./moment-model.js";
+import { sampleBody } from "./moment-pose.js";
 
-const byKey = (rows) => new Map(rows.map((x) => [x.key, x]));
-export function startGeometry(key, previous, current, active, at, sampleBody) {
-  const pose = active && sampleBody(active, at, active.target ?? previous.get(key) ?? active.from);
-  if (pose) return { x: pose.x, y: pose.y, px: pose.px, tier: pose.spriteTo };
-  const p = previous.get(key) ?? current.get(key);
-  return p ? { x: p.x, y: p.y, px: p.px, tier: p.tier } : { x: 0, y: 0, px: 0, tier: 0 };
-}
-export function makeBody(event, transition, at, active, sampleBody) {
-  const previous = byKey(transition.previousPlacements),
-    current = byKey(transition.currentPlacements);
-  const identity = identityOf(event),
-    currentTicket = transition.current.tickets.find((t) => t.key === event.key);
-  const start = startGeometry(event.key, previous, current, active, at, sampleBody);
-  const destination = current.get(event.key) ?? start;
+const geometry = ({ x, y, px }) => ({ x, y, px });
+export function makeBody(event, transition, at, prior, placement, active) {
+  const currentTicket = transition.current.tickets.find((t) => t.key === event.key);
   const common = {
-    ...identity,
+    ...identityOf(event),
     at,
-    from: { x: start.x, y: start.y, px: start.px },
-    target: destination,
-    spriteFrom: start.tier,
-    spriteTo: destination.tier,
-    condition: currentTicket?.condition ?? "content",
+    condition: currentTicket?.condition ?? CONDITIONS.CONTENT,
     releaseAt: null,
   };
-  if (event.type === EVENT_TYPE.EVOLVED || event.type === EVENT_TYPE.DEVOLVED) {
-    const kind = event.type === EVENT_TYPE.EVOLVED ? "evolve" : "devolve";
+  if (event.type === EVENT_TYPE.DEPARTED) {
+    if (!prior) return null;
+    const from = geometry(prior);
+    const completed = event.terminalStatus === COMPLETED;
     return {
       ...common,
-      kind,
-      spriteFrom: renderTier({ stage: event.fromStage, status: currentTicket?.status }),
-      spriteTo: renderTier({ stage: event.toStage, status: currentTicket?.status }),
-      endAt: at + (kind === "evolve" ? 2 : 1.4),
-    };
-  }
-  if (event.type === EVENT_TYPE.APPEARED) {
-    return {
-      ...common,
-      kind: "hatch",
-      endAt: at + 1.2,
-      from: { x: destination.x, y: destination.y, px: 0 },
-      spriteFrom: 0,
-      spriteTo: destination.tier,
-    };
-  }
-  if (event.type === EVENT_TYPE.DEPARTED && previous.has(event.key)) {
-    common.from = { x: previous.get(event.key).x, y: previous.get(event.key).y, px: previous.get(event.key).px };
-    common.target =
-      event.terminalStatus === COMPLETED
-        ? { x: common.from.x, y: FIELD.top, px: 8 }
-        : { x: common.from.x, y: common.from.y + 6, px: common.from.px };
-    const kind = event.terminalStatus === COMPLETED ? "ascend" : "sink";
-    return {
-      ...common,
-      kind,
-      endAt: at + (kind === "ascend" ? 2 : 1),
+      kind: completed ? "ascend" : "sink",
+      from,
+      frozenTarget: completed ? { x: from.x, y: FIELD.top, px: 8 } : { ...from, y: from.y + 6 },
       spriteFrom: event.tier,
       spriteTo: event.tier,
     };
   }
+  const resumed = sampleBody(active, at, prior);
+  const start = resumed ?? prior ?? placement ?? { x: 0, y: 0, px: 0 };
+  if (event.type === EVENT_TYPE.EVOLVED || event.type === EVENT_TYPE.DEVOLVED) {
+    return {
+      ...common,
+      kind: event.type === EVENT_TYPE.EVOLVED ? "evolve" : "devolve",
+      from: geometry(start),
+      spriteFrom: resumed?.spriteTo ?? renderTier({ stage: event.fromStage, status: currentTicket?.status }),
+      spriteTo: renderTier({ stage: event.toStage, status: currentTicket?.status }),
+    };
+  }
+  if (event.type === EVENT_TYPE.APPEARED) {
+    const destination = placement ?? start;
+    return {
+      ...common,
+      kind: "hatch",
+      from: { x: destination.x, y: destination.y, px: 0 },
+      spriteFrom: 0,
+      spriteTo: placement?.tier ?? resumed?.spriteTo ?? prior?.tier ?? 0,
+    };
+  }
   return null;
 }
-export function backlogBody(identity, kind, ticket, at, placement, active, sampleBody) {
+export function backlogBody(kind, ticket, at, prior, placement, active) {
   const anchor = tallyAnchor(ticket.stage);
-  if (kind === "fold")
-    return {
-      ...identity,
-      kind,
-      at,
-      endAt: at + 0.6,
-      from: placement ? { x: placement.x, y: placement.y, px: placement.px } : anchor,
-      target: anchor,
-      spriteFrom: placement?.tier ?? 0,
-      spriteTo: placement?.tier ?? 0,
-      condition: ticket.condition,
-      releaseAt: null,
-    };
-  let from = anchor;
-  let spriteFrom = placement?.tier ?? 0;
-  const pose = active && sampleBody(active, at, active.target);
-  if (pose) {
-    from = { x: pose.x, y: pose.y, px: pose.px };
-    spriteFrom = pose.spriteTo;
-  }
+  const resumed = sampleBody(active, at, prior);
+  const folding = kind === "fold";
+  const from = resumed ?? (folding ? prior : null) ?? anchor;
+  const spriteFrom = resumed?.spriteTo ?? (folding ? prior : placement)?.tier ?? 0;
   return {
-    ...identity,
-    kind: "unfold",
+    ...identityOf(ticket),
+    kind,
     at,
-    endAt: at + 0.8,
-    from,
-    target: placement ?? from,
+    from: geometry(from),
+    frozenTarget: folding ? anchor : undefined,
     spriteFrom,
-    spriteTo: placement?.tier ?? spriteFrom,
+    spriteTo: folding ? spriteFrom : (placement?.tier ?? spriteFrom),
     condition: ticket.condition,
     releaseAt: null,
   };

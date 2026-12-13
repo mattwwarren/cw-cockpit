@@ -1,7 +1,7 @@
 import { EVENT_TYPE } from "./diff.js";
 import { compareTuple, identityOf, keyOf, ticketOrder } from "./identity.js";
 import { createInteraction, readInteractions } from "./moment-interaction.js";
-import { DURATION, HOLD_WALK, REVEAL, WHITEOUT } from "./moment-model.js";
+import { DURATION, LIVE_STATUS } from "./moment-model.js";
 import { expired, makePose, sampleBody, samplePulse } from "./moment-pose.js";
 import { backlogBody, makeBody } from "./moment-transition.js";
 
@@ -15,14 +15,7 @@ export function createMomentBook() {
     interactions = [];
   }
   function advance(transition, at) {
-    for (const [key, body] of bodies)
-      if (
-        expired(body, at) ||
-        (body.kind === "evolve" &&
-          body.releaseAt !== null &&
-          at >= Math.max(body.at + HOLD_WALK + WHITEOUT, body.releaseAt) + REVEAL)
-      )
-        bodies.delete(key);
+    for (const [key, body] of bodies) if (expired(body, at)) bodies.delete(key);
     for (const [key, pulse] of pulses) if (at >= pulse.at + DURATION.pulse) pulses.delete(key);
     interactions = interactions.filter((x) => at < x.at + DURATION.interaction);
     const previous = new Map(transition.previousPlacements.map((x) => [x.key, x]));
@@ -33,11 +26,18 @@ export function createMomentBook() {
         pulses.set(event.key, { at, fromCondition: event.fromCondition, toCondition: event.toCondition });
         continue;
       }
-      const body = makeBody(event, transition, at, bodies.get(event.key), sampleBody);
+      const body = makeBody(
+        event,
+        transition,
+        at,
+        previous.get(event.key),
+        current.get(event.key),
+        bodies.get(event.key),
+      );
       if (body) {
         bodies.set(event.key, body);
         claimed.add(event.key);
-      }
+      } else if (event.type === EVENT_TYPE.DEPARTED) bodies.delete(event.key);
     }
     for (const event of transition.events.filter((x) => x.type === EVENT_TYPE.EVOLVED).sort(ticketOrder)) {
       const origin = previous.get(event.key);
@@ -60,34 +60,33 @@ export function createMomentBook() {
     for (const row of transition.current.tickets) {
       const key = keyOf(row.ticketId, row.client);
       if (claimed.has(key)) continue;
+      const prior = previous.get(key);
+      const placement = current.get(key);
+      const active = bodies.get(key);
       if (!beforeBacklog.has(key) && afterBacklog.has(key))
-        bodies.set(key, backlogBody(identityOf(row), "fold", row, at, previous.get(key), bodies.get(key), sampleBody));
-      else if (beforeBacklog.has(key) && !afterBacklog.has(key) && row.status === "running")
-        bodies.set(key, backlogBody(identityOf(row), "unfold", row, at, current.get(key), bodies.get(key), sampleBody));
+        bodies.set(key, backlogBody("fold", row, at, prior, placement, active));
+      else if (beforeBacklog.has(key) && !afterBacklog.has(key) && row.status === LIVE_STATUS)
+        bodies.set(key, backlogBody("unfold", row, at, prior, placement, active));
       else if (
-        !bodies.has(key) &&
-        previous.has(key) &&
-        current.has(key) &&
-        (previous.get(key).x !== current.get(key).x ||
-          previous.get(key).y !== current.get(key).y ||
-          previous.get(key).px !== current.get(key).px)
+        !active &&
+        prior &&
+        placement &&
+        (prior.x !== placement.x || prior.y !== placement.y || prior.px !== placement.px)
       ) {
         bodies.set(key, {
           ...identityOf(row),
           kind: "shift",
           at,
-          endAt: at + 0.5,
-          from: { x: previous.get(key).x, y: previous.get(key).y, px: previous.get(key).px },
-          target: current.get(key),
-          spriteFrom: previous.get(key).tier,
-          spriteTo: current.get(key).tier,
+          from: { x: prior.x, y: prior.y, px: prior.px },
+          spriteFrom: prior.tier,
+          spriteTo: placement.tier,
           condition: row.condition,
           releaseAt: null,
         });
       }
     }
     for (const row of transition.current.tickets)
-      if (row.status === "running") {
+      if (row.status === LIVE_STATUS) {
         const body = bodies.get(keyOf(row.ticketId, row.client));
         if (body?.kind === "evolve" && body.releaseAt === null) body.releaseAt = at;
       }
@@ -98,9 +97,9 @@ export function createMomentBook() {
     const keys = new Set([...bodies.keys(), ...pulses.keys(), ...placementByKey.keys()]);
     const poses = [];
     for (const key of keys) {
-      const body = sampleBody(bodies.get(key), at, placementByKey.get(key) ?? bodies.get(key)?.target);
-      const pulse = samplePulse(pulses.get(key), at);
       const placement = placementByKey.get(key);
+      const body = sampleBody(bodies.get(key), at, placement);
+      const pulse = samplePulse(pulses.get(key), at);
       const pose = makePose(
         identityOf({
           ticketId: ticketByKey.get(key)?.ticketId ?? JSON.parse(key)[0],

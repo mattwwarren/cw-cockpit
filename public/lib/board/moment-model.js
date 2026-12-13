@@ -21,4 +21,4 @@ export const PULSE_BURST_MAX = 1.3;
 export const HATCH_FLASH_PEAK_AT = 0.15;
 export const HATCH_FLASH_END = 0.4;
 export const LIVE_STATUS = "running";
-export const CONDITIONS = Object.freeze(["content", "dozing", "sleeping", "agitated", "critical"]);
+export const CONDITIONS = Object.freeze({ CONTENT: "content", CRITICAL: "critical" });

@@ -1,10 +1,11 @@
+import { STAGE_ORDER } from "./evolution.js";
 import { geometryOrder, keyOf, ticketOrder } from "./identity.js";
+import { WAIT_KIND } from "./waiting.js";
 
 export const FIELD = Object.freeze({ left: 40, right: 640, top: 40, bottom: 318 });
 export const BAND_TOPS = Object.freeze([288, 255, 216, 168, 111, 40]);
 export const BAND_BOTTOMS = Object.freeze([318, 288, 255, 216, 168, 111]);
 export const BODY_SIZES = Object.freeze([14, 19, 26, 34, 43, 54]);
-const tiers = ["harden", "plan", "impl", "review", "finalize"];
 const identity = (t) => ({ key: keyOf(t.ticketId, t.client), ticketId: t.ticketId, client: t.client });
 const mingle = (index, count, room) => {
   if (count < 2 || room <= 0) return 0;
@@ -22,7 +23,7 @@ export function layoutFrame(tickets, waitByKey, clients = []) {
   const grouped = Array.from({ length: 6 }, () => []);
   for (const ticket of tickets) {
     const wait = waitByKey.get(keyOf(ticket.ticketId, ticket.client));
-    if (wait?.kind === "backlog") backlog.push(identity(ticket));
+    if (wait?.kind === WAIT_KIND.BACKLOG) backlog.push(identity(ticket));
     else grouped[ticket.tier].push(ticket);
   }
   backlog.sort(ticketOrder);
@@ -51,12 +52,12 @@ export function layoutFrame(tickets, waitByKey, clients = []) {
   );
   const cell = Math.max(1, Math.floor(600 / Math.max(1, orderedClients.length)));
   const rosterStrip = orderedClients.map((c, i) => ({ name: c.name, centerX: 40 + i * cell + Math.floor(cell / 2) }));
-  const tallies = tiers
+  const tallies = STAGE_ORDER.slice(1)
     .map((stage) => {
       const hits = backlog.filter((row) =>
         tickets.some((t) => t.ticketId === row.ticketId && t.client === row.client && t.stage === stage),
       );
-      return { stage, count: hits.length, tickets: hits };
+      return { stage, count: hits.length, tickets: hits.sort(geometryOrder) };
     })
     .filter((x) => x.count > 0);
   return { placements, overflow, backlog, rosterStrip, tallies };
@@ -77,5 +78,5 @@ export function rosterClientAt(frame, x) {
 export function tallyAt(frame, x, y) {
   if (!(0 <= x && x < 40)) return [];
   const i = BAND_TOPS.findIndex((top, index) => top <= y && y < BAND_BOTTOMS[index]);
-  return i <= 0 ? [] : (frame.tallies.find((t) => t.stage === tiers[i - 1])?.tickets ?? []);
+  return i <= 0 ? [] : (frame.tallies.find((t) => t.stage === STAGE_ORDER[i])?.tickets ?? []);
 }

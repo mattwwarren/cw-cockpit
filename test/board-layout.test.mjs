@@ -32,8 +32,8 @@ test("crowded finalize placements expose stable overflow and half-open hit testi
 
 test("normal placement order is stable and tally lookup returns stage waiters", () => {
   const tickets = [
-    ticket({ ticketId: "b", client: "z", status: "pending", stage: "impl", tier: 3 }),
-    ticket({ ticketId: "a", client: "a", status: "pending", stage: "impl", tier: 3 }),
+    ticket({ ticketId: "a", client: "z", status: "pending", stage: "impl", tier: 3 }),
+    ticket({ ticketId: "b", client: "a", status: "pending", stage: "impl", tier: 3 }),
   ];
   const wait = new Map(tickets.map((t) => [t.key, { kind: "backlog", since: 0 }]));
   const frame = layoutFrame(tickets, { get: (key) => wait.get(key) }, [{ name: "z" }, { name: "a" }]);
@@ -44,16 +44,16 @@ test("normal placement order is stable and tally lookup returns stage waiters", 
   );
   assert.deepEqual(
     frame.tallies[0].tickets.map((x) => x.ticketId),
-    ["a", "b"],
+    ["b", "a"],
   );
   assert.deepEqual(
     tallyAt(frame, 20, 180).map((x) => x.ticketId),
-    ["a", "b"],
+    ["b", "a"],
   );
   const visible = layoutFrame(tickets, { get: () => undefined }, []);
   assert.deepEqual(
     visible.placements.map((p) => p.ticketId),
-    ["a", "b"],
+    ["b", "a"],
   );
   assert.deepEqual(
     visible.placements.map((p) => p.x),

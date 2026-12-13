@@ -20,6 +20,11 @@ test("pending egg tiers, raw ghost tiers and wear", () => {
   assert.equal(evolveTicket(ticket({ attempts: 8 })).wear, 8);
 });
 
+test("evolved ticket identity is derived from the ticket ID and client", () => {
+  const evolved = evolveTicket({ ...ticket(), ticketId: "new" });
+  assert.equal(evolved.key, '["new","cockpit"]');
+});
+
 test("diff orders appeared, departed and persisting events with raw stage changes", () => {
   const prev = {
     tickets: [

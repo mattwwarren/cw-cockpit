@@ -1,3 +1,4 @@
+import { EVENT_TYPE } from "./diff.js";
 import { keyOf, ticketOrder } from "./identity.js";
 
 export function createLegendRoll(ttl = 90) {
@@ -5,7 +6,7 @@ export function createLegendRoll(ttl = 90) {
   function commit(events, previousPlacements, now) {
     const xByKey = new Map(previousPlacements.map((p) => [p.key, p.x]));
     for (const event of events) {
-      if (event.type !== "departed" || event.terminalStatus !== "completed") continue;
+      if (event.type !== EVENT_TYPE.DEPARTED || event.terminalStatus !== "completed") continue;
       const key = keyOf(event.ticketId, event.client);
       if (!entries.has(key))
         entries.set(key, {

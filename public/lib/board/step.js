@@ -2,7 +2,7 @@ import { diffSnapshots } from "./diff.js";
 import { keyOf } from "./identity.js";
 import { layoutFrame } from "./layout.js";
 import { createLegendRoll } from "./legend.js";
-import { adaptBoard } from "./snapshot.js";
+import { adaptBoard, FRESHNESS } from "./snapshot.js";
 import { createWaitLedger, validateTick, waitThreshold } from "./waiting.js";
 
 const frozenWaitMap = (entries) => {
@@ -73,7 +73,7 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
       connection,
       transportError,
       display,
-      ruleGeneration: committed?.generation ?? null,
+      ruleGeneration: committed ? { ...committed.generation } : null,
       ...field,
       waitByKey,
       legends: legends.read(at),
@@ -113,7 +113,7 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
     transportError = null;
     acceptedGeneration = generation;
     acceptedDisplay = display;
-    if (display.freshness !== "fresh") {
+    if (display.freshness !== FRESHNESS.FRESH) {
       broken = true;
       const result = buildFrame(at);
       return { kind: "metadata-only", frame: result, transition: null };

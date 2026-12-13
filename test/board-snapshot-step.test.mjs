@@ -121,6 +121,18 @@ test("step commits baselines once, ignores cached reads and keeps read-only wait
   assert.deepEqual(first.frame.waitByKey.get(key), { kind: "transit", since: 0 });
 });
 
+test("mutating a returned rule generation cannot break continuity", () => {
+  const time = clock();
+  const step = createBoardStep({ now: time.now });
+  const first = step.advance({ requestOrdinal: 1, board: board() });
+  Reflect.set(first.frame.ruleGeneration, "sequence", 99);
+
+  const next = step.advance({ requestOrdinal: 2, board: board({ sequence: 2 }) });
+  assert.equal(next.kind, "transition");
+  assert.equal(next.transition.previous.generation.sequence, 1);
+  assert.equal(next.frame.ruleGeneration.sequence, 2);
+});
+
 test("expired same-sequence projection does not reuse a mismatched settled wait", () => {
   const time = clock(0),
     step = createBoardStep({ now: time.now });

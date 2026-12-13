@@ -1,4 +1,7 @@
+import { isEgg } from "./evolution.js";
 import { keyOf, ticketOrder } from "./identity.js";
+
+export const WAIT_KIND = Object.freeze({ NONE: "none", EGG: "egg", TRANSIT: "transit", BACKLOG: "backlog" });
 
 export const DEFAULT_TRANSIT_SECONDS = 150;
 export const waitThreshold = (tickSeconds = 30) => Math.max(DEFAULT_TRANSIT_SECONDS, tickSeconds + 1);
@@ -20,17 +23,18 @@ export function createWaitLedger() {
     for (const ticket of tickets) {
       const key = keyOf(ticket.ticketId, ticket.client);
       let since = null;
-      let kind = "none";
+      /** @type {(typeof WAIT_KIND)[keyof typeof WAIT_KIND]} */
+      let kind = WAIT_KIND.NONE;
       if (ticket.status === "pending") {
         const prior = stamps.get(key);
         since = !baseline && prior?.stage === ticket.stage ? prior.since : now;
         nextStamps.set(key, { stage: ticket.stage, since });
-        if (ticket.stage === null || ["harden", "plan"].includes(ticket.stage)) kind = "egg";
-        else kind = now - since >= threshold ? "backlog" : "transit";
+        if (isEgg(ticket)) kind = WAIT_KIND.EGG;
+        else kind = now - since >= threshold ? WAIT_KIND.BACKLOG : WAIT_KIND.TRANSIT;
       }
       const identity = { key, ticketId: ticket.ticketId, client: ticket.client };
       nextSettled.set(key, { kind, since, stage: ticket.stage, status: ticket.status });
-      if (kind === "backlog") backlog.push(identity);
+      if (kind === WAIT_KIND.BACKLOG) backlog.push(identity);
     }
     backlog.sort(ticketOrder);
     stamps = nextStamps;

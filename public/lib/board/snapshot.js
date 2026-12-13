@@ -1,6 +1,14 @@
 import { evolveTicket } from "./evolution.js";
 import { keyOf, ticketOrder } from "./identity.js";
 
+export const FRESHNESS = Object.freeze({
+  FRESH: "fresh",
+  EXPIRED: "expired",
+  PROVISIONAL: "provisional",
+  RETAINED: "retained",
+  EMPTY: "empty",
+});
+
 const roles = (value) => ({ worker: value?.worker ?? null, parent: value?.parent ?? null });
 const copyLinks = (links, enabled) => ({
   stale: !enabled || Boolean(links?.stale),
@@ -21,14 +29,14 @@ export function adaptBoard(board) {
     ["tasks", "peek"].every((name) => sources[name]?.ok && !sources[name]?.stale);
   const linksFresh = pairedFresh && sources.sessions?.ok && !sources.sessions?.stale;
   const freshness = pairedFresh
-    ? "fresh"
+    ? FRESHNESS.FRESH
     : roster.state === "paired"
-      ? "expired"
+      ? FRESHNESS.EXPIRED
       : roster.state === "provisional"
-        ? "provisional"
+        ? FRESHNESS.PROVISIONAL
         : roster.state === "retained"
-          ? "retained"
-          : "empty";
+          ? FRESHNESS.RETAINED
+          : FRESHNESS.EMPTY;
   const clients = (board.clients ?? []).map((client) => ({
     name: client.name,
     attention: client.attention,
@@ -36,7 +44,7 @@ export function adaptBoard(board) {
     tag: client.tag,
     detail: [...(client.detail ?? [])],
     tickets: (client.tickets ?? []).map((t) => ({
-      ...evolveTicket({ ...t, key: keyOf(t.ticketId, t.client) }),
+      ...evolveTicket(t),
       links: copyLinks(t.links, linksFresh),
     })),
   }));

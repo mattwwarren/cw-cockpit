@@ -1,0 +1,1225 @@
+[
+  {
+    "peek": [
+      {
+        "ticket": "CH-1",
+        "client": "cocoon-co",
+        "session": "s-ch1",
+        "pipeline_stage": "plan",
+        "attempts": 0,
+        "age_min": 5.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "E-1",
+        "client": "evolve-co",
+        "session": "s-e1",
+        "pipeline_stage": "plan",
+        "attempts": 0,
+        "age_min": 5.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "D-1",
+        "client": "devolve-co",
+        "session": "s-d1",
+        "pipeline_stage": "review",
+        "attempts": 2,
+        "age_min": 12.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "A-1",
+        "client": "ascend-co",
+        "session": "s-a1",
+        "pipeline_stage": "finalize",
+        "attempts": 0,
+        "age_min": 20.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": "open"
+      },
+      {
+        "ticket": "S-1",
+        "client": "sink-co",
+        "session": "s-s1",
+        "pipeline_stage": "impl",
+        "attempts": 1,
+        "age_min": 8.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "P-1",
+        "client": "pulse-co",
+        "session": "s-p1",
+        "pipeline_stage": "harden",
+        "attempts": 0,
+        "age_min": 3.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "EP-1",
+        "client": "evopulse-co",
+        "session": "s-ep1",
+        "pipeline_stage": "plan",
+        "attempts": 1,
+        "age_min": 6.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-1",
+        "client": "shift-co",
+        "session": "s-sh1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 4.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-2",
+        "client": "shift-co",
+        "session": "s-sh2",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 4.5,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      }
+    ],
+    "status": {},
+    "tasks": [
+      {
+        "ticket_id": "CH-1",
+        "client": "cocoon-co",
+        "stage": "plan",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "E-1",
+        "client": "evolve-co",
+        "stage": "plan",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "D-1",
+        "client": "devolve-co",
+        "stage": "review",
+        "stage_high_water": null,
+        "attempts": 2,
+        "status": "running"
+      },
+      {
+        "ticket_id": "A-1",
+        "client": "ascend-co",
+        "stage": "finalize",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "S-1",
+        "client": "sink-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 1,
+        "status": "running"
+      },
+      {
+        "ticket_id": "P-1",
+        "client": "pulse-co",
+        "stage": "harden",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "EP-1",
+        "client": "evopulse-co",
+        "stage": "plan",
+        "stage_high_water": null,
+        "attempts": 1,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-2",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      }
+    ]
+  },
+  {
+    "peek": [
+      {
+        "ticket": "E-1",
+        "client": "evolve-co",
+        "session": "s-e1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.2,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "D-1",
+        "client": "devolve-co",
+        "session": "s-d1",
+        "pipeline_stage": "impl",
+        "attempts": 2,
+        "age_min": 12.2,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "knocked back from review",
+        "pr_state": null
+      },
+      {
+        "ticket": "P-1",
+        "client": "pulse-co",
+        "session": "s-p1",
+        "pipeline_stage": "harden",
+        "attempts": 0,
+        "age_min": 3.2,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "blocked on lint",
+        "pr_state": null
+      },
+      {
+        "ticket": "EP-1",
+        "client": "evopulse-co",
+        "session": "s-ep1",
+        "pipeline_stage": "impl",
+        "attempts": 1,
+        "age_min": 6.2,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "review knocked it back",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-1",
+        "client": "shift-co",
+        "session": "s-sh1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 4.2,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-2",
+        "client": "shift-co",
+        "session": "s-sh2",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 4.7,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "H-1",
+        "client": "shift-co",
+        "session": "s-h1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 0.2,
+        "idle_min": 0.2,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      }
+    ],
+    "status": {},
+    "tasks": [
+      {
+        "ticket_id": "CH-1",
+        "client": "cocoon-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "pending"
+      },
+      {
+        "ticket_id": "E-1",
+        "client": "evolve-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "D-1",
+        "client": "devolve-co",
+        "stage": "impl",
+        "stage_high_water": "review",
+        "attempts": 2,
+        "status": "running"
+      },
+      { "ticket_id": "A-1", "client": "ascend-co", "status": "completed", "disposition": "shipped" },
+      { "ticket_id": "S-1", "client": "sink-co", "status": "cancelled", "disposition": null },
+      {
+        "ticket_id": "P-1",
+        "client": "pulse-co",
+        "stage": "harden",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "EP-1",
+        "client": "evopulse-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 1,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-2",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "H-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      }
+    ]
+  },
+  {
+    "peek": [
+      {
+        "ticket": "CH-1",
+        "client": "cocoon-co",
+        "session": "s-ch1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.4,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "E-1",
+        "client": "evolve-co",
+        "session": "s-e1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.4,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "D-1",
+        "client": "devolve-co",
+        "session": "s-d1",
+        "pipeline_stage": "impl",
+        "attempts": 2,
+        "age_min": 12.4,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "knocked back from review",
+        "pr_state": null
+      },
+      {
+        "ticket": "P-1",
+        "client": "pulse-co",
+        "session": "s-p1",
+        "pipeline_stage": "harden",
+        "attempts": 0,
+        "age_min": 3.4,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "blocked on lint",
+        "pr_state": null
+      },
+      {
+        "ticket": "EP-1",
+        "client": "evopulse-co",
+        "session": "s-ep1",
+        "pipeline_stage": "impl",
+        "attempts": 1,
+        "age_min": 6.4,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "review knocked it back",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-1",
+        "client": "shift-co",
+        "session": "s-sh1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 4.4,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-2",
+        "client": "shift-co",
+        "session": "s-sh2",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 4.9,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "H-1",
+        "client": "shift-co",
+        "session": "s-h1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 0.4,
+        "idle_min": 0.4,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      }
+    ],
+    "status": {},
+    "tasks": [
+      {
+        "ticket_id": "CH-1",
+        "client": "cocoon-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "E-1",
+        "client": "evolve-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "D-1",
+        "client": "devolve-co",
+        "stage": "impl",
+        "stage_high_water": "review",
+        "attempts": 2,
+        "status": "running"
+      },
+      {
+        "ticket_id": "P-1",
+        "client": "pulse-co",
+        "stage": "harden",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "EP-1",
+        "client": "evopulse-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 1,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-2",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "H-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      }
+    ]
+  },
+  {
+    "peek": [
+      {
+        "ticket": "CH-1",
+        "client": "cocoon-co",
+        "session": "s-ch1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.6,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "E-1",
+        "client": "evolve-co",
+        "session": "s-e1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.6,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "D-1",
+        "client": "devolve-co",
+        "session": "s-d1",
+        "pipeline_stage": "impl",
+        "attempts": 2,
+        "age_min": 12.6,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "knocked back from review",
+        "pr_state": null
+      },
+      {
+        "ticket": "P-1",
+        "client": "pulse-co",
+        "session": "s-p1",
+        "pipeline_stage": "harden",
+        "attempts": 0,
+        "age_min": 3.6,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "blocked on lint",
+        "pr_state": null
+      },
+      {
+        "ticket": "EP-1",
+        "client": "evopulse-co",
+        "session": "s-ep1",
+        "pipeline_stage": "impl",
+        "attempts": 1,
+        "age_min": 6.6,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "review knocked it back",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-1",
+        "client": "shift-co",
+        "session": "s-sh1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 4.6,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-2",
+        "client": "shift-co",
+        "session": "s-sh2",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.1,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "H-1",
+        "client": "shift-co",
+        "session": "s-h1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 0.6,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      }
+    ],
+    "status": {},
+    "tasks": [
+      {
+        "ticket_id": "CH-1",
+        "client": "cocoon-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "E-1",
+        "client": "evolve-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "D-1",
+        "client": "devolve-co",
+        "stage": "impl",
+        "stage_high_water": "review",
+        "attempts": 2,
+        "status": "running"
+      },
+      {
+        "ticket_id": "P-1",
+        "client": "pulse-co",
+        "stage": "harden",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "EP-1",
+        "client": "evopulse-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 1,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-2",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "H-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "LC-1",
+        "client": "lanecap-co",
+        "stage": "review",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "pending"
+      }
+    ]
+  },
+  {
+    "peek": [
+      {
+        "ticket": "CH-1",
+        "client": "cocoon-co",
+        "session": "s-ch1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.8,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "E-1",
+        "client": "evolve-co",
+        "session": "s-e1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.8,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "D-1",
+        "client": "devolve-co",
+        "session": "s-d1",
+        "pipeline_stage": "impl",
+        "attempts": 2,
+        "age_min": 12.8,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "knocked back from review",
+        "pr_state": null
+      },
+      {
+        "ticket": "P-1",
+        "client": "pulse-co",
+        "session": "s-p1",
+        "pipeline_stage": "harden",
+        "attempts": 0,
+        "age_min": 3.8,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "blocked on lint",
+        "pr_state": null
+      },
+      {
+        "ticket": "EP-1",
+        "client": "evopulse-co",
+        "session": "s-ep1",
+        "pipeline_stage": "impl",
+        "attempts": 1,
+        "age_min": 6.8,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "review knocked it back",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-1",
+        "client": "shift-co",
+        "session": "s-sh1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 4.8,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-2",
+        "client": "shift-co",
+        "session": "s-sh2",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.3,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "H-1",
+        "client": "shift-co",
+        "session": "s-h1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 0.8,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      }
+    ],
+    "status": {},
+    "tasks": [
+      {
+        "ticket_id": "CH-1",
+        "client": "cocoon-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "E-1",
+        "client": "evolve-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "D-1",
+        "client": "devolve-co",
+        "stage": "impl",
+        "stage_high_water": "review",
+        "attempts": 2,
+        "status": "running"
+      },
+      {
+        "ticket_id": "P-1",
+        "client": "pulse-co",
+        "stage": "harden",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "EP-1",
+        "client": "evopulse-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 1,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-2",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "H-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "LC-1",
+        "client": "lanecap-co",
+        "stage": "review",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "pending"
+      }
+    ]
+  },
+  {
+    "peek": [
+      {
+        "ticket": "CH-1",
+        "client": "cocoon-co",
+        "session": "s-ch1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 6.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "E-1",
+        "client": "evolve-co",
+        "session": "s-e1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 6.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "D-1",
+        "client": "devolve-co",
+        "session": "s-d1",
+        "pipeline_stage": "impl",
+        "attempts": 2,
+        "age_min": 13.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "knocked back from review",
+        "pr_state": null
+      },
+      {
+        "ticket": "P-1",
+        "client": "pulse-co",
+        "session": "s-p1",
+        "pipeline_stage": "harden",
+        "attempts": 0,
+        "age_min": 4.0,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "blocked on lint",
+        "pr_state": null
+      },
+      {
+        "ticket": "EP-1",
+        "client": "evopulse-co",
+        "session": "s-ep1",
+        "pipeline_stage": "impl",
+        "attempts": 1,
+        "age_min": 7.0,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "review knocked it back",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-1",
+        "client": "shift-co",
+        "session": "s-sh1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-2",
+        "client": "shift-co",
+        "session": "s-sh2",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.5,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "H-1",
+        "client": "shift-co",
+        "session": "s-h1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 1.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      }
+    ],
+    "status": {},
+    "tasks": [
+      {
+        "ticket_id": "CH-1",
+        "client": "cocoon-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "E-1",
+        "client": "evolve-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "D-1",
+        "client": "devolve-co",
+        "stage": "impl",
+        "stage_high_water": "review",
+        "attempts": 2,
+        "status": "running"
+      },
+      {
+        "ticket_id": "P-1",
+        "client": "pulse-co",
+        "stage": "harden",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "EP-1",
+        "client": "evopulse-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 1,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-2",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "H-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "LC-1",
+        "client": "lanecap-co",
+        "stage": "review",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "pending"
+      }
+    ]
+  },
+  {
+    "peek": [
+      {
+        "ticket": "CH-1",
+        "client": "cocoon-co",
+        "session": "s-ch1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 6.2,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "E-1",
+        "client": "evolve-co",
+        "session": "s-e1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 6.2,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "D-1",
+        "client": "devolve-co",
+        "session": "s-d1",
+        "pipeline_stage": "impl",
+        "attempts": 2,
+        "age_min": 13.2,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "knocked back from review",
+        "pr_state": null
+      },
+      {
+        "ticket": "P-1",
+        "client": "pulse-co",
+        "session": "s-p1",
+        "pipeline_stage": "harden",
+        "attempts": 0,
+        "age_min": 4.2,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "blocked on lint",
+        "pr_state": null
+      },
+      {
+        "ticket": "EP-1",
+        "client": "evopulse-co",
+        "session": "s-ep1",
+        "pipeline_stage": "impl",
+        "attempts": 1,
+        "age_min": 7.2,
+        "idle_min": 0.5,
+        "recommend": "STOP",
+        "reason": "review knocked it back",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-1",
+        "client": "shift-co",
+        "session": "s-sh1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.2,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "SH-2",
+        "client": "shift-co",
+        "session": "s-sh2",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 5.7,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "H-1",
+        "client": "shift-co",
+        "session": "s-h1",
+        "pipeline_stage": "impl",
+        "attempts": 0,
+        "age_min": 1.2,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      },
+      {
+        "ticket": "LC-1",
+        "client": "lanecap-co",
+        "session": "s-lc1",
+        "pipeline_stage": "review",
+        "attempts": 0,
+        "age_min": 9.0,
+        "idle_min": 0.5,
+        "recommend": "WAIT",
+        "reason": "",
+        "pr_state": null
+      }
+    ],
+    "status": {},
+    "tasks": [
+      {
+        "ticket_id": "CH-1",
+        "client": "cocoon-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "E-1",
+        "client": "evolve-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "D-1",
+        "client": "devolve-co",
+        "stage": "impl",
+        "stage_high_water": "review",
+        "attempts": 2,
+        "status": "running"
+      },
+      {
+        "ticket_id": "P-1",
+        "client": "pulse-co",
+        "stage": "harden",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "EP-1",
+        "client": "evopulse-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 1,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "SH-2",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "H-1",
+        "client": "shift-co",
+        "stage": "impl",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      },
+      {
+        "ticket_id": "LC-1",
+        "client": "lanecap-co",
+        "stage": "review",
+        "stage_high_water": null,
+        "attempts": 0,
+        "status": "running"
+      }
+    ]
+  }
+]

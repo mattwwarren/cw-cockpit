@@ -4,6 +4,7 @@ import { createFeed } from "../cw_feed.mjs";
 import { adaptBoard } from "../public/lib/board/snapshot.js";
 import { createBoardStep } from "../public/lib/board/step.js";
 import { board, clock, ticket } from "./board-fixtures.mjs";
+import { fakeRun } from "./cw-captures.mjs";
 
 test("adapter preserves source display semantics and collision-safe event identity", () => {
   const source = board({
@@ -54,14 +55,15 @@ test("status and sessions failures preserve a fresh ticket roster but disable ta
 });
 
 test("A1 feed publication adapts the shared cached board", async () => {
-  const payloads = {
-    "dev-queue tasks": [{ ticket_id: "63", client: "cockpit", status: "pending", stage: "impl", attempts: 2 }],
-    "queue peek": [],
-    "dev-queue status": {},
-    "session list": [],
-  };
-  const feed = createFeed({ run: async (args) => payloads[args.slice(0, 2).join(" ")] ?? [], now: () => 1000 });
+  const { run, calls } = fakeRun({
+    tasks: () => [{ ticket_id: "63", client: "cockpit", status: "pending", stage: "impl", attempts: 2 }],
+    peek: () => [],
+    status: () => ({}),
+    sessions: () => [],
+  });
+  const feed = createFeed({ run, now: () => 1000 });
   const response = await feed.get({ wait: true });
+  assert.ok(calls.includes("dev-queue tasks --json"));
   const adapted = adaptBoard(response.board);
   assert.equal(response.board.sequence, 1);
   assert.equal(adapted.freshness, "fresh");
@@ -72,16 +74,17 @@ test("A1 feed publication adapts the shared cached board", async () => {
 });
 
 test("A1 ticketless gate rows and inherited attention survive adaptation", async () => {
-  const payloads = {
-    "dev-queue tasks": [],
-    "queue peek": [],
-    "dev-queue status": {
+  const { run, calls } = fakeRun({
+    tasks: () => [],
+    peek: () => [],
+    status: () => ({
       gated: { blocked_branch: "main", skip_reason: "lane_cap_blocked", needs_attn: 1, freshness_detail: "behind" },
-    },
-    "session list": [],
-  };
-  const feed = createFeed({ run: async (args) => payloads[args.slice(0, 2).join(" ")] ?? [], now: () => 1000 });
+    }),
+    sessions: () => [],
+  });
+  const feed = createFeed({ run, now: () => 1000 });
   const response = await feed.get({ wait: true });
+  assert.ok(calls.includes("dev-queue status --json"));
   const adapted = adaptBoard(response.board);
   assert.deepEqual(adapted.clients[0], {
     name: "gated",

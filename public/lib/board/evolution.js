@@ -2,11 +2,12 @@ import { identityOf } from "./identity.js";
 
 export const PENDING = "pending";
 export const COMPLETED = "completed";
-export const STAGE_ORDER = Object.freeze([null, "harden", "plan", "impl", "review", "finalize"]);
+const EGG_STAGES = [null, "harden", "plan"];
+export const STAGE_ORDER = Object.freeze([...EGG_STAGES, "impl", "review", "finalize"]);
 export const DOZE_MIN = 5;
 export const SLEEP_MIN = 15;
 export const rawTier = (stage) => Math.max(0, STAGE_ORDER.indexOf(stage));
-export const isEgg = (ticket) => ticket.status === PENDING && [null, "harden", "plan"].includes(ticket.stage);
+export const isEgg = (ticket) => ticket.status === PENDING && EGG_STAGES.includes(ticket.stage);
 export const renderTier = (ticket) => (isEgg(ticket) ? 0 : rawTier(ticket.stage));
 
 export function conditionOf(ticket) {

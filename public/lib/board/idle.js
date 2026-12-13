@@ -11,9 +11,11 @@ const PROFILES = Object.freeze({
   hatchling: Object.freeze([0, 1, 1.3, 0]),
   fry: Object.freeze([2, 1, 1.9, Math.PI]),
 });
+export const gaitProfileOf = (key) => (typeof key === "string" && Object.hasOwn(PROFILES, key) ? PROFILES[key] : null);
+
 export function collapseForm(tier) {
   if (!Number.isInteger(tier) || tier < 0 || tier > 5) throw new RangeError("tier must be an integer from 0 to 5");
-  return Math.floor((tier * 4) / 6);
+  return Math.floor((tier * FORMS.length) / 6);
 }
 export const idleIdentityBytes = (client, ticketId) =>
   new TextEncoder().encode(`${[...client].length}:${client}${[...ticketId].length}:${ticketId}`);
@@ -24,8 +26,8 @@ const roundEven = (n) => {
 };
 export function idleOffset(gaitKey, digestBytes, elapsedSeconds) {
   if (gaitKey === null) return { x: 0, y: 0 };
-  const profile = PROFILES[gaitKey];
-  if (!profile) throw new Error(`unknown idle gait key: ${gaitKey}`);
+  const profile = gaitProfileOf(gaitKey);
+  if (!profile) throw new Error(`unknown idle gait key: ${String(gaitKey)}`);
   if (!(digestBytes instanceof Uint8Array) || digestBytes.length !== 32)
     throw new TypeError("digestBytes must contain 32 bytes");
   const [xAmplitude, yAmplitude, period, yPhase] = profile;

@@ -1,5 +1,6 @@
 /** Collision-safe identity for board rules and events. */
 export const keyOf = (ticketId, client) => JSON.stringify([ticketId, client]);
+export const identityOf = ({ ticketId, client }) => ({ key: keyOf(ticketId, client), ticketId, client });
 
 /** Compare strings by Unicode code point rather than UTF-16 code unit. */
 export function compareCodePoints(a, b) {

@@ -1,5 +1,5 @@
 import { evolveTicket } from "./evolution.js";
-import { keyOf, ticketOrder } from "./identity.js";
+import { identityOf, ticketOrder } from "./identity.js";
 
 export const FRESHNESS = Object.freeze({
   FRESH: "fresh",
@@ -9,8 +9,15 @@ export const FRESHNESS = Object.freeze({
   EMPTY: "empty",
 });
 
+const ROSTER_STATE = Object.freeze({
+  PAIRED: "paired",
+  PROVISIONAL: "provisional",
+  RETAINED: "retained",
+  EMPTY: "empty",
+});
+
 const roles = (value) => ({ worker: value?.worker ?? null, parent: value?.parent ?? null });
-const copyLinks = (links, enabled) => ({
+export const copyLinks = (links, enabled) => ({
   stale: !enabled || Boolean(links?.stale),
   state: links?.state ?? "unknown",
   current: structuredClone(roles(links?.current)),
@@ -21,20 +28,19 @@ const copyLinks = (links, enabled) => ({
 /** Convert a published A1 board into detached, rule-ready display values. */
 export function adaptBoard(board) {
   if (!board || typeof board !== "object") throw new TypeError("board must be an object");
-  const roster = structuredClone(board.roster ?? { state: "empty", publishedAt: null, stale: true });
+  const roster = structuredClone(board.roster ?? { state: ROSTER_STATE.EMPTY, publishedAt: null, stale: true });
   const sources = structuredClone(board.sources ?? {});
+  const paired = roster.state === ROSTER_STATE.PAIRED;
   const pairedFresh =
-    roster.state === "paired" &&
-    roster.stale === false &&
-    ["tasks", "peek"].every((name) => sources[name]?.ok && !sources[name]?.stale);
+    paired && roster.stale === false && ["tasks", "peek"].every((name) => sources[name]?.ok && !sources[name]?.stale);
   const linksFresh = pairedFresh && sources.sessions?.ok && !sources.sessions?.stale;
   const freshness = pairedFresh
     ? FRESHNESS.FRESH
-    : roster.state === "paired"
+    : paired
       ? FRESHNESS.EXPIRED
-      : roster.state === "provisional"
+      : roster.state === ROSTER_STATE.PROVISIONAL
         ? FRESHNESS.PROVISIONAL
-        : roster.state === "retained"
+        : roster.state === ROSTER_STATE.RETAINED
           ? FRESHNESS.RETAINED
           : FRESHNESS.EMPTY;
   const clients = (board.clients ?? []).map((client) => ({
@@ -51,9 +57,7 @@ export function adaptBoard(board) {
   const tickets = clients.flatMap((c) => c.tickets);
   const terminalEvidence = (board.terminalEvidence ?? [])
     .map((row) => ({
-      key: keyOf(row.ticketId, row.client),
-      ticketId: row.ticketId,
-      client: row.client,
+      ...identityOf(row),
       status: row.status,
       disposition: row.disposition ?? null,
     }))

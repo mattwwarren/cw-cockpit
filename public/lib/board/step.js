@@ -1,9 +1,29 @@
 import { diffSnapshots } from "./diff.js";
-import { keyOf } from "./identity.js";
 import { layoutFrame } from "./layout.js";
 import { createLegendRoll } from "./legend.js";
-import { adaptBoard, FRESHNESS } from "./snapshot.js";
+import { adaptBoard, copyLinks, FRESHNESS } from "./snapshot.js";
 import { createWaitLedger, validateTick, waitThreshold } from "./waiting.js";
+
+const RESULT_KIND = Object.freeze({
+  BASELINE: "baseline",
+  TRANSITION: "transition",
+  METADATA_ONLY: "metadata-only",
+  IGNORED: "ignored",
+  DISCONNECTED: "disconnected",
+});
+const CONNECTION = Object.freeze({
+  LOADING: "loading",
+  CONNECTED: "connected",
+  DISCONNECTED: "disconnected",
+});
+
+function freezeData(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeData(child);
+    Object.freeze(value);
+  }
+  return value;
+}
 
 const frozenWaitMap = (entries) => {
   const privateEntries = new Map(
@@ -26,56 +46,41 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
   const threshold = waitThreshold(tickSeconds),
     ledger = createWaitLedger(),
     legends = createLegendRoll();
-  let highOrdinal = 0,
+  let highOrdinal = null,
     acceptedGeneration = null,
     acceptedDisplay = null,
-    connection = "loading",
     transportError = null;
+  /** @type {(typeof CONNECTION)[keyof typeof CONNECTION]} */
+  let connection = CONNECTION.LOADING;
   let committed = null,
     committedPlacements = [],
     broken = true,
     activeInstance = null;
   const supersededInstances = new Set();
+  let projection = projectDisplay();
+
+  function projectDisplay() {
+    const tickets = acceptedDisplay?.tickets ?? [];
+    const settled = new Map();
+    for (const row of tickets) {
+      const prior = committed?.tickets.find((t) => t.key === row.key);
+      const match = prior && prior.stage === row.stage && prior.status === row.status;
+      const stored = match ? ledger.get(row.key) : undefined;
+      settled.set(row.key, stored ?? { kind: null, since: null });
+    }
+    const waitByKey = frozenWaitMap(settled);
+    const field = freezeData(layoutFrame(tickets, waitByKey, acceptedDisplay?.clients));
+    return { ...field, waitByKey };
+  }
 
   function buildFrame(at) {
-    let display = acceptedDisplay ? structuredClone(acceptedDisplay) : null;
-    if (connection === "disconnected" && display) {
-      display = {
-        ...display,
-        clients: display.clients.map((c) => ({
-          ...c,
-          tickets: c.tickets.map((t) => ({
-            ...t,
-            links: { ...t.links, stale: true, targets: { worker: null, parent: null } },
-          })),
-        })),
-        tickets: display.tickets.map((t) => ({
-          ...t,
-          links: { ...t.links, stale: true, targets: { worker: null, parent: null } },
-        })),
-      };
-    }
-    const settled = new Map();
-    if (display)
-      for (const row of display.tickets) {
-        const prior = committed?.tickets.find((t) => keyOf(t.ticketId, t.client) === keyOf(row.ticketId, row.client));
-        const stored = ledger.get(keyOf(row.ticketId, row.client));
-        const match =
-          prior && prior.key === row.key && prior.stage === row.stage && prior.status === row.status && stored;
-        settled.set(row.key, match ? stored : { kind: null, since: null });
-      }
-    const waitByKey = frozenWaitMap(settled);
-    const field = display
-      ? layoutFrame(display.tickets, waitByKey, display.clients)
-      : { placements: [], overflow: [], backlog: [], rosterStrip: [], tallies: [] };
     return {
       now: at,
       connection,
       transportError,
-      display,
+      display: acceptedDisplay,
       ruleGeneration: committed ? { ...committed.generation } : null,
-      ...field,
-      waitByKey,
+      ...projection,
       legends: legends.read(at),
     };
   }
@@ -85,22 +90,28 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
 
   function advance(input) {
     const at = now();
-    if (!Number.isSafeInteger(input.requestOrdinal) || input.requestOrdinal <= highOrdinal)
-      return { kind: "ignored", frame: buildFrame(at), transition: null };
+    if (!Number.isSafeInteger(input.requestOrdinal) || (highOrdinal !== null && input.requestOrdinal <= highOrdinal))
+      return { kind: RESULT_KIND.IGNORED, frame: buildFrame(at), transition: null };
     highOrdinal = input.requestOrdinal;
     if (Object.hasOwn(input, "transportError")) {
-      connection = "disconnected";
+      if (acceptedDisplay && connection !== CONNECTION.DISCONNECTED) {
+        const clients = acceptedDisplay.clients.map((client) => ({
+          ...client,
+          tickets: client.tickets.map((ticket) => ({ ...ticket, links: copyLinks(ticket.links, false) })),
+        }));
+        acceptedDisplay = freezeData({ ...acceptedDisplay, clients, tickets: clients.flatMap((c) => c.tickets) });
+      }
+      connection = CONNECTION.DISCONNECTED;
       transportError = String(input.transportError);
       broken = true;
-      const result = buildFrame(at);
-      return { kind: "disconnected", frame: result, transition: null };
+      return { kind: RESULT_KIND.DISCONNECTED, frame: buildFrame(at), transition: null };
     }
     const display = adaptBoard(input.board);
     const generation = display.generation;
     const sameAcceptedGeneration =
       acceptedGeneration?.instanceId === generation.instanceId && acceptedGeneration.sequence === generation.sequence;
     if (supersededInstances.has(generation.instanceId))
-      return { kind: "ignored", frame: buildFrame(at), transition: null };
+      return { kind: RESULT_KIND.IGNORED, frame: buildFrame(at), transition: null };
     if (activeInstance && generation.instanceId !== activeInstance) supersededInstances.add(activeInstance);
     activeInstance = generation.instanceId;
     if (
@@ -108,27 +119,22 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
       generation.instanceId === acceptedGeneration.instanceId &&
       generation.sequence < acceptedGeneration.sequence
     )
-      return { kind: "ignored", frame: buildFrame(at), transition: null };
-    connection = "connected";
+      return { kind: RESULT_KIND.IGNORED, frame: buildFrame(at), transition: null };
+    connection = CONNECTION.CONNECTED;
     transportError = null;
     acceptedGeneration = generation;
-    acceptedDisplay = display;
-    if (display.freshness !== FRESHNESS.FRESH) {
-      broken = true;
-      const result = buildFrame(at);
-      return { kind: "metadata-only", frame: result, transition: null };
-    }
-    if (sameAcceptedGeneration) {
-      const result = buildFrame(at);
-      return { kind: "metadata-only", frame: result, transition: null };
-    }
+    acceptedDisplay = freezeData(display);
+    const fresh = display.freshness === FRESHNESS.FRESH;
+    if (!fresh) broken = true;
     if (
-      committed &&
-      generation.instanceId === committed.generation.instanceId &&
-      generation.sequence === committed.generation.sequence
+      !fresh ||
+      sameAcceptedGeneration ||
+      (committed &&
+        generation.instanceId === committed.generation.instanceId &&
+        generation.sequence === committed.generation.sequence)
     ) {
-      const result = buildFrame(at);
-      return { kind: "metadata-only", frame: result, transition: null };
+      projection = projectDisplay();
+      return { kind: RESULT_KIND.METADATA_ONLY, frame: buildFrame(at), transition: null };
     }
     const contiguous =
       committed &&
@@ -140,10 +146,8 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
     const previous = committed;
     const previousPlacements = committedPlacements.map((x) => ({ ...x }));
     const waitChanges = ledger.commit(display.tickets, at, threshold, !contiguous);
-    let transition = null,
-      kind = "baseline";
+    let transition = null;
     if (contiguous) {
-      kind = "transition";
       const events = diffSnapshots(previous, display);
       legends.commit(events, previousPlacements, at);
       transition = {
@@ -158,10 +162,10 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
     }
     committed = { ...display, tickets: display.tickets.map(({ links, ...t }) => t) };
     broken = false;
-    const after = buildFrame(at);
-    committedPlacements = after.placements.map((x) => ({ ...x }));
+    projection = projectDisplay();
+    committedPlacements = projection.placements;
     if (transition) transition.currentPlacements = committedPlacements.map((x) => ({ ...x }));
-    return { kind, frame: after, transition };
+    return { kind: transition ? RESULT_KIND.TRANSITION : RESULT_KIND.BASELINE, frame: buildFrame(at), transition };
   }
   return { advance, sample };
 }

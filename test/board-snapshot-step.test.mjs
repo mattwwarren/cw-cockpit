@@ -121,6 +121,47 @@ test("step commits baselines once, ignores cached reads and keeps read-only wait
   assert.deepEqual(first.frame.waitByKey.get(key), { kind: "transit", since: 0 });
 });
 
+test("ordinal zero accepts a first success or transport failure", () => {
+  const success = createBoardStep({ now: () => 0 });
+  const first = success.advance({ requestOrdinal: 0, board: board() });
+  assert.equal(first.kind, "baseline");
+  assert.equal(first.frame.connection, "connected");
+  assert.equal(success.advance({ requestOrdinal: 0, transportError: "late" }).kind, "ignored");
+
+  const failure = createBoardStep({ now: () => 0 });
+  const disconnected = failure.advance({ requestOrdinal: 0, transportError: "offline" });
+  assert.equal(disconnected.kind, "disconnected");
+  assert.equal(disconnected.frame.connection, "disconnected");
+  assert.equal(disconnected.frame.transportError, "offline");
+  assert.equal(disconnected.frame.display, null);
+  assert.equal(failure.advance({ requestOrdinal: 0, board: board() }).kind, "ignored");
+  assert.equal(failure.advance({ requestOrdinal: 1, board: board() }).kind, "baseline");
+});
+
+test("clock-only samples reuse immutable display, waits and geometry until the next response", () => {
+  const time = clock();
+  const step = createBoardStep({ now: time.now });
+  const first = step.advance({ requestOrdinal: 1, board: board({ tickets: [ticket()] }) }).frame;
+  time.set(10);
+  const sampled = step.sample();
+  assert.equal(sampled.now, 10);
+  assert.equal(sampled.display, first.display);
+  assert.equal(sampled.waitByKey, first.waitByKey);
+  assert.equal(sampled.placements, first.placements);
+  assert.equal(sampled.rosterStrip, first.rosterStrip);
+  assert.equal(Reflect.set(sampled.placements[0], "x", 0), false);
+  assert.equal(Reflect.set(sampled.display.clients[0].tickets[0], "stage", "review"), false);
+  assert.equal(step.sample().placements[0].x, 40);
+
+  const updated = step.advance({
+    requestOrdinal: 2,
+    board: board({ tickets: [ticket({ stage: "review" })] }),
+  }).frame;
+  assert.equal(updated.placements[0].tier, 4);
+  assert.equal(step.sample().placements, updated.placements);
+  assert.equal(first.placements[0].tier, 3);
+});
+
 test("mutating a returned rule generation cannot break continuity", () => {
   const time = clock();
   const step = createBoardStep({ now: time.now });
@@ -162,9 +203,12 @@ test("clock-only samples preserve target candidates and transport loss clears th
     state: "verified",
     current: { worker: null, parent: null },
     historical: { worker: null, parent: null },
-    targets: { worker: { surfaceRef: "s", expectedSessionId: "d", bindingId: "b" }, parent: null },
+    targets: {
+      worker: { surfaceRef: "s", expectedSessionId: "d", bindingId: "b" },
+      parent: { surfaceRef: "p", expectedSessionId: "parent", bindingId: "bp" },
+    },
   };
-  step.advance({ requestOrdinal: 1, board: b });
+  const initial = step.advance({ requestOrdinal: 1, board: b }).frame;
   time.advance(100);
   assert.deepEqual(step.sample().display.tickets[0].links.targets.worker, {
     surfaceRef: "s",
@@ -172,8 +216,14 @@ test("clock-only samples preserve target candidates and transport loss clears th
     bindingId: "b",
   });
   const disconnected = step.advance({ requestOrdinal: 2, transportError: "offline" });
-  assert.equal(disconnected.frame.display.tickets[0].links.targets.worker, null);
-  assert.equal(disconnected.frame.display.clients[0].tickets[0].links.targets.worker, null);
+  const retained = disconnected.frame;
+  for (const row of [retained.display.tickets[0], retained.display.clients[0].tickets[0]]) {
+    assert.equal(row.links.stale, true);
+    assert.deepEqual(row.links.targets, { worker: null, parent: null });
+  }
+  assert.equal(retained.placements, initial.placements);
+  assert.equal(retained.waitByKey, initial.waitByKey);
+  assert.equal(initial.display.tickets[0].links.targets.parent.bindingId, "bp");
 });
 
 test("accepted same-sequence expiry clears both target copies after clock-only retention", () => {

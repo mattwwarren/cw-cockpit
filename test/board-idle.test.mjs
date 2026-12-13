@@ -12,6 +12,9 @@ test("all ten recorded gait profiles are deterministic and null metadata is stil
   const zero = new Uint8Array(32);
   assert.deepEqual(idleOffset(null, null, 0.45), { x: 0, y: 0 });
   assert.throws(() => idleOffset("upright stride", zero, 0), /unknown idle gait key/);
+  for (const key of ["constructor", "toString", "__proto__"]) {
+    assert.throws(() => idleOffset(key, zero, 0), { message: `unknown idle gait key: ${key}` });
+  }
   assert.deepEqual(
     ["quadruped", "quadruped", "biped", "serpentine", "serpentine", "aquatic"].map((key) =>
       idleOffset(key, zero, 0.45),

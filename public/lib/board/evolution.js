@@ -1,10 +1,12 @@
-import { keyOf } from "./identity.js";
+import { identityOf } from "./identity.js";
 
+export const PENDING = "pending";
+export const COMPLETED = "completed";
 export const STAGE_ORDER = Object.freeze([null, "harden", "plan", "impl", "review", "finalize"]);
 export const DOZE_MIN = 5;
 export const SLEEP_MIN = 15;
 export const rawTier = (stage) => Math.max(0, STAGE_ORDER.indexOf(stage));
-export const isEgg = (ticket) => ticket.status === "pending" && [null, "harden", "plan"].includes(ticket.stage);
+export const isEgg = (ticket) => ticket.status === PENDING && [null, "harden", "plan"].includes(ticket.stage);
 export const renderTier = (ticket) => (isEgg(ticket) ? 0 : rawTier(ticket.stage));
 
 export function conditionOf(ticket) {
@@ -21,7 +23,7 @@ export function evolveTicket(ticket) {
   const high = rawTier(ticket.stageHighWater);
   return {
     ...ticket,
-    key: keyOf(ticket.ticketId, ticket.client),
+    ...identityOf(ticket),
     condition: conditionOf(ticket),
     tier: renderTier(ticket),
     ghostTier: ticket.stageHighWater !== null && ticket.stageHighWater !== undefined && high > current ? high : null,

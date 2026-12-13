@@ -1,0 +1,259 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createFeed } from "../cw_feed.mjs";
+import { adaptBoard } from "../public/lib/board/snapshot.js";
+import { createBoardStep } from "../public/lib/board/step.js";
+import { board, clock, ticket } from "./board-fixtures.mjs";
+
+test("adapter preserves source display semantics and collision-safe event identity", () => {
+  const source = board({
+    tickets: [ticket({ ticketId: "a\u0000b", client: "c" }), ticket({ ticketId: "b", client: "a\u0000c" })],
+  });
+  source.clients[0].attention = "needs_you";
+  source.clients[0].laneCap = true;
+  source.clients[0].detail = ["busy"];
+  const result = adaptBoard(source);
+  assert.equal(result.tickets.length, 2);
+  assert.equal(result.tickets[0].key, '["a\\u0000b","c"]');
+  assert.equal(result.clients[0].attention, "needs_you");
+  assert.equal(result.clients[0].laneCap, true);
+});
+
+test("A2 JSON tuple keys distinguish the exact client-first delimiter collision", () => {
+  const adapted = adaptBoard(
+    board({
+      tickets: [ticket({ ticketId: "b\u0000c", client: "a" }), ticket({ ticketId: "c", client: "a\u0000b" })],
+    }),
+  );
+  assert.equal(adapted.tickets.length, 2);
+  assert.deepEqual(
+    adapted.tickets.map((row) => row.key),
+    ['["b\\u0000c","a"]', '["c","a\\u0000b"]'],
+  );
+});
+
+test("status and sessions failures preserve a fresh ticket roster but disable targets", () => {
+  const source = board({ tickets: [ticket()] });
+  source.sources.status.ok = false;
+  source.sources.status.stale = true;
+  source.sources.sessions.ok = false;
+  source.sources.sessions.stale = true;
+  source.clients[0].tickets[0].links = {
+    stale: false,
+    state: "verified",
+    current: { worker: { cwSessionId: "cw", label: "worker", claudeSessionId: null, surfaceRef: null }, parent: null },
+    historical: { worker: null, parent: null },
+    targets: { worker: { surfaceRef: "s", expectedSessionId: "d", bindingId: "b" }, parent: null },
+  };
+  const adapted = adaptBoard(source);
+  assert.equal(adapted.freshness, "fresh");
+  assert.equal(adapted.tickets.length, 1);
+  assert.equal(adapted.tickets[0].links.state, "verified");
+  assert.equal(adapted.tickets[0].links.current.worker.claudeSessionId, null);
+  assert.equal(adapted.tickets[0].links.targets.worker, null);
+});
+
+test("A1 feed publication adapts the shared cached board", async () => {
+  const payloads = {
+    "dev-queue tasks": [{ ticket_id: "63", client: "cockpit", status: "pending", stage: "impl", attempts: 2 }],
+    "queue peek": [],
+    "dev-queue status": {},
+    "session list": [],
+  };
+  const feed = createFeed({ run: async (args) => payloads[args.slice(0, 2).join(" ")] ?? [], now: () => 1000 });
+  const response = await feed.get({ wait: true });
+  const adapted = adaptBoard(response.board);
+  assert.equal(response.board.sequence, 1);
+  assert.equal(adapted.freshness, "fresh");
+  assert.equal(adapted.tickets[0].live, false);
+  assert.equal(adapted.tickets[0].ageMin, 0);
+  assert.equal(adapted.tickets[0].idleMin, 0);
+  assert.equal(adapted.tickets[0].wear, 2);
+});
+
+test("A1 ticketless gate rows and inherited attention survive adaptation", async () => {
+  const payloads = {
+    "dev-queue tasks": [],
+    "queue peek": [],
+    "dev-queue status": {
+      gated: { blocked_branch: "main", skip_reason: "lane_cap_blocked", needs_attn: 1, freshness_detail: "behind" },
+    },
+    "session list": [],
+  };
+  const feed = createFeed({ run: async (args) => payloads[args.slice(0, 2).join(" ")] ?? [], now: () => 1000 });
+  const response = await feed.get({ wait: true });
+  const adapted = adaptBoard(response.board);
+  assert.deepEqual(adapted.clients[0], {
+    name: "gated",
+    attention: "blocked",
+    laneCap: true,
+    tag: "BLOCKED",
+    detail: ["blocked branch: main", "skip: lane_cap_blocked", "why: behind", "needs attention: 1"],
+    tickets: [],
+  });
+});
+
+test("step commits baselines once, ignores cached reads and keeps read-only waits", () => {
+  const time = clock(0),
+    step = createBoardStep({ now: time.now });
+  const first = step.advance({
+    requestOrdinal: 1,
+    board: board({ tickets: [ticket({ status: "pending", stage: "impl" })] }),
+  });
+  assert.equal(first.kind, "baseline");
+  const key = first.frame.display.tickets[0].key;
+  assert.deepEqual(first.frame.waitByKey.get(key), { kind: "transit", since: 0 });
+  assert.equal(Object.isFrozen(first.frame.waitByKey.get(key)), true);
+  assert.equal(
+    step.advance({ requestOrdinal: 2, board: board({ tickets: [ticket({ status: "pending", stage: "impl" })] }) }).kind,
+    "metadata-only",
+  );
+  assert.equal(
+    step.advance({
+      requestOrdinal: 3,
+      board: board({ sequence: 2, tickets: [ticket({ status: "pending", stage: "impl" })] }),
+    }).kind,
+    "transition",
+  );
+  assert.deepEqual(first.frame.waitByKey.get(key), { kind: "transit", since: 0 });
+  assert.equal(first.frame.waitByKey.get("absent"), undefined);
+  assert.equal(Reflect.set(first.frame.waitByKey.get(key), "kind", "backlog"), false);
+  assert.deepEqual(first.frame.waitByKey.get(key), { kind: "transit", since: 0 });
+});
+
+test("expired same-sequence projection does not reuse a mismatched settled wait", () => {
+  const time = clock(0),
+    step = createBoardStep({ now: time.now });
+  step.advance({ requestOrdinal: 1, board: board({ tickets: [ticket({ status: "pending", stage: "impl" })] }) });
+  const expired = board({
+    sequence: 1,
+    at: 70000,
+    freshness: "expired",
+    tickets: [ticket({ status: "pending", stage: "impl" })],
+  });
+  step.advance({ requestOrdinal: 2, board: expired });
+  const refreshed = board({ sequence: 1, at: 71000, tickets: [ticket({ status: "running", stage: "review" })] });
+  const result = step.advance({ requestOrdinal: 3, board: refreshed });
+  assert.equal(result.kind, "metadata-only");
+  assert.deepEqual(result.frame.waitByKey.get('["63","cockpit"]'), { kind: null, since: null });
+  assert.equal(result.frame.display.tickets[0].status, "running");
+  assert.equal(result.frame.ruleGeneration.sequence, 1);
+});
+
+test("clock-only samples preserve target candidates and transport loss clears them", () => {
+  const time = clock(0),
+    step = createBoardStep({ now: time.now });
+  const b = board({ tickets: [ticket()] });
+  b.sources.sessions.stale = false;
+  b.clients[0].tickets[0].links = {
+    stale: false,
+    state: "verified",
+    current: { worker: null, parent: null },
+    historical: { worker: null, parent: null },
+    targets: { worker: { surfaceRef: "s", expectedSessionId: "d", bindingId: "b" }, parent: null },
+  };
+  step.advance({ requestOrdinal: 1, board: b });
+  time.advance(100);
+  assert.deepEqual(step.sample().display.tickets[0].links.targets.worker, {
+    surfaceRef: "s",
+    expectedSessionId: "d",
+    bindingId: "b",
+  });
+  const disconnected = step.advance({ requestOrdinal: 2, transportError: "offline" });
+  assert.equal(disconnected.frame.display.tickets[0].links.targets.worker, null);
+  assert.equal(disconnected.frame.display.clients[0].tickets[0].links.targets.worker, null);
+});
+
+test("accepted same-sequence expiry clears both target copies after clock-only retention", () => {
+  const time = clock(0),
+    step = createBoardStep({ now: time.now });
+  const fresh = board({ tickets: [ticket()] });
+  fresh.clients[0].tickets[0].links = {
+    stale: false,
+    state: "verified",
+    current: { worker: null, parent: null },
+    historical: { worker: null, parent: null },
+    targets: { worker: { surfaceRef: "surface", expectedSessionId: "daemon", bindingId: "binding" }, parent: null },
+  };
+  step.advance({ requestOrdinal: 1, board: fresh });
+  time.advance(100);
+  const sampled = step.sample();
+  assert.deepEqual(sampled.display.tickets[0].links.targets.worker, {
+    surfaceRef: "surface",
+    expectedSessionId: "daemon",
+    bindingId: "binding",
+  });
+  const expired = board({ sequence: 1, at: 70000, freshness: "expired", tickets: [ticket()] });
+  const result = step.advance({ requestOrdinal: 2, board: expired });
+  assert.equal(result.kind, "metadata-only");
+  assert.equal(result.frame.display.freshness, "expired");
+  assert.equal(result.frame.display.tickets[0].links.targets.worker, null);
+  assert.equal(result.frame.display.clients[0].tickets[0].links.targets.worker, null);
+  assert.equal(result.frame.ruleGeneration.sequence, 1);
+});
+
+test("freshness arrival after expiry stays metadata-only and forces next baseline", () => {
+  const time = clock(0),
+    step = createBoardStep({ now: time.now });
+  step.advance({ requestOrdinal: 1, board: board({ tickets: [ticket({ status: "pending", stage: "impl" })] }) });
+  step.advance({ requestOrdinal: 2, board: board({ sequence: 2, at: 70000, freshness: "expired", tickets: [] }) });
+  assert.equal(
+    step.advance({ requestOrdinal: 3, board: board({ sequence: 2, at: 71000, tickets: [] }) }).kind,
+    "metadata-only",
+  );
+  assert.equal(
+    step.advance({ requestOrdinal: 4, board: board({ sequence: 3, at: 72000, tickets: [] }) }).kind,
+    "baseline",
+  );
+});
+
+test("new instances baseline, old instances and non-increasing ordinals are ignored", () => {
+  const time = clock(0),
+    step = createBoardStep({ now: time.now });
+  assert.equal(step.advance({ requestOrdinal: 1, board: board({ sequence: 1 }) }).kind, "baseline");
+  assert.equal(
+    step.advance({ requestOrdinal: 2, board: board({ sequence: 1, instanceId: "instance-b" }) }).kind,
+    "baseline",
+  );
+  assert.equal(
+    step.advance({ requestOrdinal: 3, board: board({ sequence: 2, instanceId: "instance-a" }) }).kind,
+    "ignored",
+  );
+  assert.equal(
+    step.advance({ requestOrdinal: 2, board: board({ sequence: 2, instanceId: "instance-b" }) }).kind,
+    "ignored",
+  );
+  assert.equal(
+    step.advance({ requestOrdinal: 4, board: board({ sequence: 2, instanceId: "instance-b" }) }).kind,
+    "transition",
+  );
+});
+
+test("a completed departure crowns only current exact-key evidence at prior visible x", () => {
+  const time = clock(1),
+    step = createBoardStep({ now: time.now });
+  step.advance({
+    requestOrdinal: 1,
+    board: board({ sequence: 1, at: 10, tickets: [ticket({ status: "running", stage: "impl" })] }),
+  });
+  time.set(2);
+  const result = step.advance({
+    requestOrdinal: 2,
+    board: board({
+      sequence: 2,
+      at: 20,
+      tickets: [],
+      terminalEvidence: [{ ticketId: "63", client: "cockpit", status: "completed", disposition: "shipped" }],
+    }),
+  });
+  assert.equal(result.transition.events[0].terminalStatus, "completed");
+  assert.deepEqual(result.frame.legends[0], {
+    key: '["63","cockpit"]',
+    ticketId: "63",
+    client: "cockpit",
+    tier: 3,
+    at: 2,
+    x: 40,
+    ageFraction: 0,
+  });
+});

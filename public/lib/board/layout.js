@@ -1,4 +1,4 @@
-import { STAGE_ORDER } from "./evolution.js";
+import { rawTier, STAGE_ORDER } from "./evolution.js";
 import { geometryOrder, identityOf, keyOf, ticketOrder } from "./identity.js";
 import { WAIT_KIND } from "./waiting.js";
 
@@ -6,6 +6,10 @@ export const FIELD = Object.freeze({ left: 40, right: 640, top: 40, bottom: 318 
 export const BAND_TOPS = Object.freeze([288, 255, 216, 168, 111, 40]);
 export const BAND_BOTTOMS = Object.freeze([318, 288, 255, 216, 168, 111]);
 export const BODY_SIZES = Object.freeze([14, 19, 26, 34, 43, 54]);
+export function tallyAnchor(stage) {
+  const tier = rawTier(stage);
+  return { x: FIELD.left / 2, y: Math.floor((BAND_TOPS[tier] + BAND_BOTTOMS[tier]) / 2), px: 0 };
+}
 const FIELD_WIDTH = FIELD.right - FIELD.left;
 const cellWidth = (count) => Math.max(1, Math.floor(FIELD_WIDTH / Math.max(1, count)));
 const mingle = (index, count, room) => {

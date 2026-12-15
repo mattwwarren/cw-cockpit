@@ -445,3 +445,19 @@ change this ticket clock.
 ## Not done yet
 
 - Message box via `cw session send`.
+
+### Board replay consumer
+
+Board consumers may pass `COCKPIT_CW_TICK_S` (the cw scheduler tick, default 30 seconds)
+as numeric `tickSeconds`; production transit uses at least 150 seconds and otherwise
+one second longer than the configured tick. `COCKPIT_CW_INTERVAL_S` controls feed
+polling (default 20 seconds). The deterministic A3 replay uses its isolated
+three-second transit constructor and is run with:
+
+    node test/replay/board-moments.mjs
+    node test/replay/board-moments.mjs --reverse-rows
+
+Each command writes one compact JSON array and a final LF. It contains 63 frames;
+`sequence` is the committed roster sequence, repeated for the nine samples in each
+poll. Live frames expose read-only poses via `frame.poses.get(keyOf(ticketId, client))`
+and `frame.poses.values()`, plus ordered `frame.interactions`.

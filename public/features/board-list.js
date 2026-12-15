@@ -4,79 +4,147 @@ import { conditionOf } from "../lib/board/evolution.js";
 import { isAuthoritativeBoard } from "../lib/board/list.js";
 import { ATTENTION, ticketAttention } from "../lib/kinds.js";
 
-const fact = (label, value) => {
+const gateLabels = ["Client gate", "Lane cap", "Client tag", "Client details"];
+const ticketLabels = [
+  "Client",
+  "Ticket",
+  "Status",
+  "Stage",
+  "Attention",
+  "Attempts",
+  "Condition",
+  "Waiting",
+  "Age",
+  "Recommendation",
+  "Lane",
+  "Reason",
+  "PR state",
+  "Orchestrator",
+  "Worker",
+  ...gateLabels,
+];
+const ticketFields = ["client", "ticket", "stage", "status", "condition", "attention", "wait", "attempts"];
+const gateFields = ["client", "ticket", "stage", "attention"];
+
+const fact = (label, details) => {
   const row = el("div", "board-fact");
-  row.append(el("dt", "", label), el("dd", "", value ?? "Unavailable"));
-  return row;
+  const value = el("dd");
+  row.append(el("dt", "", label), value);
+  details.append(row);
+  return value;
+};
+const setText = (node, text) => {
+  if (node.textContent !== text) node.textContent = text;
+};
+const updateValues = (nodes, values) => {
+  for (const [index, node] of nodes.entries()) setText(node, values[index]);
 };
 const staleValue = (value, stale) => (value == null ? "Unavailable" : `${value}${stale ? " · Stale" : ""}`);
-const gateFacts = (gate) => [
-  fact("Client gate", staleValue(gate?.attention, gate?.stale)),
-  fact("Lane cap", staleValue(gate ? (gate.laneCap ? "Yes" : "No") : null, gate?.stale)),
-  fact("Client tag", staleValue(gate?.tag, gate?.stale)),
-  fact("Client details", staleValue(gate?.detail?.join("; ") || null, gate?.stale)),
+const gateValues = (gate) => [
+  staleValue(gate?.attention, gate?.stale),
+  staleValue(gate ? (gate.laneCap ? "Yes" : "No") : null, gate?.stale),
+  staleValue(gate?.tag, gate?.stale),
+  staleValue(gate?.detail?.join("; ") || null, gate?.stale),
 ];
 const defaultGate = { attention: ATTENTION.FINE, laneCap: false, tag: null, detail: [], stale: false };
 
-function rowFor(pane, key) {
+function rowFor(pane, key, gateOnly = false) {
   const item = el("li", "board-item");
+  if (gateOnly) item.classList.add("board-gate");
   const button = el("button", "board-row");
   button.type = "button";
+  button.dataset.boardKey = key;
   const details = el("dl", "board-details");
-  const refs = { item, button, details };
+  details.id = `board-detail-${encodeURIComponent(key)}`;
+  button.setAttribute("aria-controls", details.id);
+  const fields = (gateOnly ? gateFields : ticketFields).map((field) => el("span", `board-${field}`));
+  const facts = (gateOnly ? gateLabels : ticketLabels).map((label) => fact(label, details));
+  const refs = { item, button, details, fields, facts };
   button.addEventListener("click", () => {
     pane.selected = pane.selected === key ? null : key;
     pane.setSelection(pane.selected);
     renderBoardList(pane);
     refs.button.focus();
   });
+  button.append(...fields);
   item.append(button, details);
   pane.rowNodes.set(key, refs);
   return refs;
 }
 
+function setExpanded(row, selected) {
+  if (row.button.getAttribute("aria-expanded") !== String(selected)) {
+    row.button.setAttribute("aria-expanded", String(selected));
+    row.details.hidden = !selected;
+  }
+}
+
 function updateRow(pane, { key, ticket, roles, stale }, gate) {
   const refs = pane.rowNodes.get(key) ?? rowFor(pane, key);
   refs.ticket = ticket;
-  refs.button.dataset.boardKey = key;
   const selected = pane.selected === key;
+  const stage = staleValue(ticket.stage, stale);
+  const status = staleValue(ticket.status, stale);
+  const condition = staleValue(conditionOf(ticket), stale);
   const attention = staleValue(ticketAttention(ticket), stale);
+  const attempts = staleValue(ticket.attempts, stale);
   const waiting = pane.waiting(key);
-  refs.button.setAttribute("aria-expanded", String(selected));
-  refs.button.setAttribute("aria-controls", `board-detail-${encodeURIComponent(key)}`);
-  refs.button.replaceChildren(
-    el("span", "board-client", ticket.client),
-    el("span", "board-ticket", `Ticket ${ticket.ticketId}`),
-    el("span", "board-stage", staleValue(ticket.stage, stale)),
-    el("span", "board-status", staleValue(ticket.status, stale)),
-    el("span", "board-condition", staleValue(conditionOf(ticket), stale)),
-    el("span", "board-attention", attention),
-    el("span", "board-wait", `Waiting: ${waiting}`),
-    el("span", "board-attempts", `Attempts: ${staleValue(ticket.attempts, stale)}`),
-  );
-  refs.details.id = `board-detail-${encodeURIComponent(key)}`;
-  refs.details.hidden = !selected;
+  setExpanded(refs, selected);
+  updateValues(refs.fields, [
+    ticket.client,
+    `Ticket ${ticket.ticketId}`,
+    stage,
+    status,
+    condition,
+    attention,
+    `Waiting: ${waiting}`,
+    `Attempts: ${attempts}`,
+  ]);
   if (selected) {
-    refs.details.replaceChildren(
-      fact("Client", ticket.client),
-      fact("Ticket", ticket.ticketId),
-      fact("Status", staleValue(ticket.status, stale)),
-      fact("Stage", staleValue(ticket.stage, stale)),
-      fact("Attention", attention),
-      fact("Attempts", staleValue(ticket.attempts, stale)),
-      fact("Condition", staleValue(conditionOf(ticket), stale)),
-      fact("Waiting", waiting),
-      fact("Age", staleValue(ticket.ageMin == null ? null : `${ticket.ageMin} min`, stale)),
-      fact("Recommendation", staleValue(ticket.recommend, stale)),
-      fact("Lane", staleValue(ticket.lane, stale)),
-      fact("Reason", staleValue(ticket.reason || null, stale)),
-      fact("PR state", staleValue(ticket.prState, stale)),
-      fact("Orchestrator", pane.role(roles.parent)),
-      fact("Worker", pane.role(roles.worker)),
-      ...gateFacts(gate),
-    );
+    updateValues(refs.facts, [
+      ticket.client,
+      ticket.ticketId,
+      status,
+      stage,
+      attention,
+      attempts,
+      condition,
+      waiting,
+      staleValue(ticket.ageMin == null ? null : `${ticket.ageMin} min`, stale),
+      staleValue(ticket.recommend, stale),
+      staleValue(ticket.lane, stale),
+      staleValue(ticket.reason || null, stale),
+      staleValue(ticket.prState, stale),
+      pane.role(roles.parent),
+      pane.role(roles.worker),
+      ...gateValues(gate),
+    ]);
   }
   return refs.item;
+}
+
+const visibleHeight = (bounds, viewport) =>
+  Math.max(0, Math.min(bounds.bottom, viewport.bottom) - Math.max(bounds.top, viewport.top));
+
+function findScrollAnchor(pane, previousOrder, nextKeys, viewport) {
+  if (pane.body.scrollTop <= 0) return null;
+  for (const key of previousOrder) {
+    if (!nextKeys.has(key)) continue;
+    const item = pane.rowNodes.get(key).item;
+    const bounds = item.getBoundingClientRect();
+    if (visibleHeight(bounds, viewport) > 0) return { item, offset: bounds.top - viewport.top };
+  }
+  return null;
+}
+
+function showFocusedRow(body, button, previousHeight) {
+  const viewport = body.getBoundingClientRect();
+  const bounds = button.getBoundingClientRect();
+  if (visibleHeight(bounds, viewport) >= previousHeight) return;
+  if (bounds.top < viewport.top) body.scrollTop += bounds.top - viewport.top;
+  else if (bounds.bottom > viewport.bottom) {
+    body.scrollTop += Math.min(bounds.bottom - viewport.bottom, bounds.top - viewport.top);
+  }
 }
 
 export function renderBoardList(pane) {
@@ -85,51 +153,38 @@ export function renderBoardList(pane) {
   const rows = snapshot?._rows ?? [];
   const gates = new Map((snapshot?._gates ?? []).map((gate) => [gate.name, gate]));
   const clientsWithTickets = new Set(rows.map(({ ticket }) => ticket.client));
+  const gateOnly = [...gates].filter(([name]) => !clientsWithTickets.has(name));
+  const nextOrder = [...rows.map(({ key }) => key), ...gateOnly.map(([name]) => `gate:${name}`)];
+  const nextKeys = new Set(nextOrder);
   const outcome = pane.getOutcome();
   const previousOrder = pane.visibleOrder ?? [];
   const focused = document.activeElement;
   const focusedKey = [...pane.rowNodes].find(([, row]) => row.item.contains(focused))?.[0];
-  const bodyTop = pane.body.getBoundingClientRect().top;
-  const previousScroll =
-    pane.body.scrollTop > 0
-      ? [...pane.rows.children].find((item) => item.getBoundingClientRect().bottom > bodyTop)
-      : null;
-  const scrollAnchor = previousScroll?.querySelector(".board-row")?.dataset.boardKey ?? null;
-  const scrollOffset = previousScroll ? previousScroll.getBoundingClientRect().top : 0;
-  pane.banner.textContent = pane.statusText(snapshot, outcome);
+  const viewport = pane.body.getBoundingClientRect();
+  const focusHeight = focusedKey ? visibleHeight(focused.getBoundingClientRect(), viewport) : 0;
+  const anchor = findScrollAnchor(pane, previousOrder, nextKeys, viewport);
+  setText(pane.banner, pane.statusText(snapshot, outcome));
   pane.banner.hidden = !pane.banner.textContent;
-  pane.sourceStatus.textContent = pane.sourceText(snapshot);
+  setText(pane.sourceStatus, pane.sourceText(snapshot));
   pane.sourceStatus.hidden = !pane.sourceStatus.textContent;
-  const nextKeys = new Set();
-  const nextOrder = [];
   const orderedItems = [];
   for (const entry of rows) {
     const gate = gates.get(entry.ticket.client) ?? (snapshot._gateDefaultsAvailable ? defaultGate : null);
     orderedItems.push(updateRow(pane, entry, gate));
-    nextKeys.add(entry.key);
-    nextOrder.push(entry.key);
   }
-  for (const [name, gate] of gates) {
-    if (clientsWithTickets.has(name)) continue;
+  for (const [name, gate] of gateOnly) {
     const key = `gate:${name}`;
-    const row = pane.rowNodes.get(key) ?? rowFor(pane, key);
+    const row = pane.rowNodes.get(key) ?? rowFor(pane, key, true);
     const selected = pane.selected === key;
-    row.button.dataset.boardKey = key;
-    row.button.setAttribute("aria-expanded", String(selected));
-    row.button.setAttribute("aria-controls", `board-detail-${encodeURIComponent(key)}`);
-    row.button.replaceChildren(
-      el("span", "board-client", name),
-      el("span", "board-ticket", "Client gate"),
-      el("span", "board-stage", staleValue(gate.attention, gate.stale)),
-      el("span", "board-attention", gate.laneCap ? staleValue("Lane cap", gate.stale) : "Status"),
-    );
-    row.details.id = `board-detail-${encodeURIComponent(key)}`;
-    row.details.hidden = !selected;
-    if (selected) row.details.replaceChildren(...gateFacts(gate));
-    row.item.classList.add("board-gate");
+    setExpanded(row, selected);
+    updateValues(row.fields, [
+      name,
+      "Client gate",
+      staleValue(gate.attention, gate.stale),
+      gate.laneCap ? staleValue("Lane cap", gate.stale) : "Status",
+    ]);
+    if (selected) updateValues(row.facts, gateValues(gate));
     orderedItems.push(row.item);
-    nextKeys.add(key);
-    nextOrder.push(key);
   }
   const removed = [];
   for (const [key, row] of pane.rowNodes) {
@@ -151,18 +206,17 @@ export function renderBoardList(pane) {
     pane.selected = null;
     pane.setSelection(null);
   }
-  const focusedLoss = removed.find(({ key }) => key === focusedKey);
-  if (focusedLoss) {
-    const oldIndex = previousOrder.indexOf(focusedLoss.key);
-    const successor = previousOrder.slice(oldIndex + 1).find((key) => nextKeys.has(key));
-    const target = successor ? pane.rowNodes.get(successor)?.button : null;
-    (target ?? pane.heading).focus();
-  } else if (focusedKey && document.activeElement !== focused) {
-    pane.rowNodes.get(focusedKey)?.button.focus({ preventScroll: true });
-  }
   pane.visibleOrder = nextOrder;
-  if (scrollAnchor && nextKeys.has(scrollAnchor)) {
-    const anchor = pane.rowNodes.get(scrollAnchor)?.item;
-    if (anchor) pane.body.scrollTop += anchor.getBoundingClientRect().top - scrollOffset;
+  if (anchor) {
+    pane.body.scrollTop += anchor.item.getBoundingClientRect().top - viewport.top - anchor.offset;
+  }
+  if (focusedKey) {
+    const survives = nextKeys.has(focusedKey);
+    const focusKey = survives
+      ? focusedKey
+      : previousOrder.slice(previousOrder.indexOf(focusedKey) + 1).find((key) => nextKeys.has(key));
+    const button = pane.rowNodes.get(focusKey)?.button;
+    if (!survives || document.activeElement !== focused) (button ?? pane.heading).focus({ preventScroll: true });
+    if (focusHeight > 0 && button) showFocusedRow(pane.body, button, survives ? focusHeight : Infinity);
   }
 }

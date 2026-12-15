@@ -327,27 +327,60 @@ export async function exercisePhoneBoardMenu(c, response, scan) {
   gate.remove();
 }
 
-/** @param {any} c @param {any} initial @param {any} updated @param {(page: any, label: string) => Promise<void>} scan */
-export async function exerciseBoardScrollPreservation(c, initial, updated, scan) {
+/** @param {any} c @param {any} initial @param {any} updated @param {any} afterFocusLoss @param {(page: any, label: string) => Promise<void>} scan */
+export async function exerciseBoardScrollPreservation(c, initial, updated, afterFocusLoss, scan) {
   let response = initial;
   await c.page.route("**/api/cw*", (route) => route.fulfill({ json: response }));
   await c.page.locator("#addtab").click();
   await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
   const pane = c.page.locator(".squad-board");
   await c.page.setViewportSize({ width: 1200, height: 750 });
-  const target = pane.getByRole("button", { name: /Ticket 9\b/ });
-  await target.scrollIntoViewIfNeeded();
-  assert.ok(await pane.locator(".board-body").evaluate((el) => el.scrollTop > 0), "the reader scrolled into the list");
+  const row = (id) => pane.getByRole("button", { name: new RegExp(`Ticket ${id} impl`) });
+  const first = row("19");
+  assert.ok(
+    await first.evaluate((el) => {
+      const item = el.closest(".board-item");
+      item.scrollIntoView({ block: "start" });
+      const body = item.closest(".board-body");
+      const top = body.getBoundingClientRect().top;
+      return (
+        body.scrollTop > 0 &&
+        item.previousElementSibling.getBoundingClientRect().bottom <= top &&
+        item.getBoundingClientRect().bottom > top
+      );
+    }),
+    "the departing ticket is the first visible row",
+  );
+  const target = row("20");
   const before = await target.boundingBox();
   assert.ok(before);
   response = updated;
   await until(
-    "inserted ticket appears above the scroll anchor",
-    async () => (await pane.locator(".board-row").count()) === 21,
+    "first visible ticket departs and new tickets appear above the anchor",
+    async () => (await first.count()) === 0 && (await row("00").count()) === 1,
   );
   const after = await target.boundingBox();
   assert.ok(after);
   assert.ok(Math.abs(before.y - after.y) <= 2, `row moved from y=${before.y} to y=${after.y}`);
   await scan(c.page, "board-scroll-preserved");
   await c.shot("board-scroll-preserved");
+
+  await target.focus();
+  await c.page.keyboard.press("Tab");
+  assert.equal(await row("21").evaluate((el) => el === document.activeElement), true);
+  response = afterFocusLoss;
+  const successor = row("22");
+  await until("focus moves to the surviving successor", () =>
+    successor.evaluate((el) => el === document.activeElement),
+  );
+  assert.ok(
+    await successor.evaluate((el) => {
+      const viewport = el.closest(".board-body").getBoundingClientRect();
+      const bounds = el.getBoundingClientRect();
+      return bounds.top >= viewport.top && Math.abs(bounds.bottom - viewport.bottom) <= 2;
+    }),
+    "the viewport scrolls only far enough to show the focused successor",
+  );
+  await scan(c.page, "board-scroll-successor-focus");
+  await c.shot("board-scroll-successor-focus");
 }

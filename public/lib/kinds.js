@@ -15,7 +15,8 @@ export const BOARD_ID = "main";
 
 // Wire values shared by cw projection, HTTP validation and board rules.
 export const STAGES = Object.freeze(/** @type {const} */ (["harden", "plan", "impl", "review", "finalize"]));
-export const RECOMMENDS = Object.freeze(/** @type {const} */ (["WAIT", "PEEK", "STOP"]));
+export const RECOMMEND = Object.freeze({ WAIT: "WAIT", PEEK: "PEEK", STOP: "STOP" });
+export const RECOMMENDS = Object.freeze(Object.values(RECOMMEND));
 export const ATTENTION = Object.freeze({ BLOCKED: "blocked", NEEDS_YOU: "needs_you", FINE: "fine" });
 export const ROSTER_STATE = Object.freeze({
   EMPTY: "empty",
@@ -28,7 +29,7 @@ export const TERMINAL_STATUSES = Object.freeze([COMPLETED, "failed", "cancelled"
 
 /** @param {{recommend: string}} ticket */
 export const ticketAttention = ({ recommend }) =>
-  recommend === "PEEK" || recommend === "STOP" ? ATTENTION.NEEDS_YOU : ATTENTION.FINE;
+  recommend === RECOMMEND.PEEK || recommend === RECOMMEND.STOP ? ATTENTION.NEEDS_YOU : ATTENTION.FINE;
 
 /** Preview API codes shared by the server handler and browser error text. */
 export const PREVIEW_CODES = Object.freeze({

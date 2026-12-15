@@ -141,13 +141,15 @@ export function boardStatus(board, outcome, rows = []) {
     } else if (source?.ok && source.stale) sourceLines.push(`${labels[name]} · Stale`);
   }
   const count = rows.length;
+  const fresh = isFreshPair(board);
+  const retainedOnly = count > 0 && !fresh && (!paired || !board.clients?.some((client) => client.tickets?.length));
   if (degraded) {
-    const retained = count && (rows.some((row) => row.stale) || !paired) ? " · Showing last known tickets." : "";
+    const retained = retainedOnly || rows.some((row) => row.stale) ? " · Showing last known tickets." : "";
     return `${count ? "Partial data" : "Ticket data unavailable"}${retained}${sourceLines.length ? ` · ${sourceLines.join(" · ")}` : ""}`;
   }
-  if (paired && !isFreshPair(board)) return `Stale data${sourceLines.length ? ` · ${sourceLines.join(" · ")}` : ""}`;
-  if (count && !paired)
+  if (retainedOnly)
     return `Partial data · Showing last known tickets.${sourceLines.length ? ` ${sourceLines.join(" · ")}` : ""}`;
+  if (paired && !fresh) return `Stale data${sourceLines.length ? ` · ${sourceLines.join(" · ")}` : ""}`;
   if (!count && sourceLines.some((line) => line.endsWith(" loading")))
     return `Loading${sourceLines.length ? ` · ${sourceLines.join(" · ")}` : ""}`;
   if (!count && paired) return "No active tickets.";

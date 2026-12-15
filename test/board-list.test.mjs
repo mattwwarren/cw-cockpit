@@ -219,10 +219,16 @@ test("an unapplied fresh pair reconciles membership despite diagnostics or earli
     const previous = seenExpired
       ? projectBoardList(accepted, { board: expired, outcome: { ...success, requestOrdinal: 2 }, selectedKey: row.key })
       : accepted;
-    assert.equal(listRows(previous).length, 1);
+    assert.deepEqual(
+      listRows(previous).map(({ key }) => key),
+      [row.key],
+    );
     assert.deepEqual(previous.departed, []);
-    if (seenExpired) assert.match(boardStatus(expired, success, listRows(previous)), /^Stale data/);
-    else fresh.latestSettlements.tasks = { ok: false, attemptAt: 30, settledAt: 30, error: "held peer" };
+    if (seenExpired) {
+      assert.match(boardStatus(expired, success, listRows(previous)), /^Partial data · Showing last known tickets\./);
+      const populated = board({ sequence: 2, freshness: "expired", tickets: [row] });
+      assert.match(boardStatus(populated, success, listRows(previous)), /^Stale data/);
+    } else fresh.latestSettlements.tasks = { ok: false, attemptAt: 30, settledAt: 30, error: "held peer" };
     const applied = projectBoardList(previous, {
       board: fresh,
       outcome: { ...success, requestOrdinal: 3 },

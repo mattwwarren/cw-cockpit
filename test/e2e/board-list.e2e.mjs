@@ -3,6 +3,7 @@
 // - A fresh Status observation can clear that gate without changing ticket identity.
 // - Authoritative selected-ticket loss announces once and moves focus to the heading.
 // - Ticket attention and order are independent of Status gates, and gate changes preserve focus.
+// - Polls preserve selected disclosure text, surviving viewport anchors and visible focus.
 // - A disconnect qualifies retained facts as stale while open and on the first reopen.
 // - A held-peer failure leaves paired departures and waiting intact.
 import assert from "node:assert/strict";
@@ -169,6 +170,24 @@ test("duplicate ticket IDs keep independent selection, and authoritative loss pr
   assert.equal(await gate("Attention").textContent(), "needs_you");
   assert.equal(await betaRow.locator(".board-attention").textContent(), "needs_you");
   assert.equal(await alphaRow.locator(".board-attention").textContent(), "fine");
+  const selection = await gate("Attention").evaluateHandle((el) => {
+    const text = el.firstChild;
+    getSelection().setBaseAndExtent(text, 0, text, text.textContent.length);
+    return { text, status: document.querySelector('.board-row[aria-expanded="true"] .board-status').firstChild };
+  });
+  const selectionOrdinal = (await boardPollState(c.page)).cwOrdinal;
+  await until(
+    "shared poll with unchanged disclosure text",
+    async () => (await boardPollState(c.page)).cwOrdinal > selectionOrdinal,
+  );
+  assert.equal(
+    await selection.evaluate(
+      ({ text }) => getSelection().anchorNode === text && getSelection().toString() === "needs_you",
+    ),
+    true,
+  );
+  assert.equal(await selection.evaluate(({ status }) => status.isConnected), true);
+  await selection.dispose();
   await betaRow.press("Space");
 
   const messagesBefore = await pane.locator("[aria-live='polite']").textContent();
@@ -207,11 +226,17 @@ test("duplicate ticket IDs keep independent selection, and authoritative loss pr
   assert.equal(await pane.getByText("Ticket 64 for alpha is no longer on the board.", { exact: true }).count(), 1);
 });
 
-test("inserting rows above the viewport preserves the visible board row position", async () => {
-  const tickets = Array.from({ length: 20 }, (_, index) => ticket({ ticketId: String(index + 1), client: "alpha" }));
+test("scrolled removals and inserts preserve the surviving anchor and keep successor focus visible", async () => {
+  const row = (ticketId) => ticket({ ticketId, client: "alpha" });
+  const tickets = Array.from({ length: 40 }, (_, index) => row(String(index + 10)));
+  const remaining = [row("00"), row("01"), row("02"), ...tickets.filter(({ ticketId }) => ticketId !== "19")];
   const initial = cwResponse(board({ tickets }));
-  const updated = cwResponse(board({ sequence: 2, tickets: [ticket({ ticketId: "0", client: "alpha" }), ...tickets] }));
-  await exerciseBoardScrollPreservation(c, initial, updated, assertAccessible);
+  const updated = cwResponse(board({ sequence: 2, tickets: remaining }));
+  const inserted = Array.from({ length: 24 }, (_, index) => row(`21-${index + 10}`));
+  const afterFocusLoss = cwResponse(
+    board({ sequence: 3, tickets: [...remaining.filter(({ ticketId }) => ticketId !== "21"), ...inserted] }),
+  );
+  await exerciseBoardScrollPreservation(c, initial, updated, afterFocusLoss, assertAccessible);
 });
 
 test("session role identities become last known on failure and stay safe after reopen", async () => {

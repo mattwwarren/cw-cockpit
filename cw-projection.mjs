@@ -1,5 +1,5 @@
 import { isJsonObject } from "./errors.mjs";
-import { ATTENTION, RECOMMENDS, STAGES, TERMINAL_STATUSES, ticketAttention } from "./public/lib/kinds.js";
+import { ATTENTION, RECOMMEND, RECOMMENDS, STAGES, TERMINAL_STATUSES, ticketAttention } from "./public/lib/kinds.js";
 
 /**
  * @typedef {(typeof STAGES)[number]} Stage
@@ -104,7 +104,7 @@ const stageOf = (raw) => (isStage(raw) ? raw : null);
  * @param {unknown} raw
  * @returns {Recommend}
  */
-const recommendOf = (raw) => (isRecommend(raw) ? raw : "WAIT");
+const recommendOf = (raw) => (isRecommend(raw) ? raw : RECOMMEND.WAIT);
 
 /** @param {unknown} raw */
 const numOr0 = (raw) => (typeof raw === "number" && Number.isFinite(raw) ? raw : 0);
@@ -159,7 +159,7 @@ export function ticketFromTask(row, ticketId, client, status, peekRow) {
     live: Boolean(peekRow),
     ageMin: peekRow && typeof peekRow.age_min === "number" && Number.isFinite(peekRow.age_min) ? peekRow.age_min : null,
     idleMin: peekRow ? numOr0(peekRow.idle_min) : 0,
-    recommend: peekRow ? recommendOf(peekRow.recommend) : "WAIT",
+    recommend: peekRow ? recommendOf(peekRow.recommend) : RECOMMEND.WAIT,
     reason: peekRow ? String(peekRow.reason ?? "") : "",
     // peek carries the flat string; the tasks row carries a whole object here.
     prState: peekRow ? strOrNull(peekRow.pr_state) : null,

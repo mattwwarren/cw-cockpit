@@ -77,7 +77,7 @@ function overflowReplay() {
   };
 }
 
-test("a visible HATCH interpolates from its starting slot when the band repacks", () => {
+test("a visible HATCH keeps its sampled geometry and timing when the band repacks", () => {
   const time = clock();
   const step = createBoardStep({ now: time.now });
   const key = keyOf("Z", "cockpit");
@@ -86,21 +86,31 @@ test("a visible HATCH interpolates from its starting slot when the band repacks"
   time.set(1);
   const initial = step.advance({ requestOrdinal: 2, board: board({ sequence: 2, tickets: [arriving] }) });
   const origin = initial.frame.placements[0];
-  time.set(1.6);
-  assert.equal(step.sample().poses.get(key).visible, true);
+  const repackAt = 1.25;
+  const expiresAt = 2.2;
+  time.set(repackAt);
+  const before = step.sample().poses.get(key);
+  assert.equal(before.visible, true);
+  assert.ok(before.flash > 0);
   const repacked = step.advance({
     requestOrdinal: 3,
     board: board({ sequence: 3, tickets: [ticket({ ticketId: "A" }), arriving] }),
   });
   const target = repacked.frame.placements.find((p) => p.key === key);
-  const hatch = repacked.frame.poses.get(key);
   assert.notEqual(origin.x, target.x);
   assert.notEqual(origin.y, target.y);
-  assert.equal(hatch.kind, "hatch");
+  assert.equal(before.kind, "hatch");
+  assert.deepEqual(repacked.frame.poses.get(key), before);
+
+  time.set(1.75);
+  const moving = step.sample().poses.get(key);
+  const travel = (time.now() - repackAt) / (expiresAt - repackAt);
   assert.deepEqual(
-    [hatch.x, hatch.y, hatch.px],
-    [roundEven((origin.x + target.x) / 2), roundEven((origin.y + target.y) / 2), target.px / 2],
+    [moving.x, moving.y, moving.px, moving.flash],
+    [roundEven(before.x + (target.x - before.x) * travel), roundEven(before.y + (target.y - before.y) * travel), 21, 0],
   );
+  time.set(expiresAt);
+  assert.equal(step.sample().poses.get(key), undefined);
 });
 
 test("an overflow HATCH uses the opening slot as its origin and keeps its elapsed growth", () => {
@@ -119,17 +129,46 @@ test("an overflow HATCH uses the opening slot as its origin and keeps its elapse
   assert.deepEqual([hatch.spriteFrom, hatch.spriteTo], [placement.tier, placement.tier]);
 
   const repacked = poll(1.875, [...fillers.slice(10), arriving]);
-  const target = repacked.placements.find((p) => p.key === key);
+  assert.notEqual(repacked.placements.find((p) => p.key === key).x, placement.x);
   const moved = repacked.poses.get(key);
   const progress = 0.875 / 1.2;
+  assert.deepEqual([moved.x, moved.y, moved.px], [placement.x, placement.y, roundEven(placement.px * progress)]);
+});
+
+test("a HATCH remains continuous when its placement changes size", () => {
+  const time = clock();
+  const step = createBoardStep({ now: time.now });
+  const key = keyOf("Z", "cockpit");
+  const egg = ticket({ ticketId: "Z", stage: "plan", status: "pending" });
+  const running = ticket({ ticketId: "Z", stage: "plan" });
+  step.advance({ requestOrdinal: 1, board: board() });
+  time.set(1);
+  const initial = step.advance({ requestOrdinal: 2, board: board({ sequence: 2, tickets: [egg] }) });
+  const resizeAt = 1.25;
+  const expiresAt = 2.2;
+  time.set(resizeAt);
+  const before = step.sample().poses.get(key);
+  assert.equal(before.kind, "hatch");
+  assert.equal(before.visible, true);
+  const resized = step.advance({ requestOrdinal: 3, board: board({ sequence: 3, tickets: [running] }) });
+  const [target] = resized.frame.placements;
+  assert.notEqual(initial.frame.placements[0].px, target.px);
+  assert.deepEqual(resized.frame.poses.get(key), before);
+
+  time.set(1.75);
+  const moving = step.sample().poses.get(key);
+  const travel = (time.now() - resizeAt) / (expiresAt - resizeAt);
   assert.deepEqual(
-    [moved.x, moved.y, moved.px],
+    [moving.x, moving.y, moving.px, moving.flash],
     [
-      roundEven(placement.x + (target.x - placement.x) * progress),
-      roundEven(placement.y + (target.y - placement.y) * progress),
-      roundEven(target.px * progress),
+      roundEven(before.x + (target.x - before.x) * travel),
+      roundEven(before.y + (target.y - before.y) * travel),
+      roundEven(before.px + (target.px - before.px) * travel),
+      0,
     ],
   );
+  time.set(expiresAt);
+  assert.equal(step.sample().poses.get(key), undefined);
 });
 
 test("an UNFOLD that begins in overflow uses the running tier when a slot opens", () => {

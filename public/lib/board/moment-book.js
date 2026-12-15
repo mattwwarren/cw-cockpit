@@ -64,20 +64,20 @@ export function createMomentBook() {
       const prior = previous.get(key);
       const placement = current.get(key);
       const active = bodies.get(key);
+      const repacked =
+        prior && placement && (prior.x !== placement.x || prior.y !== placement.y || prior.px !== placement.px);
       if (active?.needsHatchOrigin && placement) {
         active.from = { x: placement.x, y: placement.y, px: 0 };
         active.needsHatchOrigin = false;
+      } else if (active?.kind === MOMENT_KIND.HATCH && repacked) {
+        const { x, y, px } = sampleBody(active, at, prior);
+        active.hatchMove = { x, y, px, at };
       }
       if (!beforeBacklog.has(key) && afterBacklog.has(key))
         bodies.set(key, backlogBody(MOMENT_KIND.FOLD, row, at, prior, active));
       else if (beforeBacklog.has(key) && !afterBacklog.has(key) && row.status === LIVE_STATUS)
         bodies.set(key, backlogBody(MOMENT_KIND.UNFOLD, row, at, prior, active));
-      else if (
-        !active &&
-        prior &&
-        placement &&
-        (prior.x !== placement.x || prior.y !== placement.y || prior.px !== placement.px)
-      ) {
+      else if (!active && repacked) {
         bodies.set(key, {
           ...identityOf(row),
           kind: MOMENT_KIND.SHIFT,

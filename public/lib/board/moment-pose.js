@@ -26,7 +26,8 @@ export const expired = (moment, at) =>
   at >= (moment.kind === MOMENT_KIND.EVOLVE ? revealStart(moment) + REVEAL : moment.at + DURATION[moment.kind]);
 
 function bodyPose(moment, at, target) {
-  const p = progress(at, moment.at, DURATION[moment.kind]);
+  const duration = DURATION[moment.kind];
+  const p = progress(at, moment.at, duration);
   let reveal = 1,
     flash = 0,
     x,
@@ -53,9 +54,12 @@ function bodyPose(moment, at, target) {
     px = mix(moment.from.px, target.px, jolt);
     flash = Math.max(0, 1 - p / DEVOLVE_JOLT);
   } else {
-    x = mix(moment.from.x, target.x, p);
-    y = mix(moment.from.y, target.y, p);
-    px = mix(moment.from.px, target.px, p);
+    const move = moment.hatchMove;
+    const from = move ?? moment.from;
+    const travel = move ? progress(at, move.at, moment.at + duration - move.at) : p;
+    x = mix(from.x, target.x, travel);
+    y = mix(from.y, target.y, travel);
+    px = mix(from.px, target.px, travel);
   }
   if (moment.kind === MOMENT_KIND.HATCH) {
     flash =

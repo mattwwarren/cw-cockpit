@@ -72,6 +72,9 @@ and uncertain probes leave the claim in place without independent proof.
 An unpublished stage keeps its successor reference under a PID-and-token
 directory. A later owner can remove that stage after an exact ESRCH probe,
 identity rechecks, and verification that the reference was never installed.
+When staging fails locally, cleanup uses the identities captured during
+creation. A same-process retry retains those identities through cleanup
+failures and confirms each containing-directory sync.
 
 After acquiring the owner and successfully reconciling cache evidence, the
 transaction syncs a complete staged anchor and atomically publishes it as a
@@ -82,7 +85,9 @@ removal, so a crash during compaction resumes from the newest durable anchor.
 The release proof of the anchored predecessor remains intact until the next
 transaction has durably retired its dependent evidence. While the releasing
 owner confirms its marker, compaction keeps the same claim and release proof
-at the identity-bound retirement name. A failed release retains
+at the identity-bound retirement name. The owner can confirm release at that
+location even if the claim moves during confirmation. Pin cleanup has its own
+retry and cannot invalidate a confirmed release. A failed release retains
 proof that work drained for the exact origin and claim. A later same-process
 call uses that proof to acquire the predecessor's regular successor slot and
 makes its release durable under the new claim before recovery. The slot rename
@@ -108,14 +113,16 @@ cause === finalizationError.
 replaceBoardArtFile(tx, path, bytes, { guard }) validates and snapshots its
 input synchronously before suspension. The guard receives only the numeric
 coexisting-byte peak (oldBytes + newBytes); false declines before intent
-publication. Intent is published before exclusive scratch creation. Scratch
+publication. An unpublished intent stage records its exact originating claim
+and directory identity before marker creation. Recovery preserves stages
+without that proof. Intent is published before exclusive scratch creation. Scratch
 identity is bound before writing, and the staged file is synced and verified
 against its recorded identity, length and digest before same-parent rename.
 The target parent is synced before evidence retirement. A failure
 may leave evidence for the next transaction to reconcile. Do not infer that a
 failed call left the target unchanged.
 Replacement and durable removal share one mutation slot. An overlapping call
-is rejected. If replacement publication or an unlink leaves durability
+registers a rejection with the transaction. If replacement publication or an unlink leaves durability
 uncertain, further caller mutations must wait for the next transaction.
 Reconciliation authenticates and settles replacement evidence before
 callback admission.

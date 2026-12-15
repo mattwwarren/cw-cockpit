@@ -73,7 +73,7 @@ test("post-unlink failure retries against the same parent and file evidence", as
       async (tx) => {
         const parent = await tx.openParent("");
         await assert.rejects(tx.remove(parent, "retry.bin", evidence), { reason: "storage" });
-        assert.throws(() => replaceBoardArtFile(tx, "other.bin", Buffer.from("new")), { reason: "invalid-input" });
+        await assert.rejects(replaceBoardArtFile(tx, "other.bin", Buffer.from("new")), { reason: "invalid-input" });
       },
       {
         testHooks: {
@@ -231,53 +231,64 @@ test("close and release failures retain callback identity and finalization order
   assert.deepEqual(order, ["close-1", "close-2", "release"]);
 });
 
-test("a complete unpublished intent stage is retired before callback admission", async () => {
+test("a confirmed release succeeds even if pin cleanup must be retried", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
-  const stage = join(root.path, ".cw-intent-stage-0123456789abcdef0123456789abcdef");
-  mkdirSync(stage, { mode: 0o700 });
-  const payload = Buffer.from(JSON.stringify({ version: 1, target: "untouched.bin" })).toString("base64url");
-  mkdirSync(join(stage, `.cw-intent-000-${payload}`), { mode: 0o700 });
-  let entered = false;
+  const value = {};
+  let marker;
+  const testHooks = {
+    onBoundary(event) {
+      if (event.phase !== "claim-finalization" || event.boundary !== "before-unpin") return;
+      marker = event.target;
+      throw new Error("pin cleanup failed");
+    },
+  };
+  assert.equal(await withBoardArtTransaction(root, () => value, { testHooks }), value);
+  assert.ok(marker && existsSync(marker));
   await withBoardArtTransaction(root, () => {
-    entered = true;
+    assert.equal(existsSync(marker), false);
+    assert.ok(readdirSync(join(root.path, ".cw-claims")).every((name) => !name.startsWith(".cw-retired-")));
   });
-  assert.equal(entered, true);
-  assert.equal(
-    readdirSync(root.path).some((name) => name.startsWith(".cw-intent-stage-")),
-    false,
-  );
-  assert.equal(
-    readdirSync(root.path).some((name) => name.startsWith(".cw-scratch-")),
-    false,
-  );
 });
 
-test("an interrupted unpublished intent stage is retired without touching data paths", async () => {
+for (const boundary of ["before-owner-sync", "after-owner-move"]) {
+  test(`a live process reclaims its failed claim stage at ${boundary}`, async () => {
+    const { root } = dirs.fresh();
+    let stage;
+    const claims = join(root.path, ".cw-claims");
+    await assert.rejects(
+      withBoardArtTransaction(root, () => assert.fail("failed stage acquired"), {
+        testHooks: {
+          onBoundary(event) {
+            if (event.phase === "claim-staging" && event.boundary === boundary) {
+              stage = event.target;
+              throw new Error("staging sync failed");
+            }
+            if (event.phase === "claim-stage-retirement" && event.boundary === "before-remove") {
+              throw new Error("cleanup failed");
+            }
+          },
+        },
+      }),
+      { reason: "storage" },
+    );
+    assert.ok(stage && existsSync(stage));
+    const namespace = stage.replace(".cw-stage-", ".cw-owner-");
+    await withBoardArtTransaction(root, () => {
+      assert.equal(existsSync(stage), false);
+      assert.equal(existsSync(namespace), false);
+      assert.ok(readdirSync(claims).every((name) => !name.startsWith(".cw-stage-")));
+    });
+  });
+}
+
+test("an unpublished intent-shaped directory without ownership proof is preserved", async () => {
   const { root } = dirs.fresh();
   mkdirSync(root.path, { recursive: true, mode: 0o700 });
   const stage = join(root.path, ".cw-intent-stage-abcdef0123456789abcdef0123456789");
   mkdirSync(stage, { mode: 0o700 });
-  const partial = ".cw-intent-000-eyJ2ZXJzaW9uIjox";
-  mkdirSync(join(stage, partial), { mode: 0o700 });
-  const target = join(root.path, "untouched.bin");
-  writeFileSync(target, Buffer.from("preserve"), { mode: 0o600 });
-  let entered = false;
-
-  await withBoardArtTransaction(root, () => {
-    entered = true;
-  });
-
-  assert.equal(entered, true);
-  assert.equal(readdirSync(root.path).includes("untouched.bin"), true);
-  assert.equal(
-    readdirSync(root.path).some((name) => name.startsWith(".cw-intent-stage-")),
-    false,
-  );
-  assert.equal(
-    readdirSync(root.path).some((name) => name.startsWith(".cw-scratch-")),
-    false,
-  );
+  const marker = join(stage, ".cw-intent-000-eyJ2ZXJzaW9uIjox");
+  mkdirSync(marker, { mode: 0o700 });
+  await withBoardArtTransaction(root, () => assert.ok(existsSync(marker)));
 });
 
 test("a reconciliation failure releases its published claim before returning", async () => {

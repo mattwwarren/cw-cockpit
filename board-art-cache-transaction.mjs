@@ -30,12 +30,15 @@ import {
   verifyParentPath,
 } from "./board-art-cache-fs.mjs";
 import { discardDeadClaimStages, finishRetiredOwner, reconcileBoardArt } from "./board-art-cache-recovery.mjs";
+import { optionalDirectory } from "./board-art-cache-root.mjs";
 import { errCode } from "./errors.mjs";
 
 /** @type {AsyncLocalStorage<Set<string>>} */
 const contexts = new AsyncLocalStorage();
 const queues = new Map();
 const unconfirmedClaims = new Map();
+/** @type {Map<string, Set<(hooks:TransactionOptions['testHooks'])=>Promise<void>>>} */
+const pendingPins = new Map();
 const DEFAULT_TIMEOUT_MS = 3000;
 const MAX_TIMEOUT_MS = 30_000;
 const MAX_DISCOVERY = 4096;
@@ -59,7 +62,9 @@ function admit(tx, work) {
 /** Reserve the mutation slot before registering work. @param {any} tx @param {(index:number)=>Promise<any>} work */
 function admitMutation(tx, work) {
   if (!tx.active || tx.mutating || tx.mutationUncertain)
-    throw cacheError("invalid-input", "cache mutation is unavailable in this transaction");
+    return admit(tx, () =>
+      Promise.reject(cacheError("invalid-input", "cache mutation is unavailable in this transaction")),
+    );
   tx.mutating = true;
   return admit(tx, async (index) => {
     try {
@@ -173,25 +178,40 @@ async function finalizeClaim(claim, hooks) {
   const pin = join(claim.path, ".cw-finalizing");
   await mkdir(pin, { mode: 0o700 });
   const identity = await existingDirectory(pin);
-  const unpin = async (/** @type {string} */ path) => {
-    await verifyDirectory(claimsRoot, parentIdentity);
-    await verifyDirectory(path, claim.identity);
-    const marker = join(path, ".cw-finalizing");
-    await verifyDirectory(marker, identity);
-    await rmdir(marker);
-  };
-  const unpinClaim = () =>
-    unpin(claim.path).catch(async (error) => {
+  const pins = pendingPins.get(claimsRoot) ?? new Set();
+  const unpinClaim = async (/** @type {TransactionOptions['testHooks']} */ retryHooks) => {
+    const unpin = async (/** @type {string} */ path) => {
+      const marker = join(path, ".cw-finalizing");
+      await cacheBoundary(retryHooks, "claim-finalization", "before-unpin", marker, identity);
+      await verifyDirectory(claimsRoot, parentIdentity);
+      await verifyDirectory(path, claim.identity);
+      if (await optionalDirectory(marker, identity)) await rmdir(marker);
+      await syncCacheDirectory(path, claim.identity);
+    };
+    try {
+      await unpin(claim.path);
+    } catch (error) {
       if (errCode(error) !== "ENOENT") throw error;
-      await unpin(retiredOwnerPath(claimsRoot, claim));
-    });
-  try {
-    await releaseClaim(claim, hooks, parentIdentity);
-  } catch (error) {
-    await unpinClaim().catch(() => {});
-    throw error;
-  }
-  await unpinClaim();
+      const retired = retiredOwnerPath(claimsRoot, claim);
+      try {
+        await unpin(retired);
+      } catch (failure) {
+        if (errCode(failure) !== "ENOENT") throw failure;
+        await syncCacheDirectory(claimsRoot, parentIdentity);
+        if (await optionalDirectory(retired, claim.identity)) throw failure;
+      }
+    }
+    pins.delete(unpinClaim);
+    if (!pins.size) pendingPins.delete(claimsRoot);
+  };
+  pins.add(unpinClaim);
+  pendingPins.set(claimsRoot, pins);
+  await releaseClaim(claim, hooks, parentIdentity);
+}
+
+/** @param {string} claimsRoot @param {TransactionOptions['testHooks']} hooks */
+async function retryReleasePins(claimsRoot, hooks) {
+  for (const unpin of pendingPins.get(claimsRoot) ?? []) await unpin(hooks).catch(() => {});
 }
 
 /** Run one nonrecursive transaction for a cache root. @param {import('./board-art-cache-root.mjs').BoardArtRoot} root @param {(tx:any)=>Promise<any>|any} callback @param {TransactionOptions} [options] */
@@ -244,12 +264,18 @@ export async function withBoardArtTransaction(root, callback, options = {}) {
     /** @param {Parameters<typeof releaseClaim>[0]} claim */
     const settle = async (claim) => {
       unconfirmedClaims.set(root.path, { rootIdentity, claim });
-      await checkRoot();
-      await finalizeClaim(claim, options.testHooks);
-      unconfirmedClaims.delete(root.path);
+      try {
+        await checkRoot();
+        await finalizeClaim(claim, options.testHooks);
+        unconfirmedClaims.delete(root.path);
+      } finally {
+        // Pin retirement can race with a successor and has its own retry proof.
+        await retryReleasePins(dirname(claim.path), options.testHooks);
+      }
     };
     let claim;
     try {
+      await retryReleasePins(join(root.path, ".cw-claims"), options.testHooks);
       claim = await acquireClaim(root.path, { deadline, testHooks: options.testHooks, local, checkRoot, settle });
     } catch (error) {
       await origin.close();

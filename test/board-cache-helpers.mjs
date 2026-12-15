@@ -5,6 +5,15 @@ import { fileURLToPath } from "node:url";
 import { boardArtRoot } from "../board-art-cache-root.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
 
+export function deferred() {
+  let resolve = () => {};
+  /** @type {Promise<void>} */
+  const promise = new Promise((finish) => {
+    resolve = () => finish();
+  });
+  return { promise, resolve };
+}
+
 /** @param {string} parent @param {number} mode */
 export function privateMkdir(parent, mode = 0o700) {
   mkdirSync(parent, { recursive: true, mode });
@@ -146,12 +155,12 @@ export function spawnBoundaryWorker(rootPath, selector) {
     continue() {
       child.send({ type: "continue", selector });
     },
-    async reap() {
+    async reap(/** @type {NodeJS.Signals} */ signal = "SIGTERM") {
       if (child.exitCode !== null || child.signalCode !== null) return;
       await new Promise((resolve, reject) => {
         child.once("error", reject);
         child.once("exit", resolve);
-        if (child.exitCode === null) child.kill("SIGTERM");
+        if (child.exitCode === null) child.kill(signal);
       });
     },
   };

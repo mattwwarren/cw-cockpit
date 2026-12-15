@@ -1,25 +1,21 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, open, opendir, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, unlink } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
-import { cacheError, storageError } from "./board-art-cache-root.mjs";
+import { cacheError, identityOf, sameIdentity, storageError } from "./board-art-cache-root.mjs";
 import { isHash, MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
 import { errCode } from "./errors.mjs";
 
-export { cacheError, storageError };
+export { cacheError, directoryNames, identityOf, sameIdentity, storageError } from "./board-art-cache-root.mjs";
 
 const DATA_COMPONENT = /^[a-z0-9][a-z0-9._-]{0,254}$/;
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-/** @typedef {{dev:string,ino:string}} Identity */
+/** @typedef {import('./board-art-cache-root.mjs').Identity} Identity */
 /** @typedef {{onBoundary?:(event:any)=>Promise<void>|void,beforeRelease?:()=>Promise<void>|void,probePid?:(pid:number)=>void}} Hooks */
 /** @typedef {{path:string,identity:Identity,close:()=>Promise<void>,closed:boolean,_handle:import('node:fs/promises').FileHandle,_ancestry:Map<string,Identity>,_privateRoot:string,_tx?:any,_hooks?:Hooks}} ParentHandle */
 /** @typedef {{status:"present",bytes:Buffer,identity:Identity}|{status:"missing"}} ReadResult */
 /** @typedef {{parentIdentity:Identity,identity:Identity,content?:{bytes:number,sha256:string}}} RemovalEvidence */
 
-/** @param {import('node:fs').BigIntStats} stat @returns {Identity} */
-export const identityOf = (stat) => ({ dev: stat.dev.toString(), ino: stat.ino.toString() });
-/** @param {Identity|null|undefined} a @param {Identity|null|undefined} b */
-export const sameIdentity = (a, b) => !!a && !!b && a.dev === b.dev && a.ino === b.ino;
 /** @param {any} value */
 export const validIdentity = (value) =>
   [value?.dev, value?.ino].every((part) => typeof part === "string" && /^(0|[1-9]\d{0,39})$/.exec(part)?.[0] === part);
@@ -40,17 +36,6 @@ export function validDataPath(value, kind = "path") {
 /** @param {Hooks|undefined} hooks @param {string} phase @param {string} boundary @param {string} target @param {Identity} [identity] */
 export function cacheBoundary(hooks, phase, boundary, target, identity) {
   return hooks?.onBoundary?.({ phase, boundary, target, identity, occurrence: 1 });
-}
-
-/** @param {string} path @param {number} limit */
-export async function directoryNames(path, limit) {
-  const names = [];
-  for await (const entry of await opendir(path)) {
-    if (names.length >= limit || Buffer.byteLength(entry.name) > 255)
-      throw cacheError("storage", "cache directory exceeds scan bound");
-    names.push(entry.name);
-  }
-  return names;
 }
 
 /** @param {import('node:fs').BigIntStats} stat @param {boolean} privateMode */
@@ -354,11 +339,7 @@ export function removeDurably(parent, name, expected) {
     identity: { ...expected.identity },
     content: content && { ...content },
   };
-  try {
-    return parent._tx.mutate(() => removeCacheFile(parent, name, snapshot, true));
-  } catch (error) {
-    return parent._tx.admit(() => Promise.reject(error));
-  }
+  return parent._tx.mutate(() => removeCacheFile(parent, name, snapshot, true));
 }
 
 /** @param {ParentHandle} parent @param {string} name @param {RemovalEvidence} expected @param {boolean} [callerMutation] */

@@ -86,7 +86,7 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     // A failed publication can leave a durable marker even when the call
     // rejects (for example, if the containing-directory sync fails).
     tx.mutationUncertain = true;
-    const unitIdentity = await publishIntent(tx.origin, intent);
+    const unitIdentity = await publishIntent(tx.origin, intent, claim);
     const unit = join(tx.root.path, "replacement-active");
     await hit(tx, "intent", "after", target);
     const path = join(parent.path, scratch);

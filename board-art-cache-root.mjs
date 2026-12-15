@@ -1,12 +1,105 @@
+import { lstat, opendir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { sha256 } from "./board-art-contract.mjs";
 import { parseArtOrigin } from "./board-art-transport.mjs";
 import { errCode } from "./errors.mjs";
 
 /** @typedef {{canonicalOrigin:string,path:string}} BoardArtRoot */
+/** @typedef {{dev:string,ino:string}} Identity */
 /** @typedef {Error & {code:string,reason:string,callbackError?:unknown,finalizationError?:Error}} CacheError */
 
+/** @param {import('node:fs').BigIntStats} stat @returns {Identity} */
+export const identityOf = (stat) => ({ dev: stat.dev.toString(), ino: stat.ino.toString() });
+/** @param {Identity|null|undefined} a @param {Identity|null|undefined} b */
+export const sameIdentity = (a, b) => !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+
+/** @param {string} path @param {Identity} [expected] */
+export async function existingDirectory(path, expected) {
+  const stat = await lstat(path, { bigint: true });
+  const identity = identityOf(stat);
+  const uid = BigInt(process.geteuid?.() ?? Number(stat.uid));
+  if (
+    !stat.isDirectory() ||
+    stat.uid !== uid ||
+    (stat.mode & 0o7777n) !== 0o700n ||
+    (expected && !sameIdentity(identity, expected))
+  )
+    throw cacheError("storage", "cache coordination directory identity or mode changed");
+  return identity;
+}
+
+/** @param {string} path @param {Identity} expected */
+export async function verifyDirectory(path, expected) {
+  await existingDirectory(path, expected);
+}
+
+/** @param {string} path @param {Identity} [expected] */
+export async function optionalDirectory(path, expected) {
+  try {
+    return await existingDirectory(path, expected);
+  } catch (error) {
+    if (errCode(error) === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** Recheck a previously captured directory and its recorded enclosing directories.
+ * @param {string} path @param {Map<string,Identity>} directories
+ */
+export async function verifyDirectoryChain(path, directories) {
+  const chain = [];
+  for (let current = path; directories.has(current); current = dirname(current)) chain.push(current);
+  for (const current of chain.reverse())
+    await verifyDirectory(current, /** @type {Identity} */ (directories.get(current)));
+}
+
+/** @param {string} path @param {number} limit */
+export async function directoryNames(path, limit) {
+  const names = [];
+  for await (const entry of await opendir(path)) {
+    if (names.length >= limit || Buffer.byteLength(entry.name) > 255)
+      throw cacheError("storage", "cache directory exceeds scan bound");
+    names.push(entry.name);
+  }
+  return names;
+}
+
+/** @param {string} claimPath @param {Identity} expected @param {()=>Promise<void>|void} [beforeReadRelease] */
+export async function readOwner(claimPath, expected, beforeReadRelease) {
+  await verifyDirectory(claimPath, expected);
+  const entries = await directoryNames(claimPath, 4);
+  const owners = entries.filter((name) => /^\.cw-owner-(\d+)\.([a-f0-9]{32})$/.test(name));
+  if (
+    owners.length !== 1 ||
+    entries.some((name) => ![owners[0], ".cw-next", ".cw-released", ".cw-finalizing"].includes(name))
+  )
+    throw cacheError("storage", "malformed transaction claim");
+  const match = /^\.cw-owner-(\d+)\.([a-f0-9]{32})$/.exec(owners[0]);
+  const pid = Number(match?.[1]);
+  if (!Number.isSafeInteger(pid) || pid < 1) throw cacheError("storage", "invalid transaction PID");
+  await existingDirectory(join(claimPath, owners[0]));
+  await beforeReadRelease?.();
+  let releaseIdentity = null;
+  try {
+    const proofPath = join(claimPath, ".cw-released");
+    const proof = await existingDirectory(proofPath);
+    if ((await directoryNames(proofPath, 1)).length) throw cacheError("storage", "nonempty transaction release proof");
+    await verifyDirectory(proofPath, proof);
+    releaseIdentity = proof;
+  } catch (error) {
+    if (errCode(error) !== "ENOENT") throw error;
+  }
+  await verifyDirectory(claimPath, expected);
+  return { pid, token: /** @type {string} */ (match?.[2]), identity: expected, releaseIdentity };
+}
+/** @param {string} path @param {{pid:number,token:string,identity:Identity}} expected @param {()=>Promise<void>|void} [beforeReadRelease] */
+export async function verifyClaim(path, expected, beforeReadRelease) {
+  const owner = await readOwner(path, expected.identity, beforeReadRelease);
+  if (owner.pid !== expected.pid || owner.token !== expected.token)
+    throw cacheError("storage", "transaction claim owner changed");
+  return owner;
+}
 /** @param {unknown} reason @param {string} message @param {unknown} [cause] */
 export function cacheError(reason, message, cause) {
   const error = new Error(message, cause === undefined ? undefined : { cause });

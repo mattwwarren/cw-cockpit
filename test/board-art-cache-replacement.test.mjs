@@ -9,39 +9,38 @@ import { scopedBoundaryHooks, spawnBoundaryWorker, useBoardCacheDirs } from "./b
 
 const dirs = useBoardCacheDirs();
 
-test("a child crash before intent publication leaves no target or scratch and is recoverable", async () => {
-  const { root } = dirs.fresh();
-  const worker = spawnBoundaryWorker(root.path, {
-    phase: "intent-publication",
-    boundary: "after-stage-create",
-    target: root.path,
-    occurrence: 1,
-    action: { type: "replace", target: "unpublished.bin", bytesBase64: Buffer.from("payload").toString("base64") },
+for (const substitute of [false, true]) {
+  test(`unpublished intent recovery ${substitute ? "preserves a substituted unit" : "retires the owned unit"}`, async () => {
+    const { root } = dirs.fresh();
+    const worker = spawnBoundaryWorker(root.path, {
+      phase: "intent-publication",
+      boundary: "after-stage-create",
+      occurrence: 1,
+      action: { type: "replace", target: "unpublished.bin", bytesBase64: Buffer.from("payload").toString("base64") },
+    });
+    let stage;
+    try {
+      const { event } = await worker.ready;
+      stage = event.target;
+      assert.equal(statSync(stage, { bigint: true }).ino.toString(), event.identity.ino);
+    } finally {
+      await worker.reap();
+    }
+    if (substitute) {
+      const saved = join(root.path, "saved-unit");
+      renameSync(stage, saved);
+      mkdirSync(stage, { mode: 0o700 });
+      const foreign = statSync(stage, { bigint: true }).ino;
+      const recovery = withBoardArtTransaction(root, () => assert.fail("unverified stage admitted"));
+      await assert.rejects(recovery, { reason: "storage" });
+      assert.equal(statSync(stage, { bigint: true }).ino, foreign);
+      assert.ok(existsSync(saved));
+    } else {
+      await withBoardArtTransaction(root, () => assert.equal(existsSync(stage), false));
+    }
+    assert.equal(existsSync(join(root.path, "unpublished.bin")), false);
   });
-  try {
-    const ready = await worker.ready;
-    assert.equal(ready.event.phase, "intent-publication");
-    assert.equal(ready.event.boundary, "after-stage-create");
-    assert.equal(ready.event.target, root.path);
-    assert.equal(
-      readdirSync(root.path).some((name) => name.startsWith(".cw-intent-stage-")),
-      true,
-    );
-  } finally {
-    await worker.reap();
-  }
-  assert.equal(readdirSync(root.path).includes("unpublished.bin"), false);
-  assert.equal(
-    readdirSync(root.path).some((name) => name.startsWith(".cw-scratch-")),
-    false,
-  );
-  await withBoardArtTransaction(root, () => "recovered");
-  assert.equal(
-    readdirSync(root.path).some((name) => name.startsWith(".cw-intent-stage-")),
-    false,
-  );
-  assert.equal(readdirSync(root.path).includes("unpublished.bin"), false);
-});
+}
 
 test("replacement atomically installs bytes and reports the coexistence peak", async () => {
   const { root } = dirs.fresh();
@@ -175,8 +174,8 @@ test("a bound partial scratch is reconciled and blocks another mutation in its t
         await assert.rejects(tx.remove(parent, "other.bin", { parentIdentity: identity, identity }), {
           reason: "invalid-input",
         });
-        assert.throws(
-          () => replaceBoardArtFile(tx, "other.bin", Buffer.from("must wait")),
+        await assert.rejects(
+          replaceBoardArtFile(tx, "other.bin", Buffer.from("must wait")),
           (/** @type {any} */ error) => error.reason === "invalid-input",
         );
       },

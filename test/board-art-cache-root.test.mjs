@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmdirSync,
   statSync,
@@ -13,24 +14,18 @@ import {
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import {
-  openBoardArtParent,
-  openCacheParent,
-  readBounded,
-  removeDurably,
-  validDataPath,
-} from "../board-art-cache-fs.mjs";
+import { openBoardArtParent, openCacheParent, readBounded, validDataPath } from "../board-art-cache-fs.mjs";
 import { readIntent } from "../board-art-cache-intent.mjs";
 import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { boardArtRoot } from "../board-art-cache-root.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
-import { spawnBoundaryWorker, useBoardCacheDirs } from "./board-cache-helpers.mjs";
+import { deferred, spawnBoundaryWorker, useBoardCacheDirs } from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
 
-test("the releasing process returns its callback value after a successor compacts its claim", async () => {
+test("the releasing process returns its callback value when the claim moves during confirmation", async () => {
   const { root } = dirs.fresh();
-  const worker = spawnBoundaryWorker(root.path, { phase: "claim-release", boundary: "before-sync", occurrence: 1 });
+  const worker = spawnBoundaryWorker(root.path, { phase: "claim-release", boundary: "post-sync-read", occurrence: 1 });
   try {
     const { event } = await worker.ready;
     assert.ok(existsSync(join(event.target, ".cw-released")));
@@ -92,6 +87,44 @@ test("a dead contender's unpublished stage is durably reclaimed", async () => {
       },
     },
   );
+});
+
+test("dead-stage cleanup preserves a substituted reference marker", async () => {
+  const { root } = dirs.fresh();
+  const worker = spawnBoundaryWorker(root.path, {
+    phase: "successor-publication",
+    boundary: "before-install",
+    occurrence: 1,
+  });
+  try {
+    await worker.ready;
+  } finally {
+    await worker.reap();
+  }
+  assert.throws(() => process.kill(worker.child.pid, 0), { code: "ESRCH" });
+  let substitution;
+  await assert.rejects(
+    withBoardArtTransaction(root, () => assert.fail("substituted stage admitted"), {
+      testHooks: {
+        onBoundary(event) {
+          if (
+            event.phase !== "claim-stage-retirement" ||
+            event.boundary !== "before-remove" ||
+            !event.target.includes("/.cw-ref/.cw-ref-")
+          )
+            return;
+          const moved = join(root.path, "saved-marker");
+          renameSync(event.target, moved);
+          mkdirSync(event.target, { mode: 0o700 });
+          substitution = { path: event.target, moved, ino: statSync(event.target, { bigint: true }).ino };
+        },
+      },
+    }),
+    { reason: "storage" },
+  );
+  assert.ok(substitution);
+  assert.equal(statSync(substitution.path, { bigint: true }).ino, substitution.ino);
+  assert.ok(existsSync(substitution.moved));
 });
 
 test("acquisition retries the containing-directory sync for a visible cache component", async () => {
@@ -160,27 +193,94 @@ test("recovery rejects an intent that tries to substitute the applied target ino
   assert.equal(statSync(target, { bigint: true }).ino, ino);
 });
 
-test("replacement and removal exclude overlapping caller mutations", async () => {
+for (const boundary of ["before", "after"]) {
+  test(`a real writer crash ${boundary} rename preserves the correct target`, async () => {
+    const { root } = dirs.fresh();
+    await withBoardArtTransaction(root, () => undefined);
+    const target = join(root.path, "asset.bin");
+    const old = Buffer.from("original bytes");
+    const next = Buffer.from("replacement bytes");
+    writeFileSync(target, old, { mode: 0o600 });
+    const oldInode = statSync(target, { bigint: true }).ino;
+    const worker = spawnBoundaryWorker(root.path, {
+      phase: "target-rename",
+      boundary,
+      occurrence: 1,
+      action: { type: "replace", target: "asset.bin", bytesBase64: next.toString("base64") },
+    });
+    let newInode;
+    try {
+      const { event } = await worker.ready;
+      newInode = BigInt(event.identity.ino);
+      assert.notEqual(newInode, oldInode);
+      assert.equal(statSync(target, { bigint: true }).ino, boundary === "before" ? oldInode : newInode);
+    } finally {
+      await worker.reap("SIGKILL");
+    }
+    assert.throws(() => process.kill(worker.child.pid, 0), { code: "ESRCH" });
+    let synced = false;
+    const testHooks = {
+      onBoundary(event) {
+        if (event.phase === "evidence-absence" && event.boundary === "after-parent-sync") synced = true;
+      },
+    };
+    const assertRecovered = () => {
+      assert.equal(synced, true);
+      assert.equal(statSync(target, { bigint: true }).ino, boundary === "before" ? oldInode : newInode);
+      assert.deepEqual(readFileSync(target), boundary === "before" ? old : next);
+      const coordination = /^(?:replacement-|\.cw-replacement-cleanup\.|\.cw-scratch-)/;
+      assert.ok(readdirSync(root.path).every((name) => !coordination.test(name)));
+    };
+    await withBoardArtTransaction(root, assertRecovered, { testHooks });
+  });
+}
+
+test("a fulfilled callback drains a held replacement and reports an unawaited overlap", async () => {
   const { root } = dirs.fresh();
-  await assert.rejects(
-    withBoardArtTransaction(root, async (tx) => {
-      writeFileSync(join(root.path, "owned.bin"), "owned", { mode: 0o600 });
-      const parent = await openBoardArtParent(tx);
-      assert.ok(!("status" in parent));
-      const file = await readBounded(parent, "owned.bin", 5);
-      assert.equal(file.status, "present");
-      const evidence = { parentIdentity: parent.identity, identity: file.identity };
-      const replacement = replaceBoardArtFile(tx, "other.bin", Buffer.from("new"));
-      await assert.rejects(removeDurably(parent, "owned.bin", evidence), { reason: "invalid-input" });
-      await replacement;
-      const removal = removeDurably(parent, "owned.bin", evidence);
-      assert.throws(() => replaceBoardArtFile(tx, "other.bin", Buffer.from("new")), { reason: "invalid-input" });
-      await removal;
-    }),
-    { reason: "invalid-input" },
+  const held = deferred();
+  const admitted = deferred();
+  const resume = deferred();
+  let released = false;
+  let returned = false;
+  let replacement;
+  const running = withBoardArtTransaction(
+    root,
+    async (tx) => {
+      replacement = replaceBoardArtFile(tx, "first.bin", Buffer.from("first"));
+      await held.promise;
+      try {
+        void replaceBoardArtFile(tx, "second.bin", Buffer.from("second"));
+        returned = true;
+      } finally {
+        admitted.resolve();
+      }
+    },
+    {
+      testHooks: {
+        async onBoundary(event) {
+          if (event.phase === "intent" && event.boundary === "after") {
+            held.resolve();
+            await resume.promise;
+          }
+        },
+        beforeRelease() {
+          released = true;
+        },
+      },
+    },
   );
-  assert.equal(existsSync(join(root.path, "owned.bin")), false);
-  assert.equal(existsSync(join(root.path, "other.bin")), true);
+  const rejected = assert.rejects(running, { reason: "invalid-input" });
+  try {
+    await Promise.race([admitted.promise, running]);
+    assert.equal(released, false);
+  } finally {
+    resume.resolve();
+  }
+  await rejected;
+  assert.equal(returned, true);
+  assert.deepEqual(await replacement, { status: "committed", peakBytes: 5 });
+  assert.equal(released, true);
+  assert.equal(existsSync(join(root.path, "second.bin")), false);
 });
 
 test("root calculation canonicalizes origins and does not create storage", () => {

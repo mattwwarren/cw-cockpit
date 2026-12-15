@@ -97,3 +97,31 @@ export const cwResponse = (boardValue = board()) => ({
   clients: [],
   board: boardValue,
 });
+
+export function linkedBoardResponse(sequence) {
+  const identity = (label, role) => ({
+    label,
+    cwSessionId: `cw-${role}`,
+    claudeSessionId: `daemon-${role}-secret`,
+    surfaceRef: `surface-${role}-secret`,
+  });
+  const linked = ticket({
+    ticketId: "64",
+    client: "alpha",
+    links: {
+      stale: false,
+      state: "matched",
+      current: { parent: identity("Orchestrator One", "parent"), worker: identity("Worker One", "worker") },
+      historical: { parent: null, worker: null },
+      targets: { parent: null, worker: null },
+    },
+  });
+  const snapshot = board({ sequence, tickets: [linked] });
+  Object.assign(snapshot.clients[0], {
+    attention: "blocked",
+    laneCap: true,
+    tag: "maintenance",
+    detail: ["operator hold"],
+  });
+  return cwResponse(snapshot);
+}

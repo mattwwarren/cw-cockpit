@@ -73,7 +73,7 @@ test("poll settlement keeps independent watermarks and retains prior usable data
   assert.equal(latest.display.tickets[0].ticketId, "64");
   assert.notEqual(latest.display.clients[0].detail, initial.clients[0].detail);
   assert.notEqual(latest.display.sources.tasks, initial.sources.tasks);
-  assert.notEqual(latest.display.tickets[0].extra, row.extra);
+  assert.equal("extra" in latest.display.tickets[0], false);
   const badBoard = board();
   badBoard.roster.publishedAt = null;
   const separate = settleCwPoll(cw, { requestOrdinal: 2, body: cwResponse(badBoard) });
@@ -92,6 +92,58 @@ test("poll settlement keeps independent watermarks and retains prior usable data
   const late = settleCwPoll(separate, { requestOrdinal: 1, error: "obsolete" });
   assert.equal(late.renderRail, false);
   assert.equal(late.publishBoard, false);
+});
+
+test("board adaptation ignores deep JSON extensions in display records", () => {
+  const extra = JSON.parse(`${"[".repeat(10_000)}0${"]".repeat(10_000)}`);
+  const row = { ...ticket(), extra };
+  row.links.historical.parent = { label: "old parent", cwSessionId: "parent", extra };
+  const snapshot = board({ tickets: [row] });
+  Object.assign(snapshot.roster, { extra });
+  Object.assign(snapshot.sources.tasks, { extra });
+  snapshot.latestSettlements.tasks = { ok: true, attemptAt: 10, settledAt: 10, error: null, extra };
+  const result = settleCwPoll(
+    { watermark: 0, cw: {}, boardPoll: null },
+    { requestOrdinal: 1, body: cwResponse(snapshot) },
+  );
+  assert.equal(result.cwPoll.status, "success");
+  assert.equal(result.boardPoll.outcome.status, "success");
+  const { display } = result.boardPoll.latest;
+  for (const record of [display.roster, display.sources.tasks, display.latestSettlements.tasks, display.tickets[0]])
+    assert.equal("extra" in record, false);
+  assert.deepEqual(display.tickets[0].links.historical.parent, { label: "old parent", cwSessionId: "parent" });
+});
+
+test("an unexpected board projection failure commits rail and preserves the accepted board", () => {
+  const initial = board({ tickets: [ticket()] });
+  const first = settleCwPoll(
+    { watermark: 0, cw: {}, boardPoll: null },
+    { requestOrdinal: 1, body: cwResponse(initial) },
+  );
+  const candidate = board({ sequence: 2, tickets: [ticket()] });
+  const detail = candidate.clients[0].detail;
+  detail[Symbol.iterator] = () => {
+    throw new Error("projection failed");
+  };
+  assert.equal(boardIssue(candidate), null);
+  const body = { ...cwResponse(candidate), clientNames: ["updated rail"] };
+  const failed = settleCwPoll(first, { requestOrdinal: 2, body }, '["63","cockpit"]');
+  assert.deepEqual(failed.cw.clientNames, ["updated rail"]);
+  assert.deepEqual(failed.cwPoll, { status: "success", requestOrdinal: 2, error: null });
+  assert.deepEqual(failed.boardPoll.outcome, {
+    status: "failure",
+    requestOrdinal: 2,
+    error: "board: unable to project snapshot",
+  });
+  assert.equal(failed.publishBoard, true);
+  for (const key of ["latest", "rows", "clients", "generationTracker"])
+    assert.equal(failed.boardPoll[key], first.boardPoll[key]);
+  assert.deepEqual(failed.boardPoll.departed, []);
+
+  candidate.clients[0].detail = [];
+  const recovered = settleCwPoll(failed, { requestOrdinal: 3, body });
+  assert.equal(recovered.boardPoll.outcome.status, "success");
+  assert.equal(recovered.boardPoll.latest.display.generation.sequence, 2);
 });
 
 test("cw commits rail responses independently of repeated and obsolete board generations", () => {

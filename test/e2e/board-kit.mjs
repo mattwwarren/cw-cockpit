@@ -242,13 +242,13 @@ export async function exercisePreviewSuccessorFocus(c) {
 
 /** @param {any} c @param {any} response @param {(page: any, label: string) => Promise<void>} scan */
 export async function exercisePhoneBoardMenu(c, response, scan) {
+  const url = await c.startLanCompanion();
   const phonePageReady = c.app.waitForEvent("window");
   await c.app.evaluate(async ({ BrowserWindow }) => {
     const window = new BrowserWindow({
       width: 390,
       height: 844,
-      show: true,
-      webPreferences: { contextIsolation: true },
+      webPreferences: { contextIsolation: true, partition: "board-phone" },
     });
     await window.loadURL("about:blank");
   });
@@ -257,20 +257,19 @@ export async function exercisePhoneBoardMenu(c, response, scan) {
   await phonePage.setViewportSize({ width: 390, height: 844 });
   const cdp = await phonePage.context().newCDPSession(phonePage);
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-  await phonePage.goto(c.page.url());
-  await until("phone layout restore completes", () =>
+  await phonePage.goto(url);
+  await until("the phone layout restores with LAN launchers", () =>
     phonePage.evaluate(async () => {
       const base = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
       const { state } = await import(new URL("core/state.js", base).href);
-      return state.restored;
+      return state.restored && state.launchInfo.shellAccess === false && state.launchInfo.launchers.length > 0;
     }),
   );
   const addTab = phonePage.locator("#addtab");
   // Check actionability before arming the menu refresh gate. The real input below is a touch.
   await addTab.click({ trial: true });
   const gate = holdNextResponse(phonePage, "**/api/launchers*", (body) => {
-    body.shellAccess = false;
-    if (Array.isArray(body.launchers) && body.launchers[0]) body.launchers[0].label = "Phone launcher";
+    body.launchers[0].label = "Phone launcher";
     return body;
   });
   const tap = async (locator) => {
@@ -285,10 +284,14 @@ export async function exercisePhoneBoardMenu(c, response, scan) {
   await tap(addTab);
   const boardItem = phonePage.getByRole("menuitem", { name: "Squad board", exact: true });
   const noteItem = phonePage.getByRole("menuitem", { name: "New scratch note", exact: true });
-  await boardItem.waitFor();
-  await noteItem.waitFor();
-  await gate.arrived();
-  gate.release();
+  const lanNotice = phonePage.getByText("Terminals are disabled while the server is bound to a LAN address.");
+  const assertLanMenu = async () => {
+    const item = await boardItem.elementHandle();
+    assert.equal(await noteItem.count(), 0, "LAN shell access stays disabled on each draw");
+    assert.ok(await lanNotice.isVisible());
+    return item;
+  };
+  const firstDraw = await assertLanMenu().finally(gate.release);
   await until("LAN launcher response redraws the open menu", async () =>
     phonePage.evaluate(async () => {
       const base = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
@@ -299,8 +302,10 @@ export async function exercisePhoneBoardMenu(c, response, scan) {
       );
     }),
   );
-  await boardItem.waitFor();
-  assert.equal(await noteItem.count(), 0);
+  await until("the launcher refresh replaced the original menu item", () =>
+    firstDraw.evaluate((el) => !el.isConnected),
+  );
+  await assertLanMenu();
   await scan(phonePage, "phone-board-menu-shell-disabled");
   await c.shot("phone-board-menu-shell-disabled", phonePage);
   await phonePage.emulateMedia({ colorScheme: "dark" });
@@ -318,7 +323,6 @@ export async function exercisePhoneBoardMenu(c, response, scan) {
   await until("touch collapses alpha", async () => (await alpha.getAttribute("aria-expanded")) === "false");
   await tap(alpha);
   await until("touch reopens alpha", async () => (await alpha.getAttribute("aria-expanded")) === "true");
-  await beta.scrollIntoViewIfNeeded();
   await tap(beta);
   await until(
     "touch switches selection to beta",

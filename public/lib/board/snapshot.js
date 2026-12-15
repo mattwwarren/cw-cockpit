@@ -41,20 +41,32 @@ export const isFreshPair = (board) =>
   isFreshSource(board.sources?.tasks) &&
   isFreshSource(board.sources?.peek);
 
-const roles = (value) => ({ worker: value?.worker ?? null, parent: value?.parent ?? null });
+// Keep the display detached from wire extensions. Each copied field here is scalar.
+const copyFields = (record, fields) =>
+  Object.fromEntries(fields.filter((field) => Object.hasOwn(record, field)).map((field) => [field, record[field]]));
+const roles = (value, fields) => ({
+  worker: value?.worker == null ? null : copyFields(value.worker, fields),
+  parent: value?.parent == null ? null : copyFields(value.parent, fields),
+});
 export const copyLinks = (links, enabled) => ({
   stale: !enabled || Boolean(links?.stale),
   state: links?.state ?? "unknown",
-  current: structuredClone(roles(links?.current)),
-  historical: structuredClone(roles(links?.historical)),
-  targets: enabled && !links?.stale ? structuredClone(roles(links?.targets)) : { worker: null, parent: null },
+  current: roles(links?.current, ["cwSessionId", "label", "claudeSessionId", "surfaceRef"]),
+  historical: roles(links?.historical, ["cwSessionId", "label"]),
+  targets: roles(enabled && !links?.stale ? links?.targets : null, ["surfaceRef", "expectedSessionId", "bindingId"]),
 });
 
 /** Convert a published A1 board into detached, rule-ready display values. */
 export function adaptBoard(board) {
   if (!board || typeof board !== "object") throw new TypeError("board must be an object");
-  const roster = structuredClone(board.roster ?? { state: ROSTER_STATE.EMPTY, publishedAt: null, stale: true });
-  const sources = structuredClone(board.sources ?? {});
+  const { state = ROSTER_STATE.EMPTY, publishedAt = null, stale = true } = board.roster ?? {};
+  const roster = { state, publishedAt, stale };
+  const sources = Object.fromEntries(
+    Object.entries(copyFields(board.sources ?? {}, ["tasks", "peek", "status", "sessions"])).map(([name, source]) => [
+      name,
+      source && copyFields(source, ["ok", "attemptAt", "settledAt", "okAt", "dataAt", "stale", "error"]),
+    ]),
+  );
   const paired = roster.state === ROSTER_STATE.PAIRED;
   const pairedFresh = isFreshPair(board);
   const linksFresh = pairedFresh && sources.sessions?.ok && !sources.sessions?.stale;
@@ -74,7 +86,23 @@ export function adaptBoard(board) {
     tag: client.tag,
     detail: [...(client.detail ?? [])],
     tickets: (client.tickets ?? []).map((t) => ({
-      ...evolveTicket(t),
+      ...evolveTicket(
+        copyFields(t, [
+          "ticketId",
+          "client",
+          "status",
+          "stage",
+          "stageHighWater",
+          "attempts",
+          "lane",
+          "live",
+          "ageMin",
+          "idleMin",
+          "recommend",
+          "reason",
+          "prState",
+        ]),
+      ),
       links: copyLinks(t.links, linksFresh),
     })),
   }));
@@ -93,7 +121,12 @@ export function adaptBoard(board) {
     maxAgeMs: board.maxAgeMs,
     tickSeconds: board.tickSeconds,
     sources,
-    latestSettlements: structuredClone(board.latestSettlements ?? { tasks: null, peek: null }),
+    latestSettlements: Object.fromEntries(
+      ["tasks", "peek"].map((name) => {
+        const result = board.latestSettlements?.[name];
+        return [name, result == null ? null : copyFields(result, ["ok", "attemptAt", "settledAt", "error"])];
+      }),
+    ),
     clients,
     tickets,
     terminalEvidence,

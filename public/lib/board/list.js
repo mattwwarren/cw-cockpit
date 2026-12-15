@@ -68,7 +68,7 @@ export function projectBoardList(previous, { board, outcome, selectedKey = null 
   next.latest = {
     requestOrdinal: ordinal,
     board,
-    display: structuredClone(adaptBoard(board)),
+    display: adaptBoard(board),
     tickSeconds: board.tickSeconds,
   };
   const replaceMembership = isFreshPair(board) && !sameGeneration(next.authoritativeGeneration, board);

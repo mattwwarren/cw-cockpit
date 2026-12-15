@@ -2,6 +2,7 @@
 // - The + menu opens one board pane, and repeated Show squad board focuses that same pane.
 // - A no-data response stays explicit, the pane uses keyboard focus, and the menu action is accessible.
 // - A selected row exposes each fact once, and narrow outage banners stay inside the viewport.
+// - Both draws of the shell-disabled LAN menu offer Squad board, and touch opens the board after redraw.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { board, cwResponse, ticket } from "../board-fixtures.mjs";
@@ -286,7 +287,7 @@ test("a show queued before restore adopts the saved board and disposal releases 
   agentsGate.remove();
 });
 
-test("phone menu keeps Squad board available when launchers disable shell access", async () => {
+test("phone touch menu keeps Squad board available on the shell-disabled LAN companion", async () => {
   const response = cwResponse(
     board({ tickets: [ticket({ ticketId: "64", client: "alpha" }), ticket({ ticketId: "65", client: "beta" })] }),
   );

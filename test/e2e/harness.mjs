@@ -11,14 +11,16 @@
 // and (synchronously) when the test process exits or is sent SIGINT/SIGTERM, so a crashed or
 // interrupted run leaks no Xvfb, window manager, Electron, tmux server (socket included) or temp dir.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
-import { DEFAULT_DESKTOP_PORT } from "../../ports.mjs";
+import { DEFAULT_DESKTOP_PORT, pickPort } from "../../ports.mjs";
 import { killProcess, sleep, startWindowManager, startXvfb, tailOf } from "./display.mjs";
+import { until } from "./flows.mjs";
 import { makeTempHome } from "./temp-home.mjs";
 
 // Helpers tests import from here; they live in their own modules by responsibility.
@@ -73,6 +75,7 @@ function suiteName() {
  *   tmuxSocket: string,
  *   tmux: (args: string[]) => string,
  *   shot: (name: string, targetPage?: import("playwright-core").Page) => Promise<string>,
+ *   startLanCompanion: () => Promise<string>,
  *   waitForTerminal: (pattern: RegExp, timeoutMs?: number) => Promise<string>,
  *   close: () => Promise<void>,
  * }>}
@@ -204,6 +207,37 @@ export async function launchCockpit(opts = {}) {
       claudeSessions: home.claudeSessions,
       tmuxSocket,
       tmux: (args) => tmux(args).stdout,
+      async startLanCompanion() {
+        const host = Object.values(networkInterfaces())
+          .flat()
+          .find((entry) => entry?.family === "IPv4" && !entry.internal)?.address;
+        if (!host) throw new Error("the LAN companion needs a non-loopback IPv4 address");
+        const port = await pickPort(0, host);
+        const token = randomBytes(16).toString("hex");
+        const companion = spawn(process.execPath, ["server.mjs"], {
+          cwd: REPO_ROOT,
+          env: { ...env, COCKPIT_HOST: host, PORT: String(port), COCKPIT_TOKEN: token, COCKPIT_ALLOW_LAN_LAUNCH: "0" },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        cleanup.add("LAN companion", () => killProcess(companion));
+        exitHooks.push(() => void companion.kill("SIGKILL"));
+        const tail = tailOf(companion);
+        let spawnError;
+        companion.once("error", (error) => {
+          spawnError = error;
+        });
+        await until(
+          "LAN companion to listen",
+          () => {
+            if (spawnError) throw spawnError;
+            if (companion.exitCode !== null || companion.signalCode !== null)
+              throw new Error(`LAN companion exited before listening\n${tail()}`);
+            return tail().includes("cw-cockpit listening:");
+          },
+          STEP_TIMEOUT_MS,
+        );
+        return `http://${host}:${port}/?t=${token}`;
+      },
       async shot(name, targetPage = page) {
         if (!/^[\w.-]+$/.test(name))
           throw new Error(`shot name must be a plain file name, got ${JSON.stringify(name)}`);

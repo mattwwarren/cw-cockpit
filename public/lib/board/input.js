@@ -253,15 +253,25 @@ export function settleCwPoll(previous, settlement, selectedKey = null) {
       }
     : rail;
   let boardPoll = previous.boardPoll;
-  const error = railError || boardIssue(board);
+  let error = railError || boardIssue(board);
   const accepted = error ? null : acceptGeneration(boardPoll?.generationTracker, board);
-  if (error || accepted) {
+  if (accepted) {
+    try {
+      boardPoll = projectBoardList(boardPoll, {
+        board,
+        outcome: { status: POLL_STATUS.SUCCESS, requestOrdinal, error: null },
+        selectedKey,
+      });
+      boardPoll.generationTracker = accepted.tracker;
+    } catch {
+      error = "board: unable to project snapshot";
+    }
+  }
+  if (error) {
     boardPoll = projectBoardList(boardPoll, {
-      board: accepted ? board : null,
-      outcome: { status: error ? POLL_STATUS.FAILURE : POLL_STATUS.SUCCESS, requestOrdinal, error },
-      selectedKey,
+      board: null,
+      outcome: { status: POLL_STATUS.FAILURE, requestOrdinal, error },
     });
-    if (accepted) boardPoll.generationTracker = accepted.tracker;
   }
   return {
     ...previous,

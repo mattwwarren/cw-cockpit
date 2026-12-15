@@ -1,26 +1,35 @@
 // Window-side projection for retained board rows and remembered client gates.
-import { ATTENTION, ROSTER_STATE } from "../kinds.js";
+import { ATTENTION, BOARD_ROLES, POLL_STATUS, ROSTER_STATE, UNSETTLED_POLL } from "../kinds.js";
 import { keyOf, ticketOrder } from "./identity.js";
-import { FRESHNESS, isFreshPair, isFreshSource, sameGeneration } from "./snapshot.js";
+import { adaptBoard, FRESHNESS, isFreshPair, isFreshSource, sameGeneration } from "./snapshot.js";
+import { WAIT_KIND } from "./waiting.js";
 
-export const isAuthoritativeBoard = (board, outcome) => outcome?.status === "success" && isFreshPair(board);
+export const isAuthoritativeBoard = (board, outcome) => outcome?.status === POLL_STATUS.SUCCESS && isFreshPair(board);
 
-const copyState = (previous) => ({
-  rows: new Map(previous?.rows),
-  gates: previous?.gates ?? new Map(),
-  gateGeneration: previous?.gateGeneration ?? null,
-  authoritativeGeneration: previous?.authoritativeGeneration ?? null,
-  latest: previous?.latest ?? null,
-  outcome: previous?.outcome ?? { status: "unsettled", requestOrdinal: null, error: null },
+export const createBoardPoll = () => ({
+  rows: new Map(),
+  clients: new Map(),
+  gateGeneration: null,
+  authoritativeGeneration: null,
+  generationTracker: null,
+  latest: null,
+  outcome: UNSETTLED_POLL,
   departed: [],
 });
+
+const WAIT_LABELS = {
+  [WAIT_KIND.NONE]: "None",
+  [WAIT_KIND.EGG]: "Egg",
+  [WAIT_KIND.TRANSIT]: "Transit",
+  [WAIT_KIND.BACKLOG]: "Backlog",
+};
 
 function rememberRoles(old, ticket, ordinal, board) {
   const roles = { ...(old?.roles ?? {}) };
   const links = ticket.links;
   const sessions = board.sources?.sessions;
   const fresh = isFreshPair(board) && isFreshSource(sessions) && links?.stale === false;
-  for (const role of ["parent", "worker"]) {
+  for (const role of BOARD_ROLES) {
     if (fresh) {
       const value = links.current?.[role];
       roles[role] =
@@ -52,12 +61,16 @@ function rememberRoles(old, ticket, ordinal, board) {
  * Ticket-source diagnostics never grant membership or departure authority.
  */
 export function projectBoardList(previous, { board, outcome, selectedKey = null }) {
-  const next = copyState(previous);
-  next.outcome = outcome ?? next.outcome;
-  if (outcome?.status !== "success" || !board) return next;
-  const repeated = sameGeneration(next.latest, board);
-  next.latest = board;
+  const next = { ...(previous ?? createBoardPoll()), outcome, departed: [] };
+  if (outcome.status !== POLL_STATUS.SUCCESS || !board) return next;
+  const repeated = sameGeneration(next.latest?.board, board);
   const ordinal = outcome.requestOrdinal;
+  next.latest = {
+    requestOrdinal: ordinal,
+    board,
+    display: structuredClone(adaptBoard(board)),
+    tickSeconds: board.tickSeconds,
+  };
   const replaceMembership = isFreshPair(board) && !sameGeneration(next.authoritativeGeneration, board);
   const incoming = new Map();
   for (const client of board.clients ?? []) {
@@ -79,6 +92,7 @@ export function projectBoardList(previous, { board, outcome, selectedKey = null 
     next.rows = incoming;
     next.authoritativeGeneration = { instanceId: board.instanceId, sequence: board.sequence };
   } else {
+    next.rows = new Map(next.rows);
     for (const [key, row] of incoming) {
       if (!repeated || next.rows.has(key)) next.rows.set(key, row);
     }
@@ -98,7 +112,7 @@ export function projectBoardList(previous, { board, outcome, selectedKey = null 
           detail: [...client.detail],
         });
     }
-    next.gates = gates;
+    next.clients = gates;
     next.gateGeneration = gateGeneration;
   }
   return next;
@@ -116,11 +130,11 @@ export function waiting(frame, key) {
     return "Unavailable";
   const entry = frame.waitByKey?.get(key);
   if (!entry) return "Unavailable";
-  return { none: "None", egg: "Egg", transit: "Transit", backlog: "Backlog" }[entry.kind] ?? "Unavailable";
+  return WAIT_LABELS[entry.kind] ?? "Unavailable";
 }
 
 export function boardStatus(board, outcome, rows = []) {
-  if (outcome?.status === "failure") return `Disconnected: ${outcome.error}`;
+  if (outcome?.status === POLL_STATUS.FAILURE) return `Disconnected: ${outcome.error}`;
   if (!board) return "Loading";
   const labels = { tasks: "Tasks", peek: "Queue peek" };
   const sourceLines = [];
@@ -158,15 +172,16 @@ export function boardStatus(board, outcome, rows = []) {
 }
 
 export function listRows(state) {
-  const current = isAuthoritativeBoard(state?.latest, state?.outcome);
+  const board = state.latest?.board;
+  const current = isAuthoritativeBoard(board, state.outcome);
   return [...(state?.rows?.values() ?? [])]
-    .map((row) => ({ ...row, stale: !current || !sameGeneration(row.generation, state.latest) }))
+    .map((row) => ({ ...row, stale: !current || !sameGeneration(row.generation, board) }))
     .sort((a, b) => ticketOrder(a.ticket, b.ticket));
 }
 export const clientStatusIsFresh = (state) =>
-  state?.outcome?.status === "success" && isFreshSource(state.latest?.sources?.status);
+  state.outcome.status === POLL_STATUS.SUCCESS && isFreshSource(state.latest?.board.sources?.status);
 
 export function listClients(state) {
   const stale = !clientStatusIsFresh(state);
-  return [...(state?.gates?.values() ?? [])].map((gate) => ({ ...gate, stale }));
+  return [...state.clients.values()].map((gate) => ({ ...gate, stale }));
 }

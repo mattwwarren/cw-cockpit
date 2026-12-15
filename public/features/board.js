@@ -10,7 +10,7 @@ import {
   LAYOUT_RESTORED_EVENT,
   SHOW_SQUAD_BOARD_EVENT,
 } from "../lib/events.js";
-import { BOARD_ID, KIND_BOARD } from "../lib/kinds.js";
+import { BOARD_ID, KIND_BOARD, POLL_STATUS } from "../lib/kinds.js";
 import { BOARD_KEY } from "../lib/layout.js";
 import { renderBoardList } from "./board-list.js";
 import { wireSplitButton } from "./launch.js";
@@ -33,13 +33,15 @@ function createReservation() {
     boardStep = createBoardStep({ now: () => performance.now() / 1000, tickSeconds: tick });
   };
   const acceptBoardPoll = () => {
-    const poll = state.boardPoll;
-    if (!poll || poll.requestOrdinal <= lastBoardOrdinal) return;
-    const { requestOrdinal, error, status, latest } = poll;
-    configureStep(latest?.board.tickSeconds);
+    const { outcome, latest } = state.boardPoll;
+    const { requestOrdinal, error, status } = outcome;
+    if (requestOrdinal === null || requestOrdinal <= lastBoardOrdinal) return;
+    configureStep(latest?.tickSeconds);
     if (boardStep)
       boardFrame = boardStep.advance(
-        status === "success" ? { requestOrdinal, board: latest.board } : { requestOrdinal, transportError: error },
+        status === POLL_STATUS.SUCCESS
+          ? { requestOrdinal, board: latest.board }
+          : { requestOrdinal, transportError: error },
       ).frame;
     lastBoardOrdinal = requestOrdinal;
   };
@@ -95,31 +97,25 @@ function createReservation() {
       state.boardSelection = value;
     },
     getSnapshot: () => {
-      const projection = state.boardProjection;
-      if (!projection?.latest) return null;
+      const poll = state.boardPoll;
+      if (!poll.latest) return null;
       return {
-        ...projection.latest,
-        _gates: listClients(projection),
-        _gateDefaultsAvailable: clientStatusIsFresh(projection),
-        _rows: listRows(projection),
+        ...poll.latest.board,
+        _gates: listClients(poll),
+        _gateDefaultsAvailable: clientStatusIsFresh(poll),
+        _rows: listRows(poll),
       };
     },
-    getOutcome: () => state.boardPoll?.outcome,
+    getOutcome: () => state.boardPoll.outcome,
     waiting: (key) => {
-      const outcome = state.boardPoll;
-      const frame = boardFrame;
-      if (
-        frame?.connection !== "connected" ||
-        outcome?.status !== "success" ||
-        outcome.requestOrdinal !== lastBoardOrdinal
-      )
-        return "Unavailable";
-      return waitingFor(frame, key);
+      const { outcome } = state.boardPoll;
+      if (outcome.status !== POLL_STATUS.SUCCESS || outcome.requestOrdinal !== lastBoardOrdinal) return "Unavailable";
+      return waitingFor(boardFrame, key);
     },
     role: (observation) => {
-      const poll = state.boardPoll;
+      const { outcome } = state.boardPoll;
       const value = observation?.value;
-      const current = poll?.status === "success" && observation?.ordinal === poll.latest?.requestOrdinal;
+      const current = outcome.status === POLL_STATUS.SUCCESS && observation?.ordinal === outcome.requestOrdinal;
       return value ? `${current ? "Current" : "Last known"}: ${value.label} (${value.cwSessionId})` : "Unavailable";
     },
     statusText: (snapshot, outcome) => boardStatus(snapshot, outcome, snapshot?._rows ?? []),
@@ -133,7 +129,8 @@ function createReservation() {
         if (source?.ok === false) messages.push(`${label} unavailable${source.error ? `: ${source.error}` : ""}`);
         else if (source?.stale === true) messages.push(`${label} stale`);
       }
-      if (state.agentPoll?.status === "failure") messages.push(`daemon agents unavailable: ${state.agentPoll.error}`);
+      if (state.agentPoll.status === POLL_STATUS.FAILURE)
+        messages.push(`daemon agents unavailable: ${state.agentPoll.error}`);
       return messages.join(" · ");
     },
     focusContent: () => {
@@ -144,9 +141,9 @@ function createReservation() {
       if (started || result.closed || !result.tab) return;
       started = true;
       result.selected = state.boardSelection;
-      const poll = state.boardPoll;
-      configureStep(poll?.latest?.board.tickSeconds);
-      if (poll?.status === "failure") acceptBoardPoll();
+      const { outcome, latest } = state.boardPoll;
+      configureStep(latest?.tickSeconds);
+      if (outcome.status === POLL_STATUS.FAILURE) acceptBoardPoll();
       window.addEventListener(CW_BOARD_POLLED_EVENT, update);
       window.addEventListener(AGENTS_POLLED_EVENT, updateAgents);
       root.addEventListener("focusin", ownFocus, true);

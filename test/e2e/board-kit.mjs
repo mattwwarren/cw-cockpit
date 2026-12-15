@@ -118,9 +118,9 @@ export function boardPollState(page) {
     const base = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
     const { state } = await import(new URL("core/state.js", base).href);
     return {
-      cwOrdinal: state.boardPoll?.requestOrdinal ?? 0,
-      agentsOrdinal: state.agentPoll?.requestOrdinal ?? 0,
-      instanceId: state.boardPoll?.latest?.board?.instanceId ?? null,
+      cwOrdinal: state.boardPoll.outcome.requestOrdinal ?? 0,
+      agentsOrdinal: state.agentPoll.requestOrdinal ?? 0,
+      instanceId: state.boardPoll.latest?.board.instanceId ?? null,
     };
   });
 }
@@ -243,21 +243,31 @@ export async function exercisePreviewSuccessorFocus(c) {
 /** @param {any} c @param {any} response @param {(page: any, label: string) => Promise<void>} scan */
 export async function exercisePhoneBoardMenu(c, response, scan) {
   const phonePageReady = c.app.waitForEvent("window");
-  await c.app.evaluate(({ BrowserWindow }, url) => {
+  await c.app.evaluate(async ({ BrowserWindow }) => {
     const window = new BrowserWindow({
       width: 390,
       height: 844,
       show: true,
       webPreferences: { contextIsolation: true },
     });
-    void window.loadURL(url);
-  }, c.page.url());
+    await window.loadURL("about:blank");
+  });
   const phonePage = await phonePageReady;
-  await phonePage.locator("#addtab").waitFor();
   await phonePage.route("**/api/cw*", (route) => route.fulfill({ json: response }));
   await phonePage.setViewportSize({ width: 390, height: 844 });
   const cdp = await phonePage.context().newCDPSession(phonePage);
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await phonePage.goto(c.page.url());
+  await until("phone layout restore completes", () =>
+    phonePage.evaluate(async () => {
+      const base = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
+      const { state } = await import(new URL("core/state.js", base).href);
+      return state.restored;
+    }),
+  );
+  const addTab = phonePage.locator("#addtab");
+  // Check actionability before arming the menu refresh gate. The real input below is a touch.
+  await addTab.click({ trial: true });
   const gate = holdNextResponse(phonePage, "**/api/launchers*", (body) => {
     body.shellAccess = false;
     if (Array.isArray(body.launchers) && body.launchers[0]) body.launchers[0].label = "Phone launcher";
@@ -272,7 +282,7 @@ export async function exercisePhoneBoardMenu(c, response, scan) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await phonePage.waitForTimeout(350);
   };
-  await tap(phonePage.locator("#addtab"));
+  await tap(addTab);
   const boardItem = phonePage.getByRole("menuitem", { name: "Squad board", exact: true });
   const noteItem = phonePage.getByRole("menuitem", { name: "New scratch note", exact: true });
   await boardItem.waitFor();

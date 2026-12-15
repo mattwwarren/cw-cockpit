@@ -1,6 +1,9 @@
 // The cockpit's one shared mutable state object. Modules read and write `state.x`; there is no
 // module-level `let` shared across modules (module-private state stays private in its own file).
 
+import { createBoardPoll } from "../lib/board/list.js";
+import { UNSETTLED_POLL } from "../lib/kinds.js";
+
 export const LAN_TERMINALS_OFF = "terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)";
 
 export const state = {
@@ -12,6 +15,7 @@ export const state = {
   tabList: [], // {el, main, dot, label, view, root, focus}
   activeTab: null,
   agents: [],
+  agentPoll: UNSETTLED_POLL,
   // Restore waits until each source has been ATTEMPTED once (settled), whether or not it
   // succeeded: otherwise a user without `claude` (/api/agents answers 502) never restores
   // or saves a layout. The *Ok flags say which sources can be trusted as "session gone".
@@ -24,7 +28,8 @@ export const state = {
   restoreSince: null, // when every source first settled (starts the restore grace period)
   layoutFrozen: false, // see restoreLayout(): saved panes were skipped, never overwrite storage
   cw: { ready: false, stale: true, clients: [], sources: {} },
-  boardProjection: null,
+  cwPoll: UNSETTLED_POLL,
+  boardPoll: createBoardPoll(),
   boardSelection: null,
   boardLossAnnouncement: null,
   terminals: [], // cockpit-hosted tmux sessions

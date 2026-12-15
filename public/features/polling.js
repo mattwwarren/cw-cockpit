@@ -3,7 +3,6 @@ import { getJson } from "../core/api.js";
 import { errEl } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { settleAgentsPoll, settleCwPoll } from "../lib/board/input.js";
-import { projectBoardList } from "../lib/board/list.js";
 import { AGENTS_POLLED_EVENT, CW_BOARD_POLLED_EVENT, TERMINALS_POLLED_EVENT } from "../lib/events.js";
 import { BOARD_KEY } from "../lib/layout.js";
 import { cleanEnded } from "../lib/resume.js";
@@ -16,8 +15,14 @@ import { updateTreeTerminalCounts } from "./tree.js";
 
 let nextAgentsOrdinal = 0;
 let nextCwOrdinal = 0;
-let agentsSlice = { watermark: 0, agents: state.agents, agentsOk: false, agentsSettled: false, agentPoll: null };
-let cwSlice = { watermark: 0, cw: state.cw, boardPoll: null, cwPoll: null };
+let agentsSlice = {
+  watermark: 0,
+  agents: state.agents,
+  agentsOk: state.agentsOk,
+  agentsSettled: state.agentsSettled,
+  agentPoll: state.agentPoll,
+};
+let cwSlice = { watermark: 0, cw: state.cw, boardPoll: state.boardPoll, cwPoll: state.cwPoll };
 
 async function pollAgents() {
   const requestOrdinal = ++nextAgentsOrdinal;
@@ -38,13 +43,12 @@ async function pollAgents() {
     errEl.textContent = "";
     renderList();
     updateTabs();
-    tryRestore();
   } else {
     invalidateRail();
     updateTabs();
     errEl.textContent = `agents poll failed: ${state.agentPoll.error}`;
-    tryRestore();
   }
+  if (agentsSlice.tryRestore) tryRestore();
 }
 
 async function pollCw() {
@@ -55,28 +59,20 @@ async function pollCw() {
   } catch (e) {
     settlement = { requestOrdinal, error: e.message || "cw unavailable" };
   }
-  cwSlice = settleCwPoll(cwSlice, settlement);
+  cwSlice = settleCwPoll(cwSlice, settlement, state.boardSelection);
   if (!cwSlice.renderRail) return;
   state.cw = cwSlice.cw;
+  state.cwPoll = cwSlice.cwPoll;
   state.boardPoll = cwSlice.boardPoll;
   if (cwSlice.publishBoard) {
-    const accepted =
-      cwSlice.boardPoll.latest?.requestOrdinal === cwSlice.boardPoll.requestOrdinal
-        ? cwSlice.boardPoll.latest.board
-        : null;
-    state.boardProjection = projectBoardList(state.boardProjection, {
-      board: accepted,
-      outcome: cwSlice.boardPoll.outcome,
-      selectedKey: state.boardSelection,
-    });
-    if (state.boardProjection.departed.length) {
-      const loss = state.boardProjection.departed[0];
+    const [loss] = state.boardPoll.departed;
+    if (loss) {
       if (!state.panes.get(BOARD_KEY)?.tab)
         state.boardLossAnnouncement = `Ticket ${loss.ticketId} for ${loss.client} is no longer on the board.`;
       state.boardSelection = null;
     }
+    window.dispatchEvent(new Event(CW_BOARD_POLLED_EVENT));
   }
-  if (cwSlice.publishBoard) window.dispatchEvent(new Event(CW_BOARD_POLLED_EVENT));
   renderCwStatus();
   renderList();
 }

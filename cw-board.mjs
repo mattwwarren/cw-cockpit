@@ -1,13 +1,12 @@
 import { buildView, keyOf, parseSnapshot, ticketFromPeekOnly, ticketFromTask } from "./cw-projection.mjs";
 import { resolveSessionLinks } from "./cw-session-links.mjs";
-import { ROSTER_STATE, TERMINAL_STATUSES } from "./public/lib/kinds.js";
+import { BOARD_ROLES, ROSTER_STATE, TERMINAL_STATUSES } from "./public/lib/kinds.js";
 
 /** @typedef {"tasks" | "peek" | "status" | "sessions"} SourceName */
 /** @typedef {Record<string, unknown>} JsonObject */
 /** @typedef {{ok: boolean, data: unknown, attemptAt: number, settledAt: number, okAt: number | null, error: string | null}} Outcome */
 /** @typedef {{ok: boolean, attemptAt: number | null, settledAt: number | null, okAt: number | null, dataAt: number | null, stale: boolean, error: string | null}} SourceMeta */
-/** @typedef {"worker" | "parent"} Role */
-/** @template T @typedef {{worker: T | null, parent: T | null}} RolePair */
+/** @template T @typedef {Record<(typeof BOARD_ROLES)[number], T | null>} RolePair */
 /** @typedef {{cwSessionId: unknown, label: string}} HistoricalIdentity */
 /** @typedef {{id: string, signature: string}} Binding */
 /** @typedef {{surfaceRef: string, expectedSessionId: string, binding: unknown[]}} RawTarget */
@@ -174,9 +173,7 @@ export function createBoard({ now, intervalMs, tickSeconds = 30 }) {
       const old = reuseBindings ? bindings.get(key) : undefined;
       /** @type {RolePair<Binding>} */
       const next = rolePair();
-      /** @type {Role[]} */
-      const roles = ["worker", "parent"];
-      for (const role of roles) {
+      for (const role of BOARD_ROLES) {
         const raw = found.targets[role];
         if (!raw) continue;
         const signature = JSON.stringify(raw.binding);

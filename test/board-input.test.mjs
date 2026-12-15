@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildView } from "../cw-projection.mjs";
+import { state } from "../public/core/state.js";
 import {
   agentsInputIssue,
   boardIssue,
@@ -8,7 +9,7 @@ import {
   settleAgentsPoll,
   settleCwPoll,
 } from "../public/lib/board/input.js";
-import { agentsResponse, board, cwResponse } from "./board-fixtures.mjs";
+import { agentsResponse, board, cwResponse, ticket } from "./board-fixtures.mjs";
 
 test("agents validation preserves fallback identities and rejects unusable rows", () => {
   assert.equal(
@@ -35,6 +36,16 @@ test("cw rail and board validation distinguish a malformed paired publication", 
   assert.match(cwInputIssue({ ...valid, clients: null }), /clients/);
 });
 
+test("shared poll state starts unsettled with empty retained maps", () => {
+  const unsettled = { status: "unsettled", requestOrdinal: null, error: null };
+  assert.deepEqual(state.agentPoll, unsettled);
+  assert.deepEqual(state.cwPoll, unsettled);
+  assert.deepEqual(state.boardPoll.outcome, unsettled);
+  assert.equal(state.boardPoll.latest, null);
+  assert.deepEqual(state.boardPoll.rows, new Map());
+  assert.deepEqual(state.boardPoll.clients, new Map());
+});
+
 test("poll settlement keeps independent watermarks and retains prior usable data", () => {
   const first = settleAgentsPoll(
     { watermark: 0, agents: [], agentsOk: false, agentsSettled: false },
@@ -50,14 +61,32 @@ test("poll settlement keeps independent watermarks and retains prior usable data
   assert.equal(failed.agentsSettled, true);
   assert.equal(failed.agents[0].id, "worker-1");
 
-  const cw = settleCwPoll({ watermark: 0, cw: {}, boardPoll: null }, { requestOrdinal: 1, body: cwResponse() });
+  const row = { ...ticket({ ticketId: "64", client: "alpha" }), extra: { label: "future field" } };
+  const initial = board({ tickets: [row] });
+  initial.clients[0].tag = "hold";
+  const cw = settleCwPoll({ watermark: 0, cw: {}, boardPoll: null }, { requestOrdinal: 1, body: cwResponse(initial) });
   assert.equal(cw.renderRail, true);
   assert.equal(cw.publishBoard, true);
+  assert.deepEqual(cw.boardPoll.outcome, { status: "success", requestOrdinal: 1, error: null });
+  const { latest } = cw.boardPoll;
+  assert.equal(latest.tickSeconds, initial.tickSeconds);
+  assert.equal(latest.display.tickets[0].ticketId, "64");
+  assert.notEqual(latest.display.clients[0].detail, initial.clients[0].detail);
+  assert.notEqual(latest.display.sources.tasks, initial.sources.tasks);
+  assert.notEqual(latest.display.tickets[0].extra, row.extra);
   const badBoard = board();
   badBoard.roster.publishedAt = null;
   const separate = settleCwPoll(cw, { requestOrdinal: 2, body: cwResponse(badBoard) });
-  assert.equal(separate.cwPoll.status, "success");
-  assert.equal(separate.boardPoll.status, "failure");
+  assert.deepEqual(separate.cwPoll, { status: "success", requestOrdinal: 2, error: null });
+  assert.deepEqual(separate.boardPoll.outcome, {
+    status: "failure",
+    requestOrdinal: 2,
+    error: "board.roster.publishedAt: invalid timestamp",
+  });
+  for (const field of ["status", "requestOrdinal", "error"]) assert.equal(field in separate.boardPoll, false);
+  assert.equal(separate.boardPoll.latest, latest);
+  assert.equal(separate.boardPoll.rows.get('["64","alpha"]').ticket.ticketId, "64");
+  assert.equal(separate.boardPoll.clients.get("alpha").tag, "hold");
   assert.equal(separate.cw.ready, true);
   assert.equal(separate.publishBoard, true);
   const late = settleCwPoll(separate, { requestOrdinal: 1, error: "obsolete" });

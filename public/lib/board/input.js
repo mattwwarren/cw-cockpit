@@ -1,9 +1,10 @@
 // DOM-free validation for the shared agent and cw HTTP boundaries.
 
-import { ATTENTION, RECOMMENDS, ROSTER_STATE, STAGES, TERMINAL_STATUSES } from "../kinds.js";
+import { ATTENTION, BOARD_ROLES, POLL_STATUS, RECOMMENDS, ROSTER_STATE, STAGES, TERMINAL_STATUSES } from "../kinds.js";
 import { keyOf as agentKeyOf, isAttachable } from "../sessions.js";
 import { isObject } from "../values.js";
 import { keyOf } from "./identity.js";
+import { projectBoardList } from "./list.js";
 import { acceptGeneration } from "./snapshot.js";
 
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
@@ -114,7 +115,7 @@ function boardIssue(board) {
       if (typeof links.stale !== "boolean" || !str(links.state)) return `${tp}.links: invalid metadata`;
       for (const kind of ["current", "historical", "targets"]) {
         if (!isObject(links[kind])) return `${tp}.links.${kind}: expected object`;
-        for (const role of ["parent", "worker"]) {
+        for (const role of BOARD_ROLES) {
           const value = links[kind][role];
           if (value === null) continue;
           if (!isObject(value)) return `${tp}.links.${kind}.${role}: invalid value`;
@@ -223,7 +224,7 @@ export function settleAgentsPoll(previous, settlement) {
         watermark: requestOrdinal,
         agentsOk: false,
         agentsSettled: true,
-        agentPoll: { status: "failure", requestOrdinal, error },
+        agentPoll: { status: POLL_STATUS.FAILURE, requestOrdinal, error },
       }
     : {
         ...previous,
@@ -231,81 +232,45 @@ export function settleAgentsPoll(previous, settlement) {
         agents: settlement.body,
         agentsOk: true,
         agentsSettled: true,
-        agentPoll: { status: "success", requestOrdinal, error: null },
+        agentPoll: { status: POLL_STATUS.SUCCESS, requestOrdinal, error: null },
       };
   return { ...next, publishAgents: true, tryRestore: true };
 }
 
-export function settleCwPoll(previous, settlement) {
+export function settleCwPoll(previous, settlement, selectedKey = null) {
   const requestOrdinal = settlement.requestOrdinal;
   if (!Number.isSafeInteger(requestOrdinal) || requestOrdinal <= (previous.watermark ?? 0))
     return { ...previous, renderRail: false, publishBoard: false };
-  let cw = previous.cw;
+  const railError = settlement.error || cwInputIssue(settlement.body);
+  const { board, ...rail } = railError ? {} : settlement.body;
+  const cw = railError
+    ? {
+        ...previous.cw,
+        ready: false,
+        stale: true,
+        clientNamesStale: true,
+        sources: { ...previous.cw?.sources, cockpit: { ok: false, error: railError } },
+      }
+    : rail;
   let boardPoll = previous.boardPoll;
-  let railError = settlement.error ?? null;
-  if (!railError) railError = cwInputIssue(settlement.body);
-  if (railError) {
-    cw = {
-      ...cw,
-      ready: false,
-      stale: true,
-      clientNamesStale: true,
-      sources: { ...(cw?.sources ?? {}), cockpit: { ok: false, error: railError } },
-    };
-    boardPoll = {
-      ...boardPoll,
-      status: "failure",
-      requestOrdinal,
-      error: railError,
-      outcome: { status: "failure", requestOrdinal, error: railError },
-      latest: boardPoll?.latest ?? null,
-    };
-    return {
-      ...previous,
-      watermark: requestOrdinal,
-      cw,
-      boardPoll,
-      cwPoll: { status: "failure", requestOrdinal, error: railError },
-      renderRail: true,
-      publishBoard: true,
-    };
+  const error = railError || boardIssue(board);
+  const accepted = error ? null : acceptGeneration(boardPoll?.generationTracker, board);
+  if (error || accepted) {
+    boardPoll = projectBoardList(boardPoll, {
+      board: accepted ? board : null,
+      outcome: { status: error ? POLL_STATUS.FAILURE : POLL_STATUS.SUCCESS, requestOrdinal, error },
+      selectedKey,
+    });
+    if (accepted) boardPoll.generationTracker = accepted.tracker;
   }
-  const { board, ...rail } = settlement.body;
-  cw = rail;
-  const issue = boardIssue(board);
-  if (issue)
-    boardPoll = {
-      ...boardPoll,
-      status: "failure",
-      requestOrdinal,
-      error: issue,
-      outcome: { status: "failure", requestOrdinal, error: issue },
-      latest: boardPoll?.latest ?? null,
-    };
-  else {
-    const accepted = acceptGeneration(boardPoll?.generationTracker, board);
-    if (accepted) {
-      boardPoll = {
-        status: "success",
-        requestOrdinal,
-        error: null,
-        outcome: { status: "success", requestOrdinal, error: null },
-        latest: { requestOrdinal, board },
-        generationTracker: accepted.tracker,
-      };
-    }
-  }
-  const publishBoard =
-    (boardPoll?.requestOrdinal === requestOrdinal && boardPoll?.status === "failure") ||
-    boardPoll?.latest?.requestOrdinal === requestOrdinal;
   return {
     ...previous,
     watermark: requestOrdinal,
     cw,
     boardPoll,
-    cwPoll: { status: "success", requestOrdinal, error: null },
+    cwPoll: { status: railError ? POLL_STATUS.FAILURE : POLL_STATUS.SUCCESS, requestOrdinal, error: railError },
     renderRail: true,
-    publishBoard,
+    publishBoard: boardPoll?.outcome.requestOrdinal === requestOrdinal,
   };
 }
 

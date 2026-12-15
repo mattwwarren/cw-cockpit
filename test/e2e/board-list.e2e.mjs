@@ -5,6 +5,7 @@
 // - Ticket attention and order are independent of Status gates, and gate changes preserve focus.
 // - Polls preserve selected disclosure text, surviving viewport anchors and visible focus.
 // - A disconnect qualifies retained facts as stale while open and on the first reopen.
+// - A rejected board updates the rail and reports disconnection with retained context on the same poll.
 // - A held-peer failure leaves paired departures and waiting intact.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
@@ -271,11 +272,10 @@ test("session role identities become last known on failure and stay safe after r
     tag: "maintenance",
     detail: ["operator hold"],
   });
-  let failed = false;
+  let response = cwResponse(linkedBoard);
+  let transportFailed = false;
   await c.page.route("**/api/cw*", (route) =>
-    failed
-      ? route.fulfill({ status: 502, contentType: "application/json", body: "{}" })
-      : route.fulfill({ json: cwResponse(linkedBoard) }),
+    transportFailed ? route.fulfill({ status: 502, json: {} }) : route.fulfill({ json: response }),
   );
   await c.page.locator("#addtab").click();
   await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
@@ -294,15 +294,44 @@ test("session role identities become last known on failure and stay safe after r
       assert.ok(values.includes(`${value} · Stale`), `${value} is marked stale`);
     assert.equal(await row.locator(".board-status").textContent(), "running · Stale");
   };
-  failed = true;
+  await c.page.evaluate(async () => {
+    const base = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
+    const { state } = await import(new URL("core/state.js", base).href);
+    window.addEventListener("cockpit:cw-board-polled", () => {
+      if (!state.cw.clientNames?.includes("updated rail")) return;
+      const { outcome, latest, rows, clients } = state.boardPoll;
+      Reflect.set(window, "__rejectedBoardPoll", {
+        rail: { ...state.cwPoll },
+        outcome: { ...outcome },
+        acceptedOrdinal: latest.requestOrdinal,
+        ticket: latest.display?.tickets[0]?.ticketId,
+        retainedTicket: rows?.get('["64","alpha"]')?.ticket.ticketId,
+        retainedGate: clients?.get("alpha")?.tag,
+      });
+    });
+  });
+  const rejected = board({ sequence: 2 });
+  rejected.roster.publishedAt = null;
+  response = { ...cwResponse(rejected), clientNames: ["updated rail"] };
   await until("failed poll qualifies roles as last known", async () => {
     const text = (await pane.locator(".board-details").textContent()) ?? "";
     return (
       text.includes("Last known: Orchestrator One (cw-parent)") && text.includes("Last known: Worker One (cw-worker)")
     );
   });
+  const observed = await c.page.evaluate(() => Reflect.get(window, "__rejectedBoardPoll"));
+  assert.ok(observed, "the synchronous listener observed the committed rail and board state");
+  assert.deepEqual(observed.rail, { status: "success", requestOrdinal: observed.outcome.requestOrdinal, error: null });
+  assert.equal(observed.outcome.status, "failure");
+  assert.match(observed.outcome.error, /board\.roster\.publishedAt/);
+  assert.ok(observed.acceptedOrdinal < observed.outcome.requestOrdinal);
+  assert.deepEqual([observed.ticket, observed.retainedTicket, observed.retainedGate], ["64", "64", "maintenance"]);
   await assertStaleFacts();
+  await assertAccessible(c.page, "board-invalid-publication");
   await c.shot("board-roles-last-known");
+  transportFailed = true;
+  await pane.getByText("Disconnected: HTTP 502", { exact: true }).waitFor();
+  await assertStaleFacts();
   await pane.getByRole("button", { name: "Close Squad board" }).click();
   await until("board closes", async () => (await c.page.locator(".squad-board").count()) === 0);
   await c.page.keyboard.press("Control+Shift+O");

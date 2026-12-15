@@ -26,6 +26,12 @@ export const ROSTER_STATE = Object.freeze({
 });
 export const COMPLETED = "completed";
 export const TERMINAL_STATUSES = Object.freeze([COMPLETED, "failed", "cancelled"]);
+// Producer binding IDs are allocated in this order.
+export const BOARD_ROLES = Object.freeze(/** @type {const} */ (["worker", "parent"]));
+
+export const POLL_STATUS = Object.freeze({ UNSETTLED: "unsettled", SUCCESS: "success", FAILURE: "failure" });
+/** @type {{status: (typeof POLL_STATUS)[keyof typeof POLL_STATUS], requestOrdinal: number | null, error: string | null}} */
+export const UNSETTLED_POLL = Object.freeze({ status: POLL_STATUS.UNSETTLED, requestOrdinal: null, error: null });
 
 /** @param {{recommend: string}} ticket */
 export const ticketAttention = ({ recommend }) =>

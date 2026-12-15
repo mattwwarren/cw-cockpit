@@ -1,12 +1,6 @@
-import {
-  buildView,
-  keyOf,
-  parseSnapshot,
-  TERMINAL_STATUSES,
-  ticketFromPeekOnly,
-  ticketFromTask,
-} from "./cw-projection.mjs";
+import { buildView, keyOf, parseSnapshot, ticketFromPeekOnly, ticketFromTask } from "./cw-projection.mjs";
 import { resolveSessionLinks } from "./cw-session-links.mjs";
+import { ROSTER_STATE, TERMINAL_STATUSES } from "./public/lib/kinds.js";
 
 /** @typedef {"tasks" | "peek" | "status" | "sessions"} SourceName */
 /** @typedef {Record<string, unknown>} JsonObject */
@@ -21,7 +15,7 @@ import { resolveSessionLinks } from "./cw-session-links.mjs";
 /** @typedef {{stale: boolean, state: string, current: RolePair<unknown>, historical: RolePair<HistoricalIdentity>, targets: RolePair<LinkTarget>}} BoardLinks */
 /** @typedef {import("./cw-projection.mjs").Ticket & {links: BoardLinks, taskBacked?: boolean}} BoardTicket */
 /** @typedef {{sequence: number, outcome: Outcome}} Settled */
-/** @typedef {{name: string, attention: "blocked" | "needs_you" | "fine", laneCap: boolean, tag: string | null, detail: string[], tickets: (Omit<import("./cw-projection.mjs").Ticket, "session" | "surface"> & {links: BoardLinks})[]}} BoardClientView */
+/** @typedef {{name: string, attention: import("./cw-projection.mjs").Attention, laneCap: boolean, tag: string | null, detail: string[], tickets: (Omit<import("./cw-projection.mjs").Ticket, "session" | "surface"> & {links: BoardLinks})[]}} BoardClientView */
 /** @typedef {{instanceId: string, sequence: number, roster: {state: string, publishedAt: number | null, stale: boolean}, maxAgeMs: number, tickSeconds: number, sources: Record<SourceName, SourceMeta>, latestSettlements: {tasks: {ok:boolean,attemptAt:number,settledAt:number,error:string|null}|null,peek:{ok:boolean,attemptAt:number,settledAt:number,error:string|null}|null}, clients: BoardClientView[], terminalEvidence: {ticketId: string, client: string, status: string, disposition: string | null}[]}} BoardSnapshot */
 /** @param {unknown} value @returns {value is JsonObject} */
 const isObj = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -55,7 +49,8 @@ export function createBoard({ now, intervalMs, tickSeconds = 30 }) {
   let sequence = 0;
   /** @type {number | null} */
   let publishedAt = null;
-  let rosterState = "empty";
+  /** @type {(typeof ROSTER_STATE)[keyof typeof ROSTER_STATE]} */
+  let rosterState = ROSTER_STATE.EMPTY;
   let hasPair = false;
   /** @type {{ticketId: string, client: string, status: string, disposition: string | null}[]} */
   let terminalEvidence = [];
@@ -76,7 +71,7 @@ export function createBoard({ now, intervalMs, tickSeconds = 30 }) {
     for (const row of Array.isArray(tasks) ? tasks : []) {
       if (!isObj(row)) continue;
       const status = String(row.status || "pending");
-      if (!TERMINAL_STATUSES.has(status)) continue;
+      if (!TERMINAL_STATUSES.includes(status)) continue;
       const ticketId = String(row.ticket_id ?? "?");
       const client = String(row.client ?? "?");
       const key = keyOf(ticketId, client);
@@ -104,7 +99,7 @@ export function createBoard({ now, intervalMs, tickSeconds = 30 }) {
       const ticketId = String(row.ticket_id ?? "?");
       const client = String(row.client ?? "?");
       const key = keyOf(ticketId, client);
-      if (blocked.has(key) || TERMINAL_STATUSES.has(status) || taskBy.has(key)) continue;
+      if (blocked.has(key) || TERMINAL_STATUSES.includes(status) || taskBy.has(key)) continue;
       taskBy.set(key, ticketFromTask(row, ticketId, client, status, peekBy.get(key)));
     }
     /** @type {Map<string, import("./cw-projection.mjs").Ticket>} */
@@ -136,7 +131,7 @@ export function createBoard({ now, intervalMs, tickSeconds = 30 }) {
 
   /** @param {number} at */
   const rosterFresh = (at) =>
-    rosterState === "paired" && !sourceStale(sources.tasks, at) && !sourceStale(sources.peek, at);
+    rosterState === ROSTER_STATE.PAIRED && !sourceStale(sources.tasks, at) && !sourceStale(sources.peek, at);
   /** @param {number} at */
   const linksFresh = (at) => rosterFresh(at) && !sourceStale(sources.sessions, at);
 
@@ -270,7 +265,13 @@ export function createBoard({ now, intervalMs, tickSeconds = 30 }) {
     members = rows;
     terminalEvidence = evidence;
     provisionalSuppressed = suppressed;
-    rosterState = complete ? "paired" : hasPair ? "retained" : partial ? "provisional" : rosterState;
+    rosterState = complete
+      ? ROSTER_STATE.PAIRED
+      : hasPair
+        ? ROSTER_STATE.RETAINED
+        : partial
+          ? ROSTER_STATE.PROVISIONAL
+          : rosterState;
     hasPair ||= complete;
     consumed.tasks = taskResult.sequence;
     consumed.peek = peekResult.sequence;
@@ -331,14 +332,9 @@ export function createBoard({ now, intervalMs, tickSeconds = 30 }) {
       instanceId,
       sequence,
       roster: {
-        state:
-          rosterState === "paired" && sources.tasks.stale === false && sources.peek.stale === false
-            ? "paired"
-            : rosterState === "paired"
-              ? "paired"
-              : rosterState,
+        state: rosterState,
         publishedAt,
-        stale: rosterState !== "paired" || sources.tasks.stale || sources.peek.stale,
+        stale: rosterState !== ROSTER_STATE.PAIRED || sources.tasks.stale || sources.peek.stale,
       },
       maxAgeMs,
       tickSeconds,

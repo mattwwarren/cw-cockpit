@@ -1,12 +1,13 @@
 // Squad board pane acceptance flow.
 // - The + menu opens one board pane, and repeated Show squad board focuses that same pane.
 // - A no-data response stays explicit, the pane uses keyboard focus, and the menu action is accessible.
-// - A selected row exposes each condition, attention, waiting and attempts value once.
+// - A selected row exposes each fact once, and narrow outage banners stay inside the viewport.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { board, cwResponse, ticket } from "../board-fixtures.mjs";
 import { assertAccessible } from "./axe.mjs";
 import {
+  assertVisibleBoardBanner,
   boardListenerCounts,
   closeBoardDuringHeldPoll,
   exercisePhoneBoardMenu,
@@ -86,7 +87,7 @@ test("new-tab menu and app shortcut reveal one focused Squad board", async () =>
   await c.page.route("**/api/cw*", (route) =>
     route.fulfill({ status: 502, contentType: "application/json", body: "{}" }),
   );
-  await pane.getByText(/Disconnected:/).waitFor();
+  await assertVisibleBoardBanner(pane, /Disconnected:/);
   await assertAccessible(c.page, "board-disconnected");
   await c.shot("board-disconnected");
   const partial = board({ sequence: 3, tickets: [ticket({ ticketId: "64", client: "alpha" })], freshness: "retained" });
@@ -96,7 +97,7 @@ test("new-tab menu and app shortcut reveal one focused Squad board", async () =>
   response = cwResponse(partial);
   await c.page.unroute("**/api/cw*");
   await c.page.route("**/api/cw*", (route) => route.fulfill({ json: response }));
-  await pane.getByText(/Partial data.*Showing last known tickets/).waitFor();
+  await assertVisibleBoardBanner(pane, /Partial data.*Showing last known tickets/);
   await assertAccessible(c.page, "board-partial-retained");
   await c.shot("board-partial-retained");
   response = cwResponse(board({ sequence: 4, tickets: [ticket({ ticketId: "64", client: "alpha" })] }));

@@ -2,7 +2,7 @@
 import { el, paneButton } from "../core/dom.js";
 import { registerPaneKind } from "../core/pane-kinds.js";
 import { state } from "../core/state.js";
-import { boardStatus, listClients, listRows, waiting as waitingFor } from "../lib/board/list.js";
+import { boardStatus, clientStatusIsFresh, listClients, listRows, waiting as waitingFor } from "../lib/board/list.js";
 import { createBoardStep } from "../lib/board/step.js";
 import {
   AGENTS_POLLED_EVENT,
@@ -10,41 +10,40 @@ import {
   LAYOUT_RESTORED_EVENT,
   SHOW_SQUAD_BOARD_EVENT,
 } from "../lib/events.js";
-import { KIND_BOARD } from "../lib/kinds.js";
-import { paneKey } from "../lib/layout.js";
+import { BOARD_ID, KIND_BOARD } from "../lib/kinds.js";
+import { BOARD_KEY } from "../lib/layout.js";
 import { renderBoardList } from "./board-list.js";
 import { wireSplitButton } from "./launch.js";
 import { focusPane, removePane } from "./panes.js";
 import { activateTab, createTab } from "./tabs.js";
 
-const BOARD_ID = "main";
 let pane;
 let pendingShow = false;
-let boardStep = null;
-let boardFrame = null;
-let lastBoardOrdinal = 0;
-let boardTick = null;
-
-function acceptBoardPoll() {
-  const poll = state.boardPoll;
-  if (!poll || !Number.isSafeInteger(poll.requestOrdinal) || poll.requestOrdinal <= lastBoardOrdinal) return;
-  if (poll.latest?.board && poll.latest.requestOrdinal === poll.requestOrdinal) {
-    const tick = poll.latest.board.tickSeconds;
-    if (tick !== boardTick) {
-      boardTick = tick;
-      boardStep = createBoardStep({ now: () => performance.now() / 1000, tickSeconds: tick });
-    }
-    boardFrame = boardStep.advance({ requestOrdinal: poll.requestOrdinal, board: poll.latest.board }).frame;
-  } else if (boardStep) {
-    boardFrame = boardStep.advance({
-      requestOrdinal: poll.requestOrdinal,
-      transportError: poll.error ?? "cw unavailable",
-    }).frame;
-  }
-  lastBoardOrdinal = poll.requestOrdinal;
-}
 
 function createReservation() {
+  let started = false;
+  let boardStep = null;
+  let boardFrame = null;
+  let lastBoardOrdinal = 0;
+  let boardTick = null;
+
+  const configureStep = (tick) => {
+    if (tick == null || tick === boardTick) return;
+    boardTick = tick;
+    boardStep = createBoardStep({ now: () => performance.now() / 1000, tickSeconds: tick });
+  };
+  const acceptBoardPoll = () => {
+    const poll = state.boardPoll;
+    if (!poll || poll.requestOrdinal <= lastBoardOrdinal) return;
+    const { requestOrdinal, error, status, latest } = poll;
+    configureStep(latest?.board.tickSeconds);
+    if (boardStep)
+      boardFrame = boardStep.advance(
+        status === "success" ? { requestOrdinal, board: latest.board } : { requestOrdinal, transportError: error },
+      ).frame;
+    lastBoardOrdinal = requestOrdinal;
+  };
+
   const root = el("section", "pane squad-board");
   root.setAttribute("role", "group");
   root.setAttribute("aria-label", "Squad board");
@@ -71,9 +70,8 @@ function createReservation() {
   live.setAttribute("aria-live", "polite");
   body.append(banner, sourceStatus, rows, live);
   root.append(head, body);
-  const key = paneKey(KIND_BOARD, BOARD_ID);
   const result = {
-    key,
+    key: BOARD_KEY,
     kind: KIND_BOARD,
     sid: BOARD_ID,
     label: "Squad board",
@@ -85,7 +83,7 @@ function createReservation() {
     tab: null,
     mounted: false,
     closed: false,
-    selected: state.boardSelection,
+    selected: null,
     rows,
     rowNodes: new Map(),
     banner,
@@ -97,35 +95,16 @@ function createReservation() {
       state.boardSelection = value;
     },
     getSnapshot: () => {
-      const base = state.boardProjection?.latest ?? null;
-      if (!base) return null;
-      const grouped = new Map();
-      for (const gate of listClients(state.boardProjection)) grouped.set(gate.name, { ...gate, tickets: [] });
-      for (const entry of listRows(state.boardProjection)) {
-        const name = entry.ticket.client;
-        if (!grouped.has(name))
-          grouped.set(name, {
-            name,
-            attention: "fine",
-            laneCap: false,
-            tag: null,
-            detail: [],
-            stale: entry.stale,
-            tickets: [],
-          });
-        grouped.get(name).tickets.push({ ...entry.ticket, _stale: entry.stale, _roles: entry.roles });
-      }
-      return { ...base, clients: [...grouped.values()], _rows: listRows(state.boardProjection) };
+      const projection = state.boardProjection;
+      if (!projection?.latest) return null;
+      return {
+        ...projection.latest,
+        _gates: listClients(projection),
+        _gateDefaultsAvailable: clientStatusIsFresh(projection),
+        _rows: listRows(projection),
+      };
     },
-    getOutcome: () =>
-      state.boardPoll?.outcome ??
-      (state.boardPoll
-        ? {
-            status: state.boardPoll.status,
-            requestOrdinal: state.boardPoll.requestOrdinal,
-            error: state.boardPoll.error,
-          }
-        : null),
+    getOutcome: () => state.boardPoll?.outcome,
     waiting: (key) => {
       const outcome = state.boardPoll;
       const frame = boardFrame;
@@ -137,22 +116,11 @@ function createReservation() {
         return "Unavailable";
       return waitingFor(frame, key);
     },
-    role: (observation, current, historical) => {
-      const latest = state.boardPoll?.latest;
-      const source =
-        observation?.value &&
-        state.boardPoll?.status === "success" &&
-        state.boardPoll.requestOrdinal === latest?.requestOrdinal &&
-        latest?.board?.roster?.state === "paired" &&
-        latest.board.roster.stale === false &&
-        observation.ordinal === latest.requestOrdinal &&
-        observation.generation === latest.board.instanceId &&
-        latest.board.sources?.sessions?.ok === true &&
-        latest.board.sources.sessions.stale === false
-          ? observation.value
-          : null;
-      const value = source ?? (observation ? observation.value : (current ?? historical));
-      return value ? `${source ? "Current" : "Last known"}: ${value.label} (${value.cwSessionId})` : "Unavailable";
+    role: (observation) => {
+      const poll = state.boardPoll;
+      const value = observation?.value;
+      const current = poll?.status === "success" && observation?.ordinal === poll.latest?.requestOrdinal;
+      return value ? `${current ? "Current" : "Last known"}: ${value.label} (${value.cwSessionId})` : "Unavailable";
     },
     statusText: (snapshot, outcome) => boardStatus(snapshot, outcome, snapshot?._rows ?? []),
     sourceText: (snapshot) => {
@@ -172,47 +140,52 @@ function createReservation() {
       const selected = result.selected ? result.rowNodes.get(result.selected)?.button : null;
       (selected ?? title).focus();
     },
+    start() {
+      if (started || result.closed || !result.tab) return;
+      started = true;
+      result.selected = state.boardSelection;
+      const poll = state.boardPoll;
+      configureStep(poll?.latest?.board.tickSeconds);
+      if (poll?.status === "failure") acceptBoardPoll();
+      window.addEventListener(CW_BOARD_POLLED_EVENT, update);
+      window.addEventListener(AGENTS_POLLED_EVENT, updateAgents);
+      root.addEventListener("focusin", ownFocus, true);
+      root.addEventListener("pointerdown", ownFocus, true);
+      updateNotice();
+      renderBoardList(result);
+    },
     dispose() {
-      result.closed = true;
-      state.boardSelection = result.selected;
+      if (!started) return;
       window.removeEventListener(CW_BOARD_POLLED_EVENT, update);
       window.removeEventListener(AGENTS_POLLED_EVENT, updateAgents);
       root.removeEventListener("focusin", ownFocus, true);
       root.removeEventListener("pointerdown", ownFocus, true);
       result.rowNodes.clear();
-      state.panes.delete(key);
       boardStep = null;
       boardFrame = null;
-      lastBoardOrdinal = 0;
-      boardTick = null;
     },
   };
   result.node.pane = result;
   const ownFocus = () => {
     if (!result.closed && result.tab) focusPane(result, false);
   };
-  const update = () => {
-    acceptBoardPoll();
+  const updateNotice = () => {
     if (state.boardLossAnnouncement) {
       result.live.textContent = state.boardLossAnnouncement;
       state.boardLossAnnouncement = null;
     }
+  };
+  const update = () => {
+    if (result.closed) return;
+    acceptBoardPoll();
+    updateNotice();
     renderBoardList(result);
   };
   const updateAgents = () => renderBoardList(result);
-  root.addEventListener("focusin", ownFocus, true);
-  root.addEventListener("pointerdown", ownFocus, true);
   wireSplitButton(splitRight, result, "row");
   wireSplitButton(splitDown, result, "col");
   close.addEventListener("click", () => removePane(result));
-  state.panes.set(key, result);
-  window.addEventListener(CW_BOARD_POLLED_EVENT, update);
-  window.addEventListener(AGENTS_POLLED_EVENT, updateAgents);
-  if (state.boardLossAnnouncement) {
-    live.textContent = state.boardLossAnnouncement;
-    state.boardLossAnnouncement = null;
-  }
-  renderBoardList(result);
+  state.panes.set(BOARD_KEY, result);
   return result;
 }
 
@@ -223,7 +196,10 @@ function reveal() {
   }
   if (!pane || pane.closed) pane = createReservation();
   pane.dir = state.launchInfo.root;
-  if (!pane.tab) pane.tab = createTab(pane.node, pane);
+  if (!pane.tab) {
+    createTab(pane.node, pane);
+    pane.start();
+  }
   focusPane(pane, false);
   activateTab(pane.tab);
 }
@@ -240,6 +216,7 @@ export function initBoard() {
   });
   window.addEventListener(SHOW_SQUAD_BOARD_EVENT, reveal);
   window.addEventListener(LAYOUT_RESTORED_EVENT, () => {
+    pane.start();
     if (pendingShow) {
       pendingShow = false;
       reveal();

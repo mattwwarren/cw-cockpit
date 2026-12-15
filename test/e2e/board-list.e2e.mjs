@@ -2,11 +2,19 @@
 // - A provisional feed restart updates ticket facts but preserves the last usable Status gate as stale.
 // - A fresh Status observation can clear that gate without changing ticket identity.
 // - Authoritative selected-ticket loss announces once and moves focus to the heading.
+// - Ticket attention and order are independent of Status gates, and gate changes preserve focus.
+// - A disconnect qualifies retained facts as stale while open and on the first reopen.
+// - A held-peer failure leaves paired departures and waiting intact.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { board, cwResponse, ticket } from "../board-fixtures.mjs";
 import { assertAccessible } from "./axe.mjs";
-import { exerciseBoardScrollPreservation } from "./board-kit.mjs";
+import {
+  boardListenerCounts,
+  boardPollState,
+  exerciseBoardScrollPreservation,
+  installBoardListenerProbe,
+} from "./board-kit.mjs";
 import { until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 
@@ -84,27 +92,39 @@ test("Status gates survive a restart, then selected authoritative loss is announ
     true,
     "the ticket row owns focus before loss",
   );
+  const live = pane.locator("[aria-live='polite']");
+  await live.evaluate((el) => {
+    Reflect.set(el, "announcements", 0);
+    new MutationObserver((changes) => {
+      Reflect.set(el, "announcements", Reflect.get(el, "announcements") + changes.length);
+    }).observe(el, { childList: true });
+  });
   const empty = board({ instanceId: "instance-b", sequence: 2 });
+  empty.latestSettlements.tasks = { ok: false, attemptAt: 30, settledAt: 30, error: "newer Tasks failure" };
   response = cwResponse(empty);
   await until("selected ticket loss announcement", async () => {
     const visible = await pane.getByText("Ticket 64 for alpha is no longer on the board.", { exact: true }).count();
     return visible === 1;
   });
+  await pane.getByText("Ticket data unavailable · Tasks unavailable: newer Tasks failure", { exact: true }).waitFor();
+  assert.equal(await row.count(), 0);
   assert.equal(await c.page.evaluate(() => document.activeElement?.classList.contains("plabel")), true);
   await assertAccessible(c.page, "board-selected-ticket-loss");
   await c.shot("board-selected-ticket-loss");
 
   const requestsAtLoss = cwRequests;
+  const ordinalAtLoss = (await boardPollState(c.page)).cwOrdinal;
   await until(
     "a repeated same-generation poll does not repeat departure announcement",
-    async () => cwRequests > requestsAtLoss,
+    async () => (await boardPollState(c.page)).cwOrdinal > ordinalAtLoss,
   );
-  assert.equal(await pane.getByText("Ticket 64 for alpha is no longer on the board.", { exact: true }).count(), 1);
+  assert.ok(cwRequests > requestsAtLoss);
+  assert.equal(await live.evaluate((el) => Reflect.get(el, "announcements")), 1);
 });
 
 test("duplicate ticket IDs keep independent selection, and authoritative loss preserves focus", async () => {
   const alpha = ticket({ ticketId: "64", client: "alpha" });
-  const beta = ticket({ ticketId: "64", client: "beta" });
+  const beta = ticket({ ticketId: "64", client: "beta", recommend: "STOP" });
   let response = cwResponse(board({ tickets: [alpha, beta] }));
   let polls = 0;
   await c.page.route("**/api/cw*", (route) => {
@@ -130,8 +150,29 @@ test("duplicate ticket IDs keep independent selection, and authoritative loss pr
   assert.equal(await betaRow.getAttribute("aria-expanded"), "false");
   assert.equal(await betaRow.evaluate((el) => el === document.activeElement), true);
 
+  const gateUpdate = board({ sequence: 2, tickets: [alpha, beta] });
+  gateUpdate.clients[1].attention = "blocked";
+  gateUpdate.clients.reverse();
+  response = cwResponse(gateUpdate);
+  const ordinal = (await boardPollState(c.page)).cwOrdinal;
+  await until("changed gate published", async () => (await boardPollState(c.page)).cwOrdinal > ordinal);
+  assert.deepEqual(await pane.locator(".board-client").allTextContents(), ["alpha", "beta"]);
+  assert.equal(await betaRow.evaluate((el) => el === document.activeElement), true);
+  await betaRow.press("Enter");
+  const gate = (label) =>
+    pane
+      .locator(".board-details:visible .board-fact", {
+        has: c.page.getByText(label, { exact: true }),
+      })
+      .locator("dd");
+  assert.equal(await gate("Client gate").textContent(), "blocked");
+  assert.equal(await gate("Attention").textContent(), "needs_you");
+  assert.equal(await betaRow.locator(".board-attention").textContent(), "needs_you");
+  assert.equal(await alphaRow.locator(".board-attention").textContent(), "fine");
+  await betaRow.press("Space");
+
   const messagesBefore = await pane.locator("[aria-live='polite']").textContent();
-  response = cwResponse(board({ sequence: 2, tickets: [alpha] }));
+  response = cwResponse(board({ sequence: 3, tickets: [alpha] }));
   await until("beta departure leaves alpha and does not announce an unselected ticket", async () => {
     return (
       (await pane.getByRole("button", { name: /alpha.*Ticket 64/ }).count()) === 1 &&
@@ -140,7 +181,7 @@ test("duplicate ticket IDs keep independent selection, and authoritative loss pr
   });
   assert.equal(await pane.locator("[aria-live='polite']").textContent(), messagesBefore);
 
-  response = cwResponse(board({ sequence: 3, tickets: [alpha, beta] }));
+  response = cwResponse(board({ sequence: 4, tickets: [alpha, beta] }));
   await until(
     "beta returns on a fresh pair",
     async () => (await pane.getByRole("button", { name: /beta.*Ticket 64/ }).count()) === 1,
@@ -148,7 +189,7 @@ test("duplicate ticket IDs keep independent selection, and authoritative loss pr
   await alphaRow.click();
   assert.equal(await alphaRow.getAttribute("aria-expanded"), "true");
   alphaRow.focus();
-  response = cwResponse(board({ sequence: 4, tickets: [beta] }));
+  response = cwResponse(board({ sequence: 5, tickets: [beta] }));
   await until("selected alpha loss is announced once and focus moves to beta", async () => {
     return (
       (await pane.getByText("Ticket 64 for alpha is no longer on the board.", { exact: true }).count()) === 1 &&
@@ -160,7 +201,9 @@ test("duplicate ticket IDs keep independent selection, and authoritative loss pr
   await assertAccessible(c.page, "duplicate-ticket-loss-focus");
   await c.shot("duplicate-ticket-loss-focus");
   const countAtLoss = polls;
-  await until("same generation is polled again", async () => polls > countAtLoss);
+  const lossOrdinal = (await boardPollState(c.page)).cwOrdinal;
+  await until("same generation is polled again", async () => (await boardPollState(c.page)).cwOrdinal > lossOrdinal);
+  assert.ok(polls > countAtLoss);
   assert.equal(await pane.getByText("Ticket 64 for alpha is no longer on the board.", { exact: true }).count(), 1);
 });
 
@@ -196,11 +239,18 @@ test("session role identities become last known on failure and stay safe after r
       targets: { parent: null, worker: null },
     },
   });
+  const linkedBoard = board({ tickets: [linked] });
+  Object.assign(linkedBoard.clients[0], {
+    attention: "blocked",
+    laneCap: true,
+    tag: "maintenance",
+    detail: ["operator hold"],
+  });
   let failed = false;
   await c.page.route("**/api/cw*", (route) =>
     failed
       ? route.fulfill({ status: 502, contentType: "application/json", body: "{}" })
-      : route.fulfill({ json: cwResponse(board({ tickets: [linked] })) }),
+      : route.fulfill({ json: cwResponse(linkedBoard) }),
   );
   await c.page.locator("#addtab").click();
   await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
@@ -213,6 +263,12 @@ test("session role identities become last known on failure and stay safe after r
     return text.includes("Current: Orchestrator One (cw-parent)") && text.includes("Current: Worker One (cw-worker)");
   });
   assert.equal((await pane.locator(".board-details").textContent()).includes("secret"), false);
+  const assertStaleFacts = async () => {
+    const values = await pane.locator(".board-details:visible dd").allTextContents();
+    for (const value of ["running", "blocked", "Yes", "maintenance", "operator hold"])
+      assert.ok(values.includes(`${value} · Stale`), `${value} is marked stale`);
+    assert.equal(await row.locator(".board-status").textContent(), "running · Stale");
+  };
   failed = true;
   await until("failed poll qualifies roles as last known", async () => {
     const text = (await pane.locator(".board-details").textContent()) ?? "";
@@ -220,6 +276,7 @@ test("session role identities become last known on failure and stay safe after r
       text.includes("Last known: Orchestrator One (cw-parent)") && text.includes("Last known: Worker One (cw-worker)")
     );
   });
+  await assertStaleFacts();
   await c.shot("board-roles-last-known");
   await pane.getByRole("button", { name: "Close Squad board" }).click();
   await until("board closes", async () => (await c.page.locator(".squad-board").count()) === 0);
@@ -232,5 +289,56 @@ test("session role identities become last known on failure and stay safe after r
     );
   });
   assert.equal((await pane.locator(".board-details").textContent()).includes("secret"), false);
+  await assertStaleFacts();
   await assertAccessible(c.page, "board-roles-last-known");
+});
+
+test("a reservation has no subscriptions, and cached reopen waits for a live paired poll", async () => {
+  await installBoardListenerProbe(c.page);
+  const pending = ticket({ ticketId: "64", client: "alpha", status: "pending" });
+  const paired = board({ tickets: [pending] });
+  const diagnostic = structuredClone(paired);
+  diagnostic.latestSettlements.tasks = { ok: false, attemptAt: 20, settledAt: 20, error: "Tasks failed" };
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  let hold = false;
+  await c.page.route("**/api/cw*", async (route) => {
+    if (hold) await held;
+    await route.fulfill({ json: cwResponse(hold ? diagnostic : paired) });
+  });
+  await c.page.reload();
+  await until("fresh board pair cached", async () => (await boardPollState(c.page)).instanceId === paired.instanceId);
+  assert.deepEqual(await boardListenerCounts(c.page), { active: 0, added: 0, removed: 0 });
+  await c.page.keyboard.press("Control+Shift+O");
+  const pane = c.page.locator(".squad-board");
+  const row = pane.getByRole("button", { name: /alpha.*Ticket 64/ });
+  await row.click();
+  await row.getByText("Waiting: Transit", { exact: true }).waitFor();
+  hold = true;
+  try {
+    await pane.getByRole("button", { name: "Close Squad board" }).click();
+    await c.page.keyboard.press("Control+Shift+O");
+    assert.equal(await row.locator(".board-wait").textContent(), "Waiting: Unavailable");
+    release();
+    await pane.locator(".board-banner").filter({ hasText: "Tasks unavailable: Tasks failed" }).waitFor();
+    const assertTransit = async () => {
+      assert.equal(await row.locator(".board-wait").textContent(), "Waiting: Transit");
+      assert.equal(
+        await pane
+          .locator(".board-details:visible dd")
+          .filter({ hasText: /^Transit$/ })
+          .count(),
+        1,
+      );
+      assert.equal(await pane.locator("[aria-live='polite']").textContent(), "");
+    };
+    await assertTransit();
+    const ordinal = (await boardPollState(c.page)).cwOrdinal;
+    await until("diagnostic replay delivered", async () => (await boardPollState(c.page)).cwOrdinal > ordinal);
+    await assertTransit();
+    await assertAccessible(c.page, "board-waiting-with-diagnostic");
+    await c.shot("board-waiting-with-diagnostic");
+  } finally {
+    release();
+  }
 });

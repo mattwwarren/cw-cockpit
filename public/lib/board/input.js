@@ -1,27 +1,26 @@
 // DOM-free validation for the shared agent and cw HTTP boundaries.
-import { isAttachable, keyOf } from "../sessions.js";
 
-const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+import { ATTENTION, RECOMMENDS, ROSTER_STATE, STAGES, TERMINAL_STATUSES } from "../kinds.js";
+import { keyOf as agentKeyOf, isAttachable } from "../sessions.js";
+import { isObject } from "../values.js";
+import { keyOf } from "./identity.js";
+import { acceptGeneration } from "./snapshot.js";
+
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const str = (value) => typeof value === "string";
 const nullable = (value, check) => value === null || check(value);
-const stages = ["harden", "plan", "impl", "review", "finalize"];
-const attention = ["blocked", "needs_you", "fine"];
-const recommends = ["WAIT", "PEEK", "STOP"];
-const terminal = ["completed", "failed", "cancelled"];
-
 function ticketIssue(ticket, path, board) {
-  if (!record(ticket)) return `${path}: expected object`;
+  if (!isObject(ticket)) return `${path}: expected object`;
   for (const key of ["ticketId", "client"])
     if (!str(ticket[key]) || !ticket[key].trim()) return `${path}.${key}: expected nonempty string`;
   for (const key of ["status", "reason"]) if (!str(ticket[key])) return `${path}.${key}: expected string`;
-  if (!recommends.includes(ticket.recommend)) return `${path}.recommend: invalid value`;
+  if (!RECOMMENDS.includes(ticket.recommend)) return `${path}.recommend: invalid value`;
   if (typeof ticket.live !== "boolean") return `${path}.live: expected boolean`;
-  if (!nullable(ticket.stage, (v) => stages.includes(v))) return `${path}.stage: invalid value`;
+  if (!nullable(ticket.stage, (v) => STAGES.includes(v))) return `${path}.stage: invalid value`;
   if (
     board
-      ? !nullable(ticket.stageHighWater, (v) => stages.includes(v))
-      : ticket.stageHighWater !== undefined && !nullable(ticket.stageHighWater, (v) => stages.includes(v))
+      ? !nullable(ticket.stageHighWater, (v) => STAGES.includes(v))
+      : ticket.stageHighWater !== undefined && !nullable(ticket.stageHighWater, (v) => STAGES.includes(v))
   )
     return `${path}.stageHighWater: invalid value`;
   if (!nullable(ticket.lane, str) || !nullable(ticket.prState, str)) return `${path}: invalid nullable string`;
@@ -41,25 +40,29 @@ function ticketIssue(ticket, path, board) {
 
 function boardIssue(board) {
   const path = "board";
-  if (!record(board)) return `${path}: expected object`;
+  if (!isObject(board)) return `${path}: expected object`;
   if (!str(board.instanceId) || !board.instanceId.trim()) return `${path}.instanceId: expected nonempty string`;
   if (!Number.isSafeInteger(board.sequence) || board.sequence < 0)
     return `${path}.sequence: expected nonnegative safe integer`;
   if (!finite(board.maxAgeMs) || board.maxAgeMs <= 0 || !finite(board.tickSeconds) || board.tickSeconds <= 0)
     return `${path}: invalid timing configuration`;
   if (
-    !record(board.roster) ||
-    !["empty", "provisional", "retained", "paired"].includes(board.roster.state) ||
+    !isObject(board.roster) ||
+    !Object.values(ROSTER_STATE).includes(board.roster.state) ||
     typeof board.roster.stale !== "boolean"
   )
     return `${path}.roster: invalid shape`;
-  if (board.roster.state === "paired" ? !finite(board.roster.publishedAt) : !nullable(board.roster.publishedAt, finite))
+  if (
+    board.roster.state === ROSTER_STATE.PAIRED
+      ? !finite(board.roster.publishedAt)
+      : !nullable(board.roster.publishedAt, finite)
+  )
     return `${path}.roster.publishedAt: invalid timestamp`;
-  if (!record(board.sources)) return `${path}.sources: expected object`;
+  if (!isObject(board.sources)) return `${path}.sources: expected object`;
   for (const name of ["tasks", "peek", "status", "sessions"]) {
     const source = board.sources[name];
     if (
-      !record(source) ||
+      !isObject(source) ||
       typeof source.ok !== "boolean" ||
       typeof source.stale !== "boolean" ||
       !nullable(source.error, str)
@@ -68,12 +71,12 @@ function boardIssue(board) {
     for (const field of ["attemptAt", "settledAt", "okAt", "dataAt"])
       if (!nullable(source[field], finite)) return `${path}.sources.${name}.${field}: invalid timestamp`;
   }
-  if (!record(board.latestSettlements)) return `${path}.latestSettlements: expected object`;
+  if (!isObject(board.latestSettlements)) return `${path}.latestSettlements: expected object`;
   for (const name of ["tasks", "peek"]) {
     const result = board.latestSettlements[name];
     if (
       result !== null &&
-      (!record(result) ||
+      (!isObject(result) ||
         typeof result.ok !== "boolean" ||
         !finite(result.attemptAt) ||
         !finite(result.settledAt) ||
@@ -86,11 +89,11 @@ function boardIssue(board) {
   const identities = new Set();
   for (const [i, client] of board.clients.entries()) {
     const at = `${path}.clients[${i}]`;
-    if (!record(client) || !str(client.name) || !client.name || clients.has(client.name))
+    if (!isObject(client) || !str(client.name) || !client.name || clients.has(client.name))
       return `${at}.name: invalid or duplicate client`;
     clients.add(client.name);
     if (
-      !attention.includes(client.attention) ||
+      !Object.values(ATTENTION).includes(client.attention) ||
       typeof client.laneCap !== "boolean" ||
       !nullable(client.tag, str) ||
       !Array.isArray(client.detail) ||
@@ -103,18 +106,18 @@ function boardIssue(board) {
       const issue = ticketIssue(ticket, tp, true);
       if (issue) return issue;
       if (ticket.client !== client.name) return `${tp}.client: does not match client`;
-      const key = JSON.stringify([ticket.ticketId, ticket.client]);
+      const key = keyOf(ticket.ticketId, ticket.client);
       if (identities.has(key)) return `${tp}: duplicate ticket identity`;
       identities.add(key);
-      if (!record(ticket.links)) return `${tp}.links: expected object`;
+      if (!isObject(ticket.links)) return `${tp}.links: expected object`;
       const links = ticket.links;
       if (typeof links.stale !== "boolean" || !str(links.state)) return `${tp}.links: invalid metadata`;
       for (const kind of ["current", "historical", "targets"]) {
-        if (!record(links[kind])) return `${tp}.links.${kind}: expected object`;
+        if (!isObject(links[kind])) return `${tp}.links.${kind}: expected object`;
         for (const role of ["parent", "worker"]) {
           const value = links[kind][role];
           if (value === null) continue;
-          if (!record(value)) return `${tp}.links.${kind}.${role}: invalid value`;
+          if (!isObject(value)) return `${tp}.links.${kind}.${role}: invalid value`;
           if (kind === "targets") {
             if (!["surfaceRef", "expectedSessionId", "bindingId"].every((key) => str(value[key])))
               return `${tp}.links.targets.${role}: invalid target`;
@@ -131,12 +134,12 @@ function boardIssue(board) {
   if (!Array.isArray(board.terminalEvidence)) return `${path}.terminalEvidence: expected array`;
   for (const [i, row] of board.terminalEvidence.entries())
     if (
-      !record(row) ||
+      !isObject(row) ||
       !str(row.ticketId) ||
       !row.ticketId ||
       !str(row.client) ||
       !row.client ||
-      !terminal.includes(row.status) ||
+      !TERMINAL_STATUSES.includes(row.status) ||
       !nullable(row.disposition, str)
     )
       return `${path}.terminalEvidence[${i}]: invalid evidence`;
@@ -147,7 +150,7 @@ export function agentsInputIssue(value) {
   if (!Array.isArray(value)) return "agents: expected array";
   for (const [i, row] of value.entries()) {
     const path = `agents[${i}]`;
-    if (!record(row)) return `${path}: expected object`;
+    if (!isObject(row)) return `${path}: expected object`;
     for (const key of ["id", "kind", "state", "status", "name", "sessionId", "cwd"])
       if (row[key] != null && !str(row[key])) return `${path}.${key}: expected string`;
     if (row.pid != null && !finite(row.pid)) return `${path}.pid: expected finite number`;
@@ -155,7 +158,7 @@ export function agentsInputIssue(value) {
       return `${path}: missing usable fallback identity`;
     if (isAttachable(row) && !str(row.id)) return `${path}.id: invalid attach identity`;
     try {
-      if (!keyOf(row)) return `${path}: missing identity`;
+      if (!agentKeyOf(row)) return `${path}: missing identity`;
     } catch {
       return `${path}: missing identity`;
     }
@@ -164,11 +167,16 @@ export function agentsInputIssue(value) {
 }
 
 export function cwInputIssue(value) {
-  if (!record(value) || typeof value.ready !== "boolean" || typeof value.stale !== "boolean" || !record(value.sources))
+  if (
+    !isObject(value) ||
+    typeof value.ready !== "boolean" ||
+    typeof value.stale !== "boolean" ||
+    !isObject(value.sources)
+  )
     return "cw: invalid envelope";
   for (const [name, source] of Object.entries(value.sources)) {
     if (
-      !record(source) ||
+      !isObject(source) ||
       typeof source.ok !== "boolean" ||
       (source.error !== undefined && !nullable(source.error, str)) ||
       (source.okAt !== undefined && !nullable(source.okAt, finite))
@@ -183,10 +191,10 @@ export function cwInputIssue(value) {
   if (!Array.isArray(value.clients)) return "cw.clients: expected array";
   for (const [i, client] of value.clients.entries()) {
     if (
-      !record(client) ||
+      !isObject(client) ||
       !str(client.name) ||
       !client.name.trim() ||
-      !attention.includes(client.attention) ||
+      !Object.values(ATTENTION).includes(client.attention) ||
       (client.laneCap !== undefined && typeof client.laneCap !== "boolean") ||
       (client.tag !== undefined && !nullable(client.tag, str)) ||
       !Array.isArray(client.detail) ||
@@ -275,24 +283,15 @@ export function settleCwPoll(previous, settlement) {
       latest: boardPoll?.latest ?? null,
     };
   else {
-    const accepted = boardPoll?.latest?.board;
-    const activeInstance = boardPoll?.activeInstance ?? accepted?.instanceId ?? null;
-    const superseded = new Set(boardPoll?.supersededInstances ?? []);
-    const ignoredInstance = superseded.has(board.instanceId);
-    const regressed =
-      activeInstance === board.instanceId &&
-      accepted?.instanceId === board.instanceId &&
-      board.sequence < accepted.sequence;
-    if (!ignoredInstance && !regressed) {
-      if (activeInstance && activeInstance !== board.instanceId) superseded.add(activeInstance);
+    const accepted = acceptGeneration(boardPoll?.generationTracker, board);
+    if (accepted) {
       boardPoll = {
         status: "success",
         requestOrdinal,
         error: null,
         outcome: { status: "success", requestOrdinal, error: null },
         latest: { requestOrdinal, board },
-        activeInstance: board.instanceId,
-        supersededInstances: [...superseded],
+        generationTracker: accepted.tracker,
       };
     }
   }

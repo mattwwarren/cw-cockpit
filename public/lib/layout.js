@@ -2,11 +2,12 @@
 //   runtime node: {type:"leaf", pane} | {type:"split", dir:"row"|"col", ratio, a, b}
 //   saved spec:   {t:"p", k, id, label} | {t:"s", d, r, a, b}  (short keys: it is stored in localStorage)
 
-import { isPaneKind, KIND_BOARD, KIND_CLAUDE } from "./kinds.js";
+import { BOARD_ID, isPaneKind, KIND_BOARD, KIND_CLAUDE } from "./kinds.js";
 
 // A pane's identity in the panes map and in saved layouts. A Claude agent keeps its bare id (the
 // shape saved layouts already use); every other kind is namespaced by its kind.
 export const paneKey = (kind, sid) => (kind === KIND_CLAUDE ? sid : `${kind}:${sid}`);
+export const BOARD_KEY = paneKey(KIND_BOARD, BOARD_ID);
 
 export function leavesOf(node) {
   return node.type === "leaf" ? [node.pane] : [...leavesOf(node.a), ...leavesOf(node.b)];
@@ -52,7 +53,7 @@ export function pruneBoardSpecs(tabs) {
     if (!spec) return null;
     if (spec.t === "p") {
       if (spec.k !== KIND_BOARD) return spec;
-      if (spec.id !== "main" || seen) return null;
+      if (spec.id !== BOARD_ID || seen) return null;
       seen = true;
       return spec;
     }

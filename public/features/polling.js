@@ -5,6 +5,7 @@ import { state } from "../core/state.js";
 import { settleAgentsPoll, settleCwPoll } from "../lib/board/input.js";
 import { projectBoardList } from "../lib/board/list.js";
 import { AGENTS_POLLED_EVENT, CW_BOARD_POLLED_EVENT, TERMINALS_POLLED_EVENT } from "../lib/events.js";
+import { BOARD_KEY } from "../lib/layout.js";
 import { cleanEnded } from "../lib/resume.js";
 import { tryRestore } from "./persistence.js";
 import { invalidateRail, renderCwStatus, renderList } from "./rail.js";
@@ -70,7 +71,7 @@ async function pollCw() {
     });
     if (state.boardProjection.departed.length) {
       const loss = state.boardProjection.departed[0];
-      if (!state.panes.has("board:main"))
+      if (!state.panes.get(BOARD_KEY)?.tab)
         state.boardLossAnnouncement = `Ticket ${loss.ticketId} for ${loss.client} is no longer on the board.`;
       state.boardSelection = null;
     }

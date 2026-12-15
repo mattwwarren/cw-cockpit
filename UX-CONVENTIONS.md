@@ -261,7 +261,10 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   to New Tab. (`test/e2e/board-pane.e2e.mjs`)
 - The board retains its place during shared cw updates. Loading, partial,
   stale, disconnected, and empty states use text labels; unavailable facts are
-  written as “Unavailable”.
+  written as “Unavailable”. A reader at the top sees newly added status
+  banners. A reader scrolled into the list keeps their row in view. Client
+  status changes leave ticket order and focus in place
+  (`test/e2e/board-pane.e2e.mjs`, `test/e2e/board-list.e2e.mjs`).
 
 ## Extending this list
 

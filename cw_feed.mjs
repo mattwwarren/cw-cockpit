@@ -24,7 +24,6 @@ export {
   intOrNull,
   LANE_CAP_SKIP_REASON,
   parseSnapshot,
-  STAGES,
   shortTag,
 } from "./cw-projection.mjs";
 

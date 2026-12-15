@@ -11,6 +11,24 @@ export const KIND_PREVIEW = "preview";
 /** A scratch note: a markdown editor over one file in the notes folder, restored by file name. */
 export const KIND_NOTE = "note";
 export const KIND_BOARD = "board";
+export const BOARD_ID = "main";
+
+// Wire values shared by cw projection, HTTP validation and board rules.
+export const STAGES = Object.freeze(/** @type {const} */ (["harden", "plan", "impl", "review", "finalize"]));
+export const RECOMMENDS = Object.freeze(/** @type {const} */ (["WAIT", "PEEK", "STOP"]));
+export const ATTENTION = Object.freeze({ BLOCKED: "blocked", NEEDS_YOU: "needs_you", FINE: "fine" });
+export const ROSTER_STATE = Object.freeze({
+  EMPTY: "empty",
+  PROVISIONAL: "provisional",
+  RETAINED: "retained",
+  PAIRED: "paired",
+});
+export const COMPLETED = "completed";
+export const TERMINAL_STATUSES = Object.freeze([COMPLETED, "failed", "cancelled"]);
+
+/** @param {{recommend: string}} ticket */
+export const ticketAttention = ({ recommend }) =>
+  recommend === "PEEK" || recommend === "STOP" ? ATTENTION.NEEDS_YOU : ATTENTION.FINE;
 
 /** Preview API codes shared by the server handler and browser error text. */
 export const PREVIEW_CODES = Object.freeze({

@@ -65,6 +65,31 @@ test("poll settlement keeps independent watermarks and retains prior usable data
   assert.equal(late.publishBoard, false);
 });
 
+test("cw commits rail responses independently of repeated and obsolete board generations", () => {
+  const poll = (previous, requestOrdinal, snapshot) =>
+    settleCwPoll(previous, {
+      requestOrdinal,
+      body: { ...cwResponse(snapshot), clientNames: [String(requestOrdinal)] },
+    });
+  const a = poll({ watermark: 0, cw: {}, boardPoll: null }, 1, board({ sequence: 2 }));
+  const repeated = poll(a, 2, board({ sequence: 2 }));
+  assert.equal(repeated.publishBoard, true);
+  assert.equal(repeated.boardPoll.latest.requestOrdinal, 2);
+
+  const regressed = poll(repeated, 3, board({ sequence: 1 }));
+  assert.equal(regressed.publishBoard, false);
+  assert.equal(regressed.boardPoll, repeated.boardPoll);
+  assert.deepEqual(regressed.cw.clientNames, ["3"]);
+
+  const b = poll(regressed, 4, board({ instanceId: "instance-b" }));
+  const disconnected = settleCwPoll(b, { requestOrdinal: 5, error: "offline" });
+  const superseded = poll(disconnected, 6, board({ sequence: 3 }));
+  assert.equal(superseded.publishBoard, false);
+  assert.equal(superseded.boardPoll, disconnected.boardPoll);
+  assert.equal(superseded.watermark, 6);
+  assert.deepEqual(superseded.cw.clientNames, ["6"]);
+});
+
 test("board projection retains status-only gates without borrowing ticket attention", () => {
   const status = [
     { name: "alpha", pending: 0, needsAttn: 0, skipReason: null, blockedBranch: null, freshnessDetail: "waiting" },

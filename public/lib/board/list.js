@@ -1,26 +1,15 @@
 // Window-side projection for retained board rows and remembered client gates.
-const identity = (ticket) => ticket.key ?? JSON.stringify([ticket.ticketId, ticket.client]);
-const finite = (value) => typeof value === "number" && Number.isFinite(value);
-const ticketSourcesFresh = (board) =>
-  ["tasks", "peek"].every((name) => {
-    const source = board?.sources?.[name];
-    return source?.ok === true && source.stale === false && finite(source.settledAt) && finite(source.dataAt);
-  });
+import { ATTENTION, ROSTER_STATE } from "../kinds.js";
+import { keyOf, ticketOrder } from "./identity.js";
+import { FRESHNESS, isFreshPair, isFreshSource, sameGeneration } from "./snapshot.js";
 
-export function isAuthoritativeBoard(board, outcome) {
-  return (
-    outcome?.status === "success" &&
-    board?.roster?.state === "paired" &&
-    board.roster.stale === false &&
-    finite(board.roster.publishedAt) &&
-    ticketSourcesFresh(board)
-  );
-}
+export const isAuthoritativeBoard = (board, outcome) => outcome?.status === "success" && isFreshPair(board);
 
 const copyState = (previous) => ({
-  rows: new Map([...(previous?.rows ?? [])].map(([key, row]) => [key, { ...row, roles: { ...row.roles } }])),
-  gates: new Map([...(previous?.gates ?? [])].map(([key, gate]) => [key, { ...gate, detail: [...gate.detail] }])),
+  rows: new Map(previous?.rows),
+  gates: previous?.gates ?? new Map(),
   gateGeneration: previous?.gateGeneration ?? null,
+  authoritativeGeneration: previous?.authoritativeGeneration ?? null,
   latest: previous?.latest ?? null,
   outcome: previous?.outcome ?? { status: "unsettled", requestOrdinal: null, error: null },
   departed: [],
@@ -30,14 +19,7 @@ function rememberRoles(old, ticket, ordinal, board) {
   const roles = { ...(old?.roles ?? {}) };
   const links = ticket.links;
   const sessions = board.sources?.sessions;
-  const fresh =
-    board.roster?.state === "paired" &&
-    board.roster.stale === false &&
-    ticketSourcesFresh(board) &&
-    sessions?.ok === true &&
-    sessions.stale === false &&
-    finite(sessions.dataAt) &&
-    links?.stale === false;
+  const fresh = isFreshPair(board) && isFreshSource(sessions) && links?.stale === false;
   for (const role of ["parent", "worker"]) {
     if (fresh) {
       const value = links.current?.[role];
@@ -73,66 +55,51 @@ export function projectBoardList(previous, { board, outcome, selectedKey = null 
   const next = copyState(previous);
   next.outcome = outcome ?? next.outcome;
   if (outcome?.status !== "success" || !board) return next;
-  const priorGeneration = next.latest && `${next.latest.instanceId}:${next.latest.sequence}`;
-  const currentGeneration = `${board.instanceId}:${board.sequence}`;
-  const sameGeneration = priorGeneration === currentGeneration;
+  const repeated = sameGeneration(next.latest, board);
   next.latest = board;
   const ordinal = outcome.requestOrdinal;
-  const authoritative = isAuthoritativeBoard(board, outcome);
-  const diagnosticsFresh = ["tasks", "peek"].every((name) => board.latestSettlements?.[name]?.ok !== false);
-  const rowsFresh = authoritative && diagnosticsFresh;
-  const membershipAuthoritative = rowsFresh && !sameGeneration;
+  const replaceMembership = isFreshPair(board) && !sameGeneration(next.authoritativeGeneration, board);
   const incoming = new Map();
   for (const client of board.clients ?? []) {
     for (const ticket of client.tickets ?? []) {
-      const key = identity(ticket);
+      const key = keyOf(ticket.ticketId, ticket.client);
       incoming.set(key, {
         key,
         ticket,
-        stale: !rowsFresh,
+        generation: { instanceId: board.instanceId, sequence: board.sequence },
         roles: rememberRoles(next.rows.get(key), ticket, ordinal, board),
       });
     }
   }
-  if (membershipAuthoritative) {
+  if (replaceMembership) {
     for (const [key, row] of next.rows) {
       if (!incoming.has(key) && key === selectedKey)
         next.departed.push({ key, ticketId: row.ticket.ticketId, client: row.ticket.client });
     }
     next.rows = incoming;
+    next.authoritativeGeneration = { instanceId: board.instanceId, sequence: board.sequence };
   } else {
     for (const [key, row] of incoming) {
-      const prior = next.rows.get(key);
-      if (sameGeneration && !prior) continue;
-      next.rows.set(key, { ...prior, ...row, stale: !rowsFresh });
+      if (!repeated || next.rows.has(key)) next.rows.set(key, row);
     }
-    if (!rowsFresh) for (const row of next.rows.values()) row.stale = true;
   }
 
   const status = board.sources?.status;
-  const gateGeneration = `${board.instanceId}:${status?.dataAt}:${status?.okAt}`;
-  if (
-    status?.ok === true &&
-    status.stale === false &&
-    finite(status.dataAt) &&
-    gateGeneration !== next.gateGeneration
-  ) {
+  const gateGeneration = JSON.stringify([board.instanceId, status?.dataAt, status?.settledAt]);
+  if (isFreshSource(status) && gateGeneration !== next.gateGeneration) {
     const gates = new Map();
     for (const client of board.clients ?? []) {
-      if (client.attention !== "fine" || client.laneCap || client.tag != null || client.detail?.length)
+      if (client.attention !== ATTENTION.FINE || client.laneCap || client.tag != null || client.detail?.length)
         gates.set(client.name, {
           name: client.name,
           attention: client.attention,
           laneCap: client.laneCap,
           tag: client.tag,
           detail: [...client.detail],
-          stale: false,
         });
     }
     next.gates = gates;
     next.gateGeneration = gateGeneration;
-  } else if (status?.ok !== true || status.stale !== false || !finite(status.dataAt)) {
-    for (const gate of next.gates.values()) gate.stale = true;
   }
   return next;
 }
@@ -142,10 +109,9 @@ export function waiting(frame, key) {
   if (
     frame?.connection !== "connected" ||
     !display?.generation ||
-    display.freshness !== "fresh" ||
+    display.freshness !== FRESHNESS.FRESH ||
     frame.ruleGeneration?.instanceId !== display.generation.instanceId ||
-    ["tasks", "peek"].some((name) => display.latestSettlements?.[name]?.ok === false) ||
-    !display.tickets?.some((ticket) => identity(ticket) === key)
+    !display.tickets?.some((ticket) => ticket.key === key)
   )
     return "Unavailable";
   const entry = frame.waitByKey?.get(key);
@@ -158,42 +124,47 @@ export function boardStatus(board, outcome, rows = []) {
   if (!board) return "Loading";
   const labels = { tasks: "Tasks", peek: "Queue peek" };
   const sourceLines = [];
+  const paired = board.roster?.state === ROSTER_STATE.PAIRED;
   let degraded = false;
   for (const name of ["tasks", "peek"]) {
     const source = board.sources?.[name];
     const diagnostic = board.latestSettlements?.[name];
+    const missingTimestamps = paired && (!Number.isFinite(source?.settledAt) || !Number.isFinite(source?.dataAt));
+    degraded ||= missingTimestamps;
     if (diagnostic?.ok === false || (source?.settledAt !== null && source?.ok === false)) {
       const error = diagnostic?.ok === false ? diagnostic.error : source?.error;
       sourceLines.push(`${labels[name]} unavailable${error ? `: ${error}` : ""}`);
       degraded = true;
     } else if (source && source.ok === false && source.settledAt === null) sourceLines.push(`${labels[name]} loading`);
-    else if (source?.ok && (!finite(source.settledAt) || !finite(source.dataAt))) {
+    else if (source?.ok && missingTimestamps) {
       sourceLines.push("Data timestamps unavailable");
-      degraded = true;
-    }
+    } else if (source?.ok && source.stale) sourceLines.push(`${labels[name]} · Stale`);
   }
   const count = rows.length;
-  const hasTicketFailure = degraded;
-  if (hasTicketFailure) {
-    const retained =
-      count && (rows.some((row) => row.stale) || board.roster?.state !== "paired")
-        ? " · Showing last known tickets."
-        : "";
+  if (degraded) {
+    const retained = count && (rows.some((row) => row.stale) || !paired) ? " · Showing last known tickets." : "";
     return `${count ? "Partial data" : "Ticket data unavailable"}${retained}${sourceLines.length ? ` · ${sourceLines.join(" · ")}` : ""}`;
   }
-  if (count && (board.roster?.state !== "paired" || board.roster.stale))
+  if (paired && !isFreshPair(board)) return `Stale data${sourceLines.length ? ` · ${sourceLines.join(" · ")}` : ""}`;
+  if (count && !paired)
     return `Partial data · Showing last known tickets.${sourceLines.length ? ` ${sourceLines.join(" · ")}` : ""}`;
   if (!count && sourceLines.some((line) => line.endsWith(" loading")))
     return `Loading${sourceLines.length ? ` · ${sourceLines.join(" · ")}` : ""}`;
-  if (board.roster?.stale) return `Stale data${sourceLines.length ? ` · ${sourceLines.join(" · ")}` : ""}`;
-  if (!count && board.roster?.state === "paired") return "No active tickets.";
+  if (!count && paired) return "No active tickets.";
   if (!count) return `Ticket data unavailable${sourceLines.length ? ` · ${sourceLines.join(" · ")}` : ""}`;
   return "";
 }
 
 export function listRows(state) {
-  return [...(state?.rows?.values() ?? [])];
+  const current = isAuthoritativeBoard(state?.latest, state?.outcome);
+  return [...(state?.rows?.values() ?? [])]
+    .map((row) => ({ ...row, stale: !current || !sameGeneration(row.generation, state.latest) }))
+    .sort((a, b) => ticketOrder(a.ticket, b.ticket));
 }
+export const clientStatusIsFresh = (state) =>
+  state?.outcome?.status === "success" && isFreshSource(state.latest?.sources?.status);
+
 export function listClients(state) {
-  return [...(state?.gates?.values() ?? [])];
+  const stale = !clientStatusIsFresh(state);
+  return [...(state?.gates?.values() ?? [])].map((gate) => ({ ...gate, stale }));
 }

@@ -1,9 +1,11 @@
+import { STAGES } from "../kinds.js";
 import { identityOf } from "./identity.js";
 
+export { COMPLETED } from "../kinds.js";
+
 export const PENDING = "pending";
-export const COMPLETED = "completed";
-const EGG_STAGES = [null, "harden", "plan"];
-export const STAGE_ORDER = Object.freeze([...EGG_STAGES, "impl", "review", "finalize"]);
+export const STAGE_ORDER = Object.freeze([null, ...STAGES]);
+const EGG_STAGES = STAGE_ORDER.slice(0, 3);
 export const DOZE_MIN = 5;
 export const SLEEP_MIN = 15;
 export const rawTier = (stage) => Math.max(0, STAGE_ORDER.indexOf(stage));

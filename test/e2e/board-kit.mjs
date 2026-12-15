@@ -97,6 +97,21 @@ export const boardListenerCounts = (page) =>
     .../** @type {{ active: number, added: number, removed: number }} */ (Reflect.get(window, "__boardListenerProbe")),
   }));
 
+/** @param {import("playwright-core").Locator} pane @param {RegExp} label */
+export async function assertVisibleBoardBanner(pane, label) {
+  const banner = pane.locator(".board-banner").filter({ hasText: label });
+  await banner.waitFor();
+  assert.equal(
+    await banner.evaluate((el) => {
+      const viewport = el.closest(".board-body").getBoundingClientRect();
+      const bounds = el.getBoundingClientRect();
+      return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+    }),
+    true,
+    "the status banner fits inside the board viewport",
+  );
+}
+
 /** @param {import("playwright-core").Page} page */
 export function boardPollState(page) {
   return page.evaluate(async () => {
@@ -319,9 +334,10 @@ export async function exerciseBoardScrollPreservation(c, initial, updated, scan)
   await c.page.locator("#addtab").click();
   await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
   const pane = c.page.locator(".squad-board");
-  await pane.getByRole("button", { name: /Ticket 15/ }).waitFor();
-  const target = pane.getByRole("button", { name: /Ticket 15/ });
+  await c.page.setViewportSize({ width: 1200, height: 750 });
+  const target = pane.getByRole("button", { name: /Ticket 9\b/ });
   await target.scrollIntoViewIfNeeded();
+  assert.ok(await pane.locator(".board-body").evaluate((el) => el.scrollTop > 0), "the reader scrolled into the list");
   const before = await target.boundingBox();
   assert.ok(before);
   response = updated;

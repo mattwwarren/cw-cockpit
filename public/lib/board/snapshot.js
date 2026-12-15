@@ -1,3 +1,4 @@
+import { ROSTER_STATE } from "../kinds.js";
 import { evolveTicket } from "./evolution.js";
 import { identityOf, ticketOrder } from "./identity.js";
 
@@ -9,12 +10,36 @@ export const FRESHNESS = Object.freeze({
   EMPTY: "empty",
 });
 
-const ROSTER_STATE = Object.freeze({
-  PAIRED: "paired",
-  PROVISIONAL: "provisional",
-  RETAINED: "retained",
-  EMPTY: "empty",
-});
+export const sameGeneration = (a, b) => Boolean(a && b && a.instanceId === b.instanceId && a.sequence === b.sequence);
+
+/** Accept a roster generation without mutating the caller's tracker. */
+export function acceptGeneration(tracker, { instanceId, sequence }) {
+  const previous = tracker?.generation;
+  const superseded = tracker?.superseded ?? [];
+  if (
+    superseded.includes(instanceId) ||
+    (previous && previous.instanceId === instanceId && sequence < previous.sequence)
+  )
+    return null;
+  const generation = { instanceId, sequence };
+  return {
+    repeated: sameGeneration(previous, generation),
+    tracker: {
+      generation,
+      superseded: previous && previous.instanceId !== instanceId ? [...superseded, previous.instanceId] : superseded,
+    },
+  };
+}
+
+export const isFreshSource = (source) =>
+  source?.ok === true && source.stale === false && Number.isFinite(source.settledAt) && Number.isFinite(source.dataAt);
+
+export const isFreshPair = (board) =>
+  board?.roster?.state === ROSTER_STATE.PAIRED &&
+  board.roster.stale === false &&
+  Number.isFinite(board.roster.publishedAt) &&
+  isFreshSource(board.sources?.tasks) &&
+  isFreshSource(board.sources?.peek);
 
 const roles = (value) => ({ worker: value?.worker ?? null, parent: value?.parent ?? null });
 export const copyLinks = (links, enabled) => ({
@@ -31,17 +56,7 @@ export function adaptBoard(board) {
   const roster = structuredClone(board.roster ?? { state: ROSTER_STATE.EMPTY, publishedAt: null, stale: true });
   const sources = structuredClone(board.sources ?? {});
   const paired = roster.state === ROSTER_STATE.PAIRED;
-  const pairedFresh =
-    paired &&
-    roster.stale === false &&
-    Number.isFinite(roster.publishedAt) &&
-    ["tasks", "peek"].every(
-      (name) =>
-        sources[name]?.ok &&
-        !sources[name]?.stale &&
-        Number.isFinite(sources[name]?.settledAt) &&
-        Number.isFinite(sources[name]?.dataAt),
-    );
+  const pairedFresh = isFreshPair(board);
   const linksFresh = pairedFresh && sources.sessions?.ok && !sources.sessions?.stale;
   const freshness = pairedFresh
     ? FRESHNESS.FRESH

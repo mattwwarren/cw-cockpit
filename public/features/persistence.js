@@ -3,6 +3,7 @@ import { reportError } from "../core/dom.js";
 import { paneKindDef } from "../core/pane-kinds.js";
 import { state } from "../core/state.js";
 import { KEYS, store } from "../core/store.js";
+import { LAYOUT_RESTORED_EVENT } from "../lib/events.js";
 import { isServerTerminal, KIND_BOARD, KIND_TMUX } from "../lib/kinds.js";
 import { cleanSpec, leavesOf, paneKey, pruneBoardSpecs, serializeNode, specLeaves } from "../lib/layout.js";
 import { dotClass, isAttachable } from "../lib/sessions.js";
@@ -158,7 +159,7 @@ export function tryRestore() {
     try {
       refreshTabGroups();
     } finally {
-      window.dispatchEvent(new Event("cockpit:layout-restored"));
+      window.dispatchEvent(new Event(LAYOUT_RESTORED_EVENT));
     }
   }
 }

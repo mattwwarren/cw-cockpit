@@ -1,9 +1,10 @@
 import { isJsonObject } from "./errors.mjs";
+import { ATTENTION, RECOMMENDS, STAGES, TERMINAL_STATUSES, ticketAttention } from "./public/lib/kinds.js";
 
 /**
- * @typedef {"harden" | "plan" | "impl" | "review" | "finalize"} Stage
- * @typedef {"WAIT" | "PEEK" | "STOP"} Recommend
- * @typedef {"blocked" | "needs_you" | "fine"} Attention
+ * @typedef {(typeof STAGES)[number]} Stage
+ * @typedef {(typeof RECOMMENDS)[number]} Recommend
+ * @typedef {(typeof ATTENTION)[keyof typeof ATTENTION]} Attention
  * @typedef {"tasks" | "peek" | "status" | "sessions"} SourceName
  * @typedef {Record<string, unknown>} JsonObject  An untrusted cw JSON object: every field is `unknown` until read.
  */
@@ -74,12 +75,6 @@ import { isJsonObject } from "./errors.mjs";
  * @property {Promise<void> | null} inflight
  */
 
-/** @type {Stage[]} */
-export const STAGES = ["harden", "plan", "impl", "review", "finalize"];
-/** @type {Set<string>} */
-const RECOMMENDS = new Set(["WAIT", "PEEK", "STOP"]);
-/** @type {Set<string>} */
-export const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 // skip_reason values meaning "nothing to do", not "I refuse to dispatch". A
 // whitelist, not a blacklist: an unrecognised reason must read as blocked.
 /** @type {Set<unknown>} */
@@ -97,7 +92,7 @@ const isStage = (raw) => typeof raw === "string" && STAGES.some((stage) => stage
  * @param {unknown} raw
  * @returns {raw is Recommend}
  */
-const isRecommend = (raw) => typeof raw === "string" && RECOMMENDS.has(raw);
+const isRecommend = (raw) => RECOMMENDS.some((value) => value === raw);
 
 /**
  * @param {unknown} raw
@@ -251,7 +246,7 @@ export function parseSnapshot({ tasks = [], peek = [], status = {}, sessions = [
     // peek-only pass below would resurrect it.
     seen.add(key);
     const rowStatus = String(row.status || "pending");
-    if (TERMINAL_STATUSES.has(rowStatus)) continue;
+    if (TERMINAL_STATUSES.includes(rowStatus)) continue;
     const ticket = ticketFromTask(row, ticketId, client, rowStatus, peekBy.get(key));
     tickets.push({ ...ticket, attempts: ticket.attempts ?? 0, ageMin: ticket.ageMin ?? 0 });
   }
@@ -289,11 +284,10 @@ function gateReason(client) {
  */
 export function attentionOf(client, tickets) {
   if (client) {
-    if (client.blockedBranch !== null || gateReason(client) !== null) return "blocked";
-    if (client.needsAttn > 0) return "needs_you";
+    if (client.blockedBranch !== null || gateReason(client) !== null) return ATTENTION.BLOCKED;
+    if (client.needsAttn > 0) return ATTENTION.NEEDS_YOU;
   }
-  if (tickets.some((t) => t.recommend === "STOP" || t.recommend === "PEEK")) return "needs_you";
-  return "fine";
+  return tickets.some((t) => ticketAttention(t) === ATTENTION.NEEDS_YOU) ? ATTENTION.NEEDS_YOU : ATTENTION.FINE;
 }
 
 /**
@@ -326,7 +320,7 @@ export function detailLines(client) {
 }
 
 /** @type {Record<Attention, number>} */
-const ATTENTION_RANK = { blocked: 0, needs_you: 1, fine: 2 };
+const ATTENTION_RANK = { [ATTENTION.BLOCKED]: 0, [ATTENTION.NEEDS_YOU]: 1, [ATTENTION.FINE]: 2 };
 
 // The clients that earn a row: every one with an active ticket, plus every one
 // that is notable. Tracks come from clients, not tickets, so a client cw
@@ -353,7 +347,7 @@ export function buildView({ tickets, clients }, { board = false } = {}) {
   for (const c of clients) {
     const attention = board ? attentionOf(c, []) : attentionOf(c, byClient.get(c.name) ?? []);
     if (
-      attention !== "fine" ||
+      attention !== ATTENTION.FINE ||
       (board && (c.skipReason === LANE_CAP_SKIP_REASON || shortTag(c) !== null || detailLines(c).length > 0))
     )
       names.add(c.name);

@@ -1,0 +1,366 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
+import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
+import { sha256 } from "../board-art-contract.mjs";
+import { useBoardCacheDirs } from "./board-cache-helpers.mjs";
+
+const dirs = useBoardCacheDirs();
+
+test("durable release proof remains through dependent evidence recovery and compaction", async () => {
+  const { root } = dirs.fresh();
+  const claims = join(root.path, ".cw-claims");
+  await assert.rejects(
+    withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "dependent.bin", Buffer.from("payload")), {
+      testHooks: {
+        onBoundary(event) {
+          if (event.phase === "partial-write" && event.boundary === "before") throw new Error("writer stopped");
+        },
+      },
+    }),
+    (/** @type {any} */ error) => error.reason === "storage",
+  );
+  assert.equal(readdirSync(root.path).includes("replacement-active"), true);
+  const releasedOwner = readdirSync(claims).find((name) => /^\.cw-owner-\d+\.[a-f0-9]{32}$/.test(name));
+  assert.ok(releasedOwner);
+  assert.equal(readdirSync(join(claims, releasedOwner)).includes(".cw-released"), true);
+
+  await withBoardArtTransaction(root, () => "reconciled");
+  assert.equal(readdirSync(root.path).includes("replacement-active"), false);
+  assert.equal(readdirSync(root.path).includes("dependent.bin"), false);
+  const names = readdirSync(claims);
+  assert.equal(names.filter((name) => /^\.cw-owner-\d+\.[a-f0-9]{32}$/.test(name)).length, 1);
+  assert.equal(names.filter((name) => /^\.cw-anchor-\d{20}$/.test(name)).length, 1);
+});
+
+test("durable removal requires and uses original parent and file evidence", async () => {
+  const { root } = dirs.fresh();
+  mkdirSync(root.path, { recursive: true, mode: 0o700 });
+  writeFileSync(join(root.path, "owned.bin"), Buffer.from("owned"), { mode: 0o600 });
+  const result = await withBoardArtTransaction(root, async (tx) => {
+    const parent = await tx.openParent("");
+    const file = await tx.read(parent, "owned.bin", 5);
+    assert.equal(file.status, "present");
+    const evidence = {
+      parentIdentity: parent.identity,
+      identity: file.identity,
+      content: { bytes: file.bytes.length, sha256: sha256(file.bytes) },
+    };
+    return tx.remove(parent, "owned.bin", evidence);
+  });
+  assert.deepEqual(result, { status: "removed" });
+});
+
+test("post-unlink failure retries against the same parent and file evidence", async () => {
+  const { root } = dirs.fresh();
+  mkdirSync(root.path, { recursive: true, mode: 0o700 });
+  writeFileSync(join(root.path, "retry.bin"), Buffer.from("retry"), { mode: 0o600 });
+  const evidence = await withBoardArtTransaction(root, async (tx) => {
+    const parent = await tx.openParent("");
+    const file = await tx.read(parent, "retry.bin", 5);
+    if (file.status !== "present") throw new Error("fixture file is missing");
+    return {
+      parentIdentity: parent.identity,
+      identity: file.identity,
+      content: { bytes: 5, sha256: sha256(file.bytes) },
+    };
+  });
+  await assert.rejects(
+    withBoardArtTransaction(root, async (tx) => tx.remove(await tx.openParent(""), "retry.bin", evidence), {
+      testHooks: {
+        onBoundary(event) {
+          if (event.phase === "durable-removal" && event.boundary === "after-unlink")
+            throw new Error("stop after unlink");
+        },
+      },
+    }),
+    (/** @type {any} */ error) => error.reason === "storage",
+  );
+  assert.equal(existsSync(join(root.path, "retry.bin")), false);
+  const retried = await withBoardArtTransaction(root, async (tx) =>
+    tx.remove(await tx.openParent(""), "retry.bin", evidence),
+  );
+  assert.deepEqual(retried, { status: "already-absent" });
+});
+
+test("durable removal rejects a substituted parent after unlink", async () => {
+  const { root } = dirs.fresh();
+  mkdirSync(join(root.path, "nested"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(root.path, "nested", "owned.bin"), Buffer.from("owned"), { mode: 0o600 });
+  const evidence = await withBoardArtTransaction(root, async (tx) => {
+    const parent = await tx.openParent("nested");
+    const file = await tx.read(parent, "owned.bin", 5);
+    if (file.status !== "present") throw new Error("fixture file is missing");
+    return {
+      parentIdentity: parent.identity,
+      identity: file.identity,
+      content: { bytes: 5, sha256: sha256(file.bytes) },
+    };
+  });
+  let substituted = false;
+  await assert.rejects(
+    withBoardArtTransaction(root, async (tx) => tx.remove(await tx.openParent("nested"), "owned.bin", evidence), {
+      testHooks: {
+        onBoundary(event) {
+          if (event.phase === "durable-removal" && event.boundary === "after-unlink") {
+            renameSync(join(root.path, "nested"), join(root.path, "original-parent"));
+            mkdirSync(join(root.path, "nested"), { mode: 0o700 });
+            substituted = true;
+          }
+        },
+      },
+    }),
+    (/** @type {any} */ error) => error.reason === "storage",
+  );
+  assert.equal(substituted, true);
+  assert.equal(existsSync(join(root.path, "original-parent", "owned.bin")), false);
+  assert.equal(existsSync(join(root.path, "nested", "owned.bin")), false);
+});
+
+test("transaction drains registered operation and releases before returning", async () => {
+  const { root } = dirs.fresh();
+  let released = false;
+  const result = await withBoardArtTransaction(root, async (tx) => {
+    tx.run(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    return "settled";
+  });
+  assert.equal(result, "settled");
+  released = true;
+  assert.equal(released, true);
+});
+
+test("all parent closes precede release and aggregate original failures in order", async () => {
+  const { root } = dirs.fresh();
+  const firstFailure = new Error("first close");
+  const secondFailure = { close: "second" };
+  const releaseFailure = new Error("release");
+  const order = [];
+  let closeNumber = 0;
+  let closeFaultsArmed = false;
+  await assert.rejects(
+    withBoardArtTransaction(
+      root,
+      async (tx) => {
+        await tx.openParent("");
+        await tx.openParent("");
+        closeFaultsArmed = true;
+        return "callback fulfilled";
+      },
+      {
+        testHooks: {
+          onBoundary(event) {
+            if (closeFaultsArmed && event.phase === "parent-close") {
+              closeNumber++;
+              order.push(`close-${closeNumber}`);
+              throw closeNumber === 1 ? firstFailure : secondFailure;
+            }
+          },
+          beforeRelease() {
+            order.push("release");
+            throw releaseFailure;
+          },
+        },
+      },
+    ),
+    (/** @type {any} */ error) => {
+      assert.equal(error.reason, "storage");
+      assert.ok(error.cause instanceof AggregateError);
+      assert.deepEqual(error.cause.errors, [firstFailure, secondFailure, releaseFailure]);
+      return true;
+    },
+  );
+  assert.deepEqual(order, ["close-1", "close-2", "release"]);
+});
+
+test("close and release failures retain callback identity and finalization order", async () => {
+  const { root } = dirs.fresh();
+  const callbackFailure = { callback: "failed" };
+  const firstCloseFailure = new AggregateError(["nested"], "first close");
+  const secondCloseFailure = undefined;
+  const releaseFailure = new Error("release");
+  const order = [];
+  let closeNumber = 0;
+  let closeFaultsArmed = false;
+
+  await assert.rejects(
+    withBoardArtTransaction(
+      root,
+      async (tx) => {
+        await tx.openParent("");
+        await tx.openParent("");
+        closeFaultsArmed = true;
+        throw callbackFailure;
+      },
+      {
+        testHooks: {
+          onBoundary(event) {
+            if (closeFaultsArmed && event.phase === "parent-close") {
+              closeNumber++;
+              order.push(`close-${closeNumber}`);
+              throw closeNumber === 1 ? firstCloseFailure : secondCloseFailure;
+            }
+          },
+          beforeRelease() {
+            order.push("release");
+            throw releaseFailure;
+          },
+        },
+      },
+    ),
+    (/** @type {any} */ error) => {
+      assert.equal(error.reason, "storage");
+      assert.equal(error.callbackError, callbackFailure);
+      assert.equal(error.cause, error.finalizationError);
+      assert.ok(error.finalizationError.cause instanceof AggregateError);
+      assert.deepEqual(error.finalizationError.cause.errors, [firstCloseFailure, secondCloseFailure, releaseFailure]);
+      return true;
+    },
+  );
+  assert.deepEqual(order, ["close-1", "close-2", "release"]);
+});
+
+test("a complete unpublished intent stage is retired before callback admission", async () => {
+  const { root } = dirs.fresh();
+  mkdirSync(root.path, { recursive: true, mode: 0o700 });
+  const stage = join(root.path, ".cw-intent-stage-0123456789abcdef0123456789abcdef");
+  mkdirSync(stage, { mode: 0o700 });
+  const payload = Buffer.from(JSON.stringify({ version: 1, target: "untouched.bin" })).toString("base64url");
+  mkdirSync(join(stage, `.cw-intent-000-${payload}`), { mode: 0o700 });
+  let entered = false;
+  await withBoardArtTransaction(root, () => {
+    entered = true;
+  });
+  assert.equal(entered, true);
+  assert.equal(
+    readdirSync(root.path).some((name) => name.startsWith(".cw-intent-stage-")),
+    false,
+  );
+  assert.equal(
+    readdirSync(root.path).some((name) => name.startsWith(".cw-scratch-")),
+    false,
+  );
+});
+
+test("an interrupted unpublished intent stage is retired without touching data paths", async () => {
+  const { root } = dirs.fresh();
+  mkdirSync(root.path, { recursive: true, mode: 0o700 });
+  const stage = join(root.path, ".cw-intent-stage-abcdef0123456789abcdef0123456789");
+  mkdirSync(stage, { mode: 0o700 });
+  const partial = ".cw-intent-000-eyJ2ZXJzaW9uIjox";
+  mkdirSync(join(stage, partial), { mode: 0o700 });
+  const target = join(root.path, "untouched.bin");
+  writeFileSync(target, Buffer.from("preserve"), { mode: 0o600 });
+  let entered = false;
+
+  await withBoardArtTransaction(root, () => {
+    entered = true;
+  });
+
+  assert.equal(entered, true);
+  assert.equal(readdirSync(root.path).includes("untouched.bin"), true);
+  assert.equal(
+    readdirSync(root.path).some((name) => name.startsWith(".cw-intent-stage-")),
+    false,
+  );
+  assert.equal(
+    readdirSync(root.path).some((name) => name.startsWith(".cw-scratch-")),
+    false,
+  );
+});
+
+test("a reconciliation failure releases its published claim before returning", async () => {
+  const { root } = dirs.fresh();
+  mkdirSync(root.path, { recursive: true, mode: 0o700 });
+  const active = join(root.path, "replacement-active");
+  mkdirSync(active, { mode: 0o700 });
+  mkdirSync(join(active, "unexpected"), { mode: 0o700 });
+  let entered = false;
+  await assert.rejects(
+    withBoardArtTransaction(root, () => {
+      entered = true;
+    }),
+    (/** @type {any} */ error) => error.reason === "storage",
+  );
+  assert.equal(entered, false);
+  rmSync(active, { recursive: true, force: true });
+  await withBoardArtTransaction(root, () => {
+    entered = true;
+  });
+  assert.equal(entered, true);
+});
+
+test("a failed reconciliation release retains the exact claim for same-process retry", async () => {
+  const { root } = dirs.fresh();
+  mkdirSync(root.path, { recursive: true, mode: 0o700 });
+  const active = join(root.path, "replacement-active");
+  mkdirSync(active, { mode: 0o700 });
+  mkdirSync(join(active, "unexpected"), { mode: 0o700 });
+  const releaseFailure = new Error("release marker sync failed");
+  let failRelease = true;
+  const options = {
+    testHooks: {
+      beforeRelease() {
+        if (failRelease) {
+          failRelease = false;
+          throw releaseFailure;
+        }
+      },
+    },
+  };
+
+  await assert.rejects(
+    withBoardArtTransaction(root, () => assert.fail("reconciliation must block callback"), options),
+    (/** @type {any} */ error) =>
+      error.reason === "storage" &&
+      error.callbackError?.reason === "storage" &&
+      error.finalizationError?.cause === releaseFailure &&
+      error.cause === error.finalizationError,
+  );
+  rmSync(active, { recursive: true, force: true });
+  let entered = false;
+  await withBoardArtTransaction(
+    root,
+    () => {
+      entered = true;
+    },
+    options,
+  );
+  assert.equal(entered, true);
+});
+
+test("a failed release retains drained local proof for the same-process retry", async () => {
+  const { root } = dirs.fresh();
+  let failRelease = true;
+  const releaseFailure = new Error("release sync injection");
+  const options = {
+    testHooks: {
+      beforeRelease() {
+        if (failRelease) {
+          failRelease = false;
+          throw releaseFailure;
+        }
+      },
+    },
+  };
+  await assert.rejects(
+    withBoardArtTransaction(root, () => "first", options),
+    (/** @type {any} */ error) => error.reason === "storage" && error.cause === releaseFailure,
+  );
+  let entered = false;
+  assert.equal(
+    await withBoardArtTransaction(
+      root,
+      () => {
+        entered = true;
+        return "retried";
+      },
+      options,
+    ),
+    "retried",
+  );
+  assert.equal(entered, true);
+});

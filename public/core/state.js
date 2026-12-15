@@ -24,6 +24,9 @@ export const state = {
   restoreSince: null, // when every source first settled (starts the restore grace period)
   layoutFrozen: false, // see restoreLayout(): saved panes were skipped, never overwrite storage
   cw: { ready: false, stale: true, clients: [], sources: {} },
+  boardProjection: null,
+  boardSelection: null,
+  boardLossAnnouncement: null,
   terminals: [], // cockpit-hosted tmux sessions
   ended: [], // terminals that ended with their tmux server and can be resumed (lib/resume.js EndedTerminal)
   launchInfo: { root: "", default: null, launchers: [], shellAccess: true, warnings: [] },

@@ -32,7 +32,16 @@ export function adaptBoard(board) {
   const sources = structuredClone(board.sources ?? {});
   const paired = roster.state === ROSTER_STATE.PAIRED;
   const pairedFresh =
-    paired && roster.stale === false && ["tasks", "peek"].every((name) => sources[name]?.ok && !sources[name]?.stale);
+    paired &&
+    roster.stale === false &&
+    Number.isFinite(roster.publishedAt) &&
+    ["tasks", "peek"].every(
+      (name) =>
+        sources[name]?.ok &&
+        !sources[name]?.stale &&
+        Number.isFinite(sources[name]?.settledAt) &&
+        Number.isFinite(sources[name]?.dataAt),
+    );
   const linksFresh = pairedFresh && sources.sessions?.ok && !sources.sessions?.stale;
   const freshness = pairedFresh
     ? FRESHNESS.FRESH
@@ -67,7 +76,9 @@ export function adaptBoard(board) {
     freshness,
     roster,
     maxAgeMs: board.maxAgeMs,
+    tickSeconds: board.tickSeconds,
     sources,
+    latestSettlements: structuredClone(board.latestSettlements ?? { tasks: null, peek: null }),
     clients,
     tickets,
     terminalEvidence,

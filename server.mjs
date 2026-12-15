@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
+import { cwFeedConfig } from "./cw-feed-config.mjs";
 import { runCw } from "./cw-run.mjs";
 import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import { createFilesApi } from "./files-api.mjs";
@@ -103,6 +104,7 @@ function listAgents() {
 const cwFeed = createFeed({
   run: runCw,
   intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,
+  ...cwFeedConfig(),
 });
 
 /**

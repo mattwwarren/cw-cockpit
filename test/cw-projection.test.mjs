@@ -302,7 +302,7 @@ test("board uses first nonterminal task, winning peek presentation and composite
   assert.equal(ticket.status, "awaiting_operator_signoff");
   assert.equal(ticket.stageHighWater, "finalize");
   assert.equal(ticket.attempts, 3);
-  assert.equal(ticket.ageMin, 0);
+  assert.equal(ticket.ageMin, null);
   assert.equal(ticket.idleMin, 0);
   assert.equal(ticket.recommend, "WAIT");
   assert.equal(ticket.reason, "");

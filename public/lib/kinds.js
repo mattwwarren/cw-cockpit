@@ -10,6 +10,7 @@ export const KIND_CLAUDE = "claude";
 export const KIND_PREVIEW = "preview";
 /** A scratch note: a markdown editor over one file in the notes folder, restored by file name. */
 export const KIND_NOTE = "note";
+export const KIND_BOARD = "board";
 
 /** Preview API codes shared by the server handler and browser error text. */
 export const PREVIEW_CODES = Object.freeze({
@@ -24,7 +25,8 @@ export const PREVIEW_CODES = Object.freeze({
 });
 
 /** Every kind a saved layout may hold. @param {unknown} kind */
-export const isPaneKind = (kind) => [KIND_TMUX, KIND_CLAUDE, KIND_PREVIEW, KIND_NOTE].includes(String(kind));
+export const isPaneKind = (kind) =>
+  [KIND_TMUX, KIND_CLAUDE, KIND_PREVIEW, KIND_NOTE, KIND_BOARD].includes(String(kind));
 
 export const PURPOSE_SERVER = "server";
 export const PURPOSE_TERMINAL = "terminal";

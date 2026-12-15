@@ -68,7 +68,7 @@ test("A1 feed publication adapts the shared cached board", async () => {
   assert.equal(response.board.sequence, 1);
   assert.equal(adapted.freshness, "fresh");
   assert.equal(adapted.tickets[0].live, false);
-  assert.equal(adapted.tickets[0].ageMin, 0);
+  assert.equal(adapted.tickets[0].ageMin, null);
   assert.equal(adapted.tickets[0].idleMin, 0);
   assert.equal(adapted.tickets[0].wear, 2);
 });

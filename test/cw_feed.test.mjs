@@ -84,7 +84,26 @@ test("feed: a wrong-shaped payload is a source failure, not a crash", async () =
   const feed = createFeed({ run: fakeRun({ tasks: () => ({ not: "an array" }) }).run });
   const snap = await feed.get({ wait: true });
   assert.equal(snap.sources.tasks.ok, false);
-  assert.match(snap.sources.tasks.error, /unexpected payload shape/);
+  assert.match(snap.sources.tasks.error, /cw tasks: expected array/);
+});
+
+test("feed rejects malformed ticket rows and Status maps before accepting them", async () => {
+  /** @type {{name:string,override:()=>unknown,pattern:RegExp}[]} */
+  const cases = [
+    { name: "tasks", override: () => [null], pattern: /cw tasks\[0\]/ },
+    { name: "peek", override: () => [{ ticket: "", client: "alpha" }], pattern: /cw peek\[0\]\.ticket/ },
+    { name: "status", override: () => ({ alpha: { needs_attn: "many" } }), pattern: /cw status\."alpha"\.needs_attn/ },
+    { name: "status", override: () => ({ "   ": {} }), pattern: /cw status\." {3}"/ },
+  ];
+  for (const { name, override, pattern } of cases) {
+    /** @type {Record<string, () => unknown>} */
+    const overrides = {};
+    overrides[name] = override;
+    const feed = createFeed({ run: fakeRun(overrides).run });
+    const snapshot = await feed.get({ wait: true });
+    assert.equal(snapshot.sources[name].ok, false);
+    assert.match(snapshot.sources[name].error, pattern);
+  }
 });
 
 test("board starts empty and publishes a roster only after both source outcomes settle", async () => {
@@ -205,7 +224,14 @@ test("a board projection error preserves the preceding pair and the successful c
   next.tasks.resolve(input.tasks);
   await rejected;
   const after = await feed.get();
-  assert.deepEqual(after.board, baseline);
+  const { latestSettlements: afterSettlements, ...afterPair } = after.board;
+  const { latestSettlements: baselineSettlements, ...baselinePair } = baseline;
+  assert.deepEqual(afterPair, baselinePair);
+  assert.deepEqual(afterSettlements, {
+    tasks: { ok: true, attemptAt: 20, settledAt: 20, error: null },
+    peek: { ok: true, attemptAt: 20, settledAt: 20, error: null },
+  });
+  assert.deepEqual(baselineSettlements.tasks, { ok: true, attemptAt: 0, settledAt: 0, error: null });
   assert.deepEqual(after.sources.tasks, { ok: true, okAt: 20, error: null });
   assert.deepEqual(after.sources.peek, { ok: true, okAt: 20, error: null });
   assert.equal(after.clients[0].tickets[0].session, input.sessions[0].id);

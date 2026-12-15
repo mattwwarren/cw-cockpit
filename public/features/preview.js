@@ -134,6 +134,7 @@ export function createPreviewPane({ path }) {
   const body = el("div", "pbody");
   const frame = document.createElement("iframe");
   frame.className = "preview-frame";
+  frame.tabIndex = 0;
   // The only sandbox token is allow-same-origin. Dropping it would also end script in the frame,
   // but scripts never reach here: the renderer strips them and the CSP forbids them.
   frame.setAttribute("sandbox", "allow-same-origin");
@@ -161,6 +162,7 @@ export function createPreviewPane({ path }) {
     scroll: 0,
     loading: false,
     mounted: false,
+    focusContent: () => frame.focus(),
     closed: false,
     dispose() {
       frame.srcdoc = "";

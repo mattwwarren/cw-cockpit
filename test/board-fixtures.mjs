@@ -71,8 +71,29 @@ export function board({
     sequence,
     roster: { state: "paired", publishedAt: at, stale: freshness !== "fresh" },
     maxAgeMs: 60000,
+    tickSeconds: 30,
+    latestSettlements: { tasks: null, peek: null },
     sources,
     clients,
     terminalEvidence,
   };
 }
+
+/** @param {unknown[]} [rows] */
+export const agentsResponse = (rows = [{ id: "worker-1", kind: "background", cwd: "/workspace" }]) => rows;
+
+export const cwResponse = (boardValue = board()) => ({
+  ready: true,
+  stale: false,
+  clientNamesStale: false,
+  generatedAt: new Date(0).toISOString(),
+  clientNames: [],
+  sources: {
+    tasks: { ok: true, okAt: 0, error: null },
+    peek: { ok: true, okAt: 0, error: null },
+    status: { ok: true, okAt: 0, error: null },
+    sessions: { ok: true, okAt: 0, error: null },
+  },
+  clients: [],
+  board: boardValue,
+});

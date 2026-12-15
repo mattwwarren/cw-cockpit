@@ -28,6 +28,6 @@ export function evolveTicket(ticket) {
     condition: conditionOf(ticket),
     tier: renderTier(ticket),
     ghostTier: ticket.stageHighWater !== null && ticket.stageHighWater !== undefined && high > current ? high : null,
-    wear: ticket.attempts,
+    wear: ticket.attempts ?? 0,
   };
 }

@@ -6,6 +6,7 @@
 import { q } from "./core/api.js";
 import { xtermCssLink } from "./core/dom.js";
 import { loadMonoFont } from "./core/fonts.js";
+import { initBoard } from "./features/board.js";
 import { initDesktopActions } from "./features/desktop-actions.js";
 import { initDesktopChrome } from "./features/desktop-chrome.js";
 import { initExitRequest } from "./features/exit-request.js";
@@ -39,6 +40,7 @@ initMenu();
 initMoveMenu();
 initPreview();
 initNotes();
+initBoard();
 initResume();
 initPaneDrag();
 initServers();

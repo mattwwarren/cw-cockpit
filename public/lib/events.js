@@ -14,3 +14,8 @@ export const RESUME_REQUEST_EVENT = "cockpit:resume-request";
 export const TERMINALS_POLLED_EVENT = "cockpit:terminals-polled";
 /** "New scratch note" was chosen (menu or shortcut): features/notes.js opens one. */
 export const NOTE_NEW_EVENT = "cockpit:note-new";
+export const SHOW_SQUAD_BOARD_EVENT = "cockpit:show-squad-board";
+export const LAYOUT_RESTORED_EVENT = "cockpit:layout-restored";
+/** The shared /api/cw poll settled; panes read committed state from the window state object. */
+export const CW_BOARD_POLLED_EVENT = "cockpit:cw-board-polled";
+export const AGENTS_POLLED_EVENT = "cockpit:agents-polled";

@@ -3,7 +3,7 @@ import { addTabBtn, el, ownTabs, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { KEYS, store } from "../core/store.js";
 import { relDir } from "../core/workspace.js";
-import { KIND_NOTE, KIND_PREVIEW } from "../lib/kinds.js";
+import { KIND_BOARD, KIND_NOTE, KIND_PREVIEW } from "../lib/kinds.js";
 import { leavesOf } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
 import { pluralNoun } from "../lib/values.js";
@@ -48,7 +48,10 @@ export function scrollTabIntoView(tab) {
 // is the file's, not the work's. Otherwise the first other leaf (or the first leaf) decides.
 export const workspaceOf = (tab) => {
   const leaves = leavesOf(tab.root);
-  const lead = leaves.find((p) => p.kind !== KIND_PREVIEW && p.kind !== KIND_NOTE) ?? leaves[0];
+  const lead =
+    leaves.find((p) => ![KIND_PREVIEW, KIND_NOTE, KIND_BOARD].includes(p.kind)) ??
+    leaves.find((p) => p.kind !== KIND_BOARD) ??
+    leaves[0];
   return lead?.dir || "Unknown location";
 };
 // Every tab in the order the strip shows them (group by group), including tabs in folded groups:

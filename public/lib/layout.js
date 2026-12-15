@@ -2,7 +2,7 @@
 //   runtime node: {type:"leaf", pane} | {type:"split", dir:"row"|"col", ratio, a, b}
 //   saved spec:   {t:"p", k, id, label} | {t:"s", d, r, a, b}  (short keys: it is stored in localStorage)
 
-import { isPaneKind, KIND_CLAUDE } from "./kinds.js";
+import { isPaneKind, KIND_BOARD, KIND_CLAUDE } from "./kinds.js";
 
 // A pane's identity in the panes map and in saved layouts. A Claude agent keeps its bare id (the
 // shape saved layouts already use); every other kind is namespaced by its kind.
@@ -30,7 +30,10 @@ export function clampSplitRatio(ratio, usableSpan) {
 export function cleanSpec(raw, depth = 0) {
   if (!raw || typeof raw !== "object" || depth > 12) return null;
   if (raw.t === "p") {
-    if (!isPaneKind(raw.k) || typeof raw.id !== "string" || !raw.id) return null;
+    if (!isPaneKind(raw.k)) return null;
+    if (raw.k === KIND_BOARD)
+      return { t: "p", k: raw.k, id: typeof raw.id === "string" ? raw.id : null, label: "Squad board" };
+    if (typeof raw.id !== "string" || !raw.id) return null;
     return { t: "p", k: raw.k, id: raw.id, label: typeof raw.label === "string" ? raw.label : raw.id };
   }
   if (raw.t === "s") {
@@ -40,6 +43,26 @@ export function cleanSpec(raw, depth = 0) {
     return a && b ? { t: "s", d: raw.d, r: raw.r, a, b } : null;
   }
   return null;
+}
+
+/** Remove invalid and duplicate singleton board leaves, collapsing any empty split branches. */
+export function pruneBoardSpecs(tabs) {
+  let seen = false;
+  const prune = (spec) => {
+    if (!spec) return null;
+    if (spec.t === "p") {
+      if (spec.k !== KIND_BOARD) return spec;
+      if (spec.id !== "main" || seen) return null;
+      seen = true;
+      return spec;
+    }
+    const a = prune(spec.a);
+    const b = prune(spec.b);
+    if (!a) return b;
+    if (!b) return a;
+    return { ...spec, a, b };
+  };
+  return tabs.map((tab) => ({ ...tab, spec: prune(tab.spec) }));
 }
 
 export const specLeaves = (spec) => (spec.t === "p" ? [spec] : [...specLeaves(spec.a), ...specLeaves(spec.b)]);

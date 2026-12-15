@@ -250,6 +250,19 @@ Shared controls: a glyph button that acts on a row, tab or pane has the class `i
 arrows, server settings); a menu is `.menu`; text for assistive technology only is
 `.sr-only` (all in `styles/controls.css` and `base.css`). Heights come from `--control-sm/md/lg`.
 
+## Squad board
+
+- “Squad board” in the New Tab menu and “Show squad board” (Ctrl+Shift+O,
+  Cmd+Shift+O on Mac) reveal one movable board pane per window. The shortcut
+  dismisses the launcher menu without returning focus to its opener. A ticket
+  row is a native button; activating it opens one inline disclosure, and
+  activating it again closes the disclosure while keeping focus on the row.
+  Closing the board detaches only its view. The final board tab returns focus
+  to New Tab. (`test/e2e/board-pane.e2e.mjs`)
+- The board retains its place during shared cw updates. Loading, partial,
+  stale, disconnected, and empty states use text labels; unavailable facts are
+  written as “Unavailable”.
+
 ## Extending this list
 
 A new convention is added here **and** gets an e2e test in the same change, or it

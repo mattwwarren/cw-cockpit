@@ -16,8 +16,9 @@
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { openShell, sleep, until } from "./flows.mjs";
+import { openShell, sessionOf, sleep, until } from "./flows.mjs";
 import { focusTerminal, launchCockpit, pressNativeKey } from "./harness.mjs";
+import { carets, resendCount, screen, startByteViewer, typeUntilSeen } from "./terminal-byte-viewer.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
@@ -35,85 +36,16 @@ function sessionIn(/** @type {Cockpit} */ c, /** @type {string} */ dir) {
   if (!row?.[0]) throw new Error(`no tmux session in ${dir}: ${rows.join(" | ")}`);
   return row[0];
 }
-const screen = (/** @type {Cockpit} */ c, /** @type {string} */ session) =>
-  c.tmux(["capture-pane", "-p", "-t", `=${session}:`]);
-const carets = (/** @type {string} */ text) => (text.match(/\^/g) ?? []).length;
-
-let resends = 0;
 // Input has been seen to go missing after a Ctrl+Tab at a rate of at most one per run. One resend is
 // tolerated; more means the loss got worse and the suite fails (see the `after` hook below).
 const MAX_RESENDS_PER_RUN = 1;
 
 after(() => {
   assert.ok(
-    resends <= MAX_RESENDS_PER_RUN,
-    `${resends} input resends in one run (allowed ${MAX_RESENDS_PER_RUN}): terminal input loss is getting worse`,
+    resendCount() <= MAX_RESENDS_PER_RUN,
+    `${resendCount()} input resends in one run (allowed ${MAX_RESENDS_PER_RUN}): terminal input loss is getting worse`,
   );
 });
-
-/**
- * Types `text` into the focused terminal until the shell's own output matches `done`. Pass a pattern
- * the typed text cannot match (an arithmetic result), so only input that really arrived satisfies it.
- * Input has been seen to go missing after a Ctrl+Tab, cause not found (UX-CONVENTIONS.md "Known gaps"):
- * the resend keeps the suite deterministic but is NOT a fix, so every resend is counted, reported on
- * stderr as `E2E-INPUT-RESEND test=... count=N` with what the page looked like, and bounded by
- * MAX_RESENDS_PER_RUN. A resend must not build on a half-arrived first attempt: `resetKeys` is pressed
- * before it (Ctrl+C at a shell prompt drops the half-typed line), and where no reset is safe (inside the
- * byte viewer) `text` must be idempotent: a complete copy of it matches `done` wherever it lands.
- * `lead` presses Enter first (a fresh prompt line); `submit` presses Enter after the text.
- */
-async function typeUntilSeen(
-  /** @type {Cockpit} */ c,
-  /** @type {string} */ session,
-  /** @type {string} */ text,
-  /** @type {RegExp} */ done,
-  { lead = false, submit = false, resetKeys = /** @type {string | null} */ (null) } = {},
-) {
-  const deadline = Date.now() + 15_000;
-  for (let attempt = 0; !done.test(screen(c, session)); attempt++) {
-    if (Date.now() > deadline) throw new Error(`${text} never arrived; screen was:\n${screen(c, session)}`);
-    if (attempt > 0) {
-      const page = await c.page.evaluate(() => {
-        const node = document.activeElement;
-        return `activeElement=${node?.tagName}.${String(node?.className).slice(0, 40)} hasFocus=${document.hasFocus()}`;
-      });
-      console.error(
-        `E2E-INPUT-RESEND test=keyboard.e2e session=${session} count=${++resends} attempt=${attempt} ${page}\n${screen(c, session)}`,
-      );
-    }
-    await focusTerminal(c.page);
-    if (attempt > 0 && resetKeys) await c.page.keyboard.press(resetKeys);
-    if (lead) await c.page.keyboard.press("Enter");
-    await c.page.keyboard.type(text);
-    if (submit) await c.page.keyboard.press("Enter");
-    const retryAt = Date.now() + 1500;
-    while (Date.now() < retryAt && !done.test(screen(c, session))) await sleep(100);
-  }
-}
-
-/**
- * Puts the focused terminal in raw mode with `cat -vT`: every byte it receives is printed as
- * visible text (^I for Tab, ^Q for Ctrl+Q). Ctrl+C still ends it (isig), restoring the tty.
- * First proves the shell is taking input, then starts the viewer and waits for its own marker,
- * which is printed only once the tty is raw, so nothing typed afterwards is echoed twice.
- */
-async function startByteViewer(/** @type {Cockpit} */ c, /** @type {string} */ session) {
-  await typeUntilSeen(c, session, "echo shell-$((6 * 7))", /^shell-42$/m, {
-    lead: true,
-    submit: true,
-    resetKeys: "Control+c",
-  });
-  await typeUntilSeen(
-    c,
-    session,
-    "stty raw -echo isig; printf 'viewer-%s\\r\\n' $((6 * 7)); (trap : INT; cat -vT); stty sane",
-    /viewer-42/,
-    { submit: true, resetKeys: "Control+c" },
-  );
-  // Inside the viewer a reset would end it, so this text is idempotent instead: a partial first
-  // attempt followed by a full resend still contains one complete "ready-ok".
-  await typeUntilSeen(c, session, "ready-ok", /ready-ok/);
-}
 
 test("tab shortcuts work while a terminal has focus and never reach the terminal", async () => {
   const c = await launchCockpit({ workspaceDirs: ["alpha", "beta"] });
@@ -175,6 +107,32 @@ test("tab shortcuts work while a terminal has focus and never reach the terminal
     await c.page.keyboard.type("echo ok");
     await c.page.keyboard.press("Enter");
     await c.waitForTerminal(/^ok$/m);
+  } finally {
+    await c.close();
+  }
+});
+
+test("Show squad board shortcut leaves no bytes in a focused terminal", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha"] });
+  try {
+    await openShell(c, "alpha");
+    const session = sessionOf(c).slice(1, -1);
+    await startByteViewer(c, session, "board-pane.e2e");
+    await c.page.keyboard.press("Tab");
+    await until("positive-control Tab appears as ^I", async () => screen(c, session).includes("^I"));
+    const baseline = carets(screen(c, session));
+
+    await c.page.keyboard.press("Control+Shift+O");
+    await c.page.locator(".squad-board").waitFor();
+    await c.page.locator("#tabs .tab").first().locator(".tabmain").click();
+    await focusTerminal(c.page);
+    await typeUntilSeen(c, session, "board-shortcut-sentinel", /board-shortcut-sentinel/, { suite: "board-pane.e2e" });
+    assert.equal(carets(screen(c, session)), baseline, `Show squad board leaked input:\n${screen(c, session)}`);
+
+    await c.page.keyboard.press("Control+c");
+    await c.page.keyboard.type("echo board-shell-ok");
+    await c.page.keyboard.press("Enter");
+    await c.waitForTerminal(/^board-shell-ok$/m);
   } finally {
     await c.close();
   }

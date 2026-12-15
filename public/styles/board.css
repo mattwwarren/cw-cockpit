@@ -1,0 +1,115 @@
+/* The board uses the shared pane chrome and status tokens. */
+.squad-board {
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 0;
+}
+.squad-board .plabel {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-label);
+  font-weight: 600;
+}
+.board-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3);
+  color: var(--fg);
+  background: var(--bg);
+}
+.board-list {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.board-item {
+  min-width: 0;
+  border: 1px solid var(--line-soft);
+  background: var(--term-bg);
+}
+.board-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-md);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  color: var(--fg);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.board-row:hover,
+.board-row[aria-expanded="true"] {
+  background: var(--panel);
+}
+.board-row:focus-visible,
+.squad-board h2:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.board-client,
+.board-ticket,
+.board-stage,
+.board-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.board-client,
+.board-status,
+.board-condition,
+.board-attention,
+.board-wait,
+.board-attempts {
+  font-size: var(--font-meta);
+  color: var(--muted);
+}
+.board-ticket {
+  font-weight: 600;
+}
+.board-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-3);
+  border-top: 1px solid var(--line-soft);
+}
+.board-details[hidden] {
+  display: none;
+}
+.board-banner,
+.board-source-status {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warn);
+  background: var(--panel);
+}
+.board-source-status {
+  border-left-color: var(--line);
+}
+.board-fact {
+  min-width: 0;
+}
+.board-fact dt {
+  color: var(--muted);
+  font-size: var(--font-meta);
+}
+.board-fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.board-empty {
+  margin: 0;
+  padding: var(--space-4);
+}
+@media (max-width: 720px) {
+  .board-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

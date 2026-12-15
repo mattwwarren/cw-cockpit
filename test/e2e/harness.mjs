@@ -72,7 +72,7 @@ function suiteName() {
  *   claudeSessions: string,
  *   tmuxSocket: string,
  *   tmux: (args: string[]) => string,
- *   shot: (name: string) => Promise<string>,
+ *   shot: (name: string, targetPage?: import("playwright-core").Page) => Promise<string>,
  *   waitForTerminal: (pattern: RegExp, timeoutMs?: number) => Promise<string>,
  *   close: () => Promise<void>,
  * }>}
@@ -204,13 +204,13 @@ export async function launchCockpit(opts = {}) {
       claudeSessions: home.claudeSessions,
       tmuxSocket,
       tmux: (args) => tmux(args).stdout,
-      async shot(name) {
+      async shot(name, targetPage = page) {
         if (!/^[\w.-]+$/.test(name))
           throw new Error(`shot name must be a plain file name, got ${JSON.stringify(name)}`);
         const dir = join(RESULTS_DIR, suiteName());
         mkdirSync(dir, { recursive: true });
         const path = join(dir, `${name}.png`);
-        await page.screenshot({ path });
+        await targetPage.screenshot({ path });
         return path;
       },
       async waitForTerminal(pattern, timeoutMs = 10_000) {

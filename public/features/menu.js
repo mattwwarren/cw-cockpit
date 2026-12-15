@@ -3,7 +3,7 @@
 import { addTabBtn, closestFrom, el, menuEl, reportError, treeList } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { launchDirOf, relDir } from "../core/workspace.js";
-import { NOTE_NEW_EVENT } from "../lib/events.js";
+import { NOTE_NEW_EVENT, SHOW_SQUAD_BOARD_EVENT } from "../lib/events.js";
 import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { navigateKey } from "../lib/list-keys.js";
@@ -75,7 +75,7 @@ export function showActionMenu({ title, x, y, items, returnFocus }) {
 }
 
 /**
- * @param {{ title: string, x: number, y: number, onPick: (launcherId: string, returnFocus: () => HTMLElement | null) => void, treePath?: string | null, returnFocus?: () => HTMLElement | null, extras?: { label: string, onPick: () => void }[] }} spec
+ * @param {{ title: string, x: number, y: number, onPick: (launcherId: string, returnFocus: () => HTMLElement | null) => void, treePath?: string | null, returnFocus?: () => HTMLElement | null, extras?: { label: string, onPick: () => void, available?: () => boolean }[] }} spec
  *   `extras`: entries that start no session, listed under the launchers.
  */
 export async function showLauncherMenu({
@@ -155,7 +155,7 @@ export async function showLauncherMenu({
         menuEl.append(b);
       }
     }
-    for (const extra of state.launchInfo.shellAccess ? extras : []) {
+    for (const extra of extras.filter((item) => item.available?.() ?? state.launchInfo.shellAccess)) {
       const b = el("button");
       b.type = "button";
       b.setAttribute("role", "menuitem");
@@ -218,7 +218,14 @@ function wireAddTab() {
       x: rect.left,
       y: rect.bottom,
       returnFocus: () => addTabBtn,
-      extras: [{ label: "New scratch note", onPick: () => window.dispatchEvent(new Event(NOTE_NEW_EVENT)) }],
+      extras: [
+        { label: "New scratch note", onPick: () => window.dispatchEvent(new Event(NOTE_NEW_EVENT)) },
+        {
+          label: "Squad board",
+          available: () => true,
+          onPick: () => window.dispatchEvent(new Event(SHOW_SQUAD_BOARD_EVENT)),
+        },
+      ],
       onPick: (launcherId, returnFocus) => launch(path, launcherId, returnFocus),
     });
   });

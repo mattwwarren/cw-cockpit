@@ -22,7 +22,7 @@ import { resolveSessionLinks } from "./cw-session-links.mjs";
 /** @typedef {import("./cw-projection.mjs").Ticket & {links: BoardLinks, taskBacked?: boolean}} BoardTicket */
 /** @typedef {{sequence: number, outcome: Outcome}} Settled */
 /** @typedef {{name: string, attention: "blocked" | "needs_you" | "fine", laneCap: boolean, tag: string | null, detail: string[], tickets: (Omit<import("./cw-projection.mjs").Ticket, "session" | "surface"> & {links: BoardLinks})[]}} BoardClientView */
-/** @typedef {{instanceId: string, sequence: number, roster: {state: string, publishedAt: number | null, stale: boolean}, maxAgeMs: number, sources: Record<SourceName, SourceMeta>, clients: BoardClientView[], terminalEvidence: {ticketId: string, client: string, status: string, disposition: string | null}[]}} BoardSnapshot */
+/** @typedef {{instanceId: string, sequence: number, roster: {state: string, publishedAt: number | null, stale: boolean}, maxAgeMs: number, tickSeconds: number, sources: Record<SourceName, SourceMeta>, latestSettlements: {tasks: {ok:boolean,attemptAt:number,settledAt:number,error:string|null}|null,peek:{ok:boolean,attemptAt:number,settledAt:number,error:string|null}|null}, clients: BoardClientView[], terminalEvidence: {ticketId: string, client: string, status: string, disposition: string | null}[]}} BoardSnapshot */
 /** @param {unknown} value @returns {value is JsonObject} */
 const isObj = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 /** @template T @returns {RolePair<T>} */
@@ -30,8 +30,8 @@ const rolePair = () => ({ worker: null, parent: null });
 const uuid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 
 /** Stateful publication model for the additive /api/cw board projection. */
-/** @param {{now: () => number, intervalMs: number}} deps */
-export function createBoard({ now, intervalMs }) {
+/** @param {{now: () => number, intervalMs: number, tickSeconds?: number}} deps */
+export function createBoard({ now, intervalMs, tickSeconds = 30 }) {
   const instanceId = uuid();
   const maxAgeMs = intervalMs * 3;
   /** @type {SourceName[]} */
@@ -308,7 +308,25 @@ export function createBoard({ now, intervalMs }) {
     const status = selected.status;
     // Board client rows share the legacy gate projection from the current selected status.
     const legacy = status ? parseSnapshot({ status }).clients : [];
-    const clients = buildView({ tickets: rows, clients: legacy });
+    const clients = buildView({ tickets: rows, clients: legacy }, { board: true });
+    const latestSettlements = {
+      tasks: latest.tasks
+        ? {
+            ok: latest.tasks.outcome.ok,
+            attemptAt: latest.tasks.outcome.attemptAt,
+            settledAt: latest.tasks.outcome.settledAt,
+            error: latest.tasks.outcome.error,
+          }
+        : null,
+      peek: latest.peek
+        ? {
+            ok: latest.peek.outcome.ok,
+            attemptAt: latest.peek.outcome.attemptAt,
+            settledAt: latest.peek.outcome.settledAt,
+            error: latest.peek.outcome.error,
+          }
+        : null,
+    };
     return {
       instanceId,
       sequence,
@@ -323,9 +341,11 @@ export function createBoard({ now, intervalMs }) {
         stale: rosterState !== "paired" || sources.tasks.stale || sources.peek.stale,
       },
       maxAgeMs,
+      tickSeconds,
       sources: /** @type {Record<SourceName, SourceMeta>} */ (
         Object.fromEntries(names.map((name) => [name, { ...sources[name] }]))
       ),
+      latestSettlements,
       clients,
       terminalEvidence,
     };

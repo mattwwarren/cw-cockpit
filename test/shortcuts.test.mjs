@@ -39,6 +39,14 @@ test("no registered shortcut shadows a protected terminal key", () => {
   for (const s of SHORTCUTS) assert.equal(violatesProtectedKeys(s), false, `${s.id} violates a protected key`);
 });
 
+test("Show squad board uses the app shortcut on both desktop platforms", () => {
+  const shortcut = byId("show-squad-board");
+  assert.equal(shortcut.scope, "app");
+  assert.equal(shortcut.label, "Show squad board");
+  assert.equal(shortcut.keys.linux, "Control+Shift+O");
+  assert.equal(shortcut.keys.mac, "Command+Shift+O");
+});
+
 test("violatesProtectedKeys flags exactly the protected terminal keys", () => {
   const bind = (keys) => ({ keys: { linux: keys, mac: "" } });
   for (const bad of [

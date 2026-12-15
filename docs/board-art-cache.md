@@ -18,8 +18,9 @@ It returns an opaque open parent handle, or { status: "missing" } after a
 trusted ancestor has been synced and the missing path rechecked. Missing does
 not carry a handle. The caller closes an open standalone handle. Transaction
 parents are opened with openBoardArtParent(tx, relativeParent) and must already
-exist. Acquisition creates the dedicated cache directories. The wrapper closes
-transaction handles after admitted work drains.
+exist. Acquisition creates the dedicated cache directories and confirms the
+containing-directory syncs on retries, including for components already visible.
+The wrapper closes transaction handles after admitted work drains.
 
 Ordinary ancestors can belong to UID 0 or the effective UID and must deny
 writes by group and other users. A root-owned
@@ -68,6 +69,9 @@ successor confirms a visible `.cw-released` marker by syncing the verified
 predecessor and rechecking the marker and claim identities. An exact ESRCH
 probe followed by claim and slot rechecks also authorizes acquisition. EPERM
 and uncertain probes leave the claim in place without independent proof.
+An unpublished stage keeps its successor reference under a PID-and-token
+directory. A later owner can remove that stage after an exact ESRCH probe,
+identity rechecks, and verification that the reference was never installed.
 
 After acquiring the owner and successfully reconciling cache evidence, the
 transaction syncs a complete staged anchor and atomically publishes it as a
@@ -76,7 +80,9 @@ is durable, the transaction moves old anchors and owner namespaces to
 identity-bound retirement names before dismantling their contents. Anchor publication precedes lineage
 removal, so a crash during compaction resumes from the newest durable anchor.
 The release proof of the anchored predecessor remains intact until the next
-transaction has durably retired its dependent evidence. A failed release retains
+transaction has durably retired its dependent evidence. While the releasing
+owner confirms its marker, compaction keeps the same claim and release proof
+at the identity-bound retirement name. A failed release retains
 proof that work drained for the exact origin and claim. A later same-process
 call uses that proof to acquire the predecessor's regular successor slot and
 makes its release durable under the new claim before recovery. The slot rename
@@ -108,10 +114,11 @@ against its recorded identity, length and digest before same-parent rename.
 The target parent is synced before evidence retirement. A failure
 may leave evidence for the next transaction to reconcile. Do not infer that a
 failed call left the target unchanged.
-After intent publication, a failed replacement marks the current transaction's
-mutation state uncertain and rejects later replacements in that transaction.
-The next transaction authenticates and settles the intent before callback
-admission.
+Replacement and durable removal share one mutation slot. An overlapping call
+is rejected. If replacement publication or an unlink leaves durability
+uncertain, further caller mutations must wait for the next transaction.
+Reconciliation authenticates and settles replacement evidence before
+callback admission.
 
 Retirement moves the intact evidence unit to `replacement-retiring` and
 syncs the verified origin directory. Recovery authenticates that unit against

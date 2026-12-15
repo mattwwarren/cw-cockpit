@@ -1,8 +1,11 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, opendir, unlink } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
+import { cacheError, storageError } from "./board-art-cache-root.mjs";
 import { isHash, MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
 import { errCode } from "./errors.mjs";
+
+export { cacheError, storageError };
 
 const DATA_COMPONENT = /^[a-z0-9][a-z0-9._-]{0,254}$/;
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
@@ -10,7 +13,6 @@ const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
 /** @typedef {{dev:string,ino:string}} Identity */
 /** @typedef {{onBoundary?:(event:any)=>Promise<void>|void,beforeRelease?:()=>Promise<void>|void,probePid?:(pid:number)=>void}} Hooks */
 /** @typedef {{path:string,identity:Identity,close:()=>Promise<void>,closed:boolean,_handle:import('node:fs/promises').FileHandle,_ancestry:Map<string,Identity>,_privateRoot:string,_tx?:any,_hooks?:Hooks}} ParentHandle */
-/** @typedef {Error & {code:string,reason:string,callbackError?:unknown,finalizationError?:Error}} CacheError */
 /** @typedef {{status:"present",bytes:Buffer,identity:Identity}|{status:"missing"}} ReadResult */
 /** @typedef {{parentIdentity:Identity,identity:Identity,content?:{bytes:number,sha256:string}}} RemovalEvidence */
 
@@ -21,17 +23,6 @@ export const sameIdentity = (a, b) => !!a && !!b && a.dev === b.dev && a.ino ===
 /** @param {any} value */
 export const validIdentity = (value) =>
   [value?.dev, value?.ino].every((part) => typeof part === "string" && /^(0|[1-9]\d{0,39})$/.exec(part)?.[0] === part);
-
-/** @param {unknown} reason @param {string} message @param {unknown} [cause] */
-export function cacheError(reason, message, cause) {
-  const error = new Error(message, cause === undefined ? undefined : { cause });
-  return /** @type {CacheError} */ (Object.assign(error, { code: "BOARD_ART_CACHE_UNAVAILABLE", reason }));
-}
-
-/** @param {unknown} error @param {string} message */
-export function storageError(error, message) {
-  return errCode(error) === "BOARD_ART_CACHE_UNAVAILABLE" ? error : cacheError("storage", message, error);
-}
 
 /** @param {string} value @param {'path'|'name'|'parent'} [kind] */
 export function validDataPath(value, kind = "path") {
@@ -45,9 +36,6 @@ export function validDataPath(value, kind = "path") {
     )
   );
 }
-
-/** @param {string} name */
-export const scratchName = (name) => /^\.cw-scratch-[a-f0-9]{24}$/.exec(name)?.[0] === name;
 
 /** @param {Hooks|undefined} hooks @param {string} phase @param {string} boundary @param {string} target @param {Identity} [identity] */
 export function cacheBoundary(hooks, phase, boundary, target, identity) {
@@ -128,6 +116,7 @@ async function walk(target, privateRoot, { create, expected, hooks } = {}) {
     const previousIdentity = ancestry.get(previous);
     path = join(path, part);
     const privateMode = shared || path === privateRoot || path.startsWith(privateRoot + sep);
+    let stat;
     try {
       if (await absent(path)) {
         if (expected || shared || !handle || !previousIdentity)
@@ -147,15 +136,20 @@ async function walk(target, privateRoot, { create, expected, hooks } = {}) {
         } catch (error) {
           if (errCode(error) !== "EEXIST") throw error;
         }
+      }
+      stat = await lstat(path, { bigint: true });
+      trustedDirectory(stat, privateMode);
+      // A prior mkdir may be visible even though its parent was never synced.
+      if (create && !shared && handle && previousIdentity) {
+        await cacheBoundary(hooks, "parent-creation", "before-parent-sync", previous, previousIdentity);
+        await checkDirectory(previous, handle, previousIdentity, previousPrivate);
         await handle.sync();
         await checkDirectory(previous, handle, previousIdentity, previousPrivate);
       }
     } finally {
       await handle?.close();
     }
-    const stat = await lstat(path, { bigint: true });
     const identity = identityOf(stat);
-    trustedDirectory(stat, privateMode);
     if (expected && !sameIdentity(identity, expected.get(path)))
       throw cacheError("storage", "cache ancestry identity changed");
     handle = await open(path, DIR_FLAGS);
@@ -189,7 +183,7 @@ export async function openCacheParent(root, relative, { create, hooks, tx } = {}
   const privateRoot = dirname(dirname(root.path));
   const path = join(root.path, relative);
   try {
-    await cacheBoundary(hooks, "parent-open", "before", path);
+    await cacheBoundary(create ? undefined : hooks, "parent-open", "before", path);
     const ancestry = await walk(path, privateRoot, { create, hooks });
     if (!ancestry) {
       if (tx || create) throw cacheError("storage", "transaction parent is missing");
@@ -213,7 +207,7 @@ export async function openCacheParent(root, relative, { create, hooks, tx } = {}
         if (closed) return;
         closed = true;
         try {
-          await cacheBoundary(hooks, "parent-close", "before-close", path, identity);
+          await cacheBoundary(create ? undefined : hooks, "parent-close", "before-close", path, identity);
         } finally {
           await handle.close();
         }
@@ -360,11 +354,15 @@ export function removeDurably(parent, name, expected) {
     identity: { ...expected.identity },
     content: content && { ...content },
   };
-  return parent._tx.admit(() => removeCacheFile(parent, name, snapshot));
+  try {
+    return parent._tx.mutate(() => removeCacheFile(parent, name, snapshot, true));
+  } catch (error) {
+    return parent._tx.admit(() => Promise.reject(error));
+  }
 }
 
-/** @param {ParentHandle} parent @param {string} name @param {RemovalEvidence} expected */
-export async function removeCacheFile(parent, name, expected) {
+/** @param {ParentHandle} parent @param {string} name @param {RemovalEvidence} expected @param {boolean} [callerMutation] */
+export async function removeCacheFile(parent, name, expected, callerMutation = false) {
   if (!sameIdentity(parent.identity, expected.parentIdentity)) throw cacheError("storage", "removal parent changed");
   const path = join(parent.path, name);
   const verify = async () => {
@@ -386,12 +384,14 @@ export async function removeCacheFile(parent, name, expected) {
       const named = await lstat(path, { bigint: true });
       checkFile(named, expected.content?.bytes ?? MAX_PACK_BYTES);
       if (!sameIdentity(expected.identity, identityOf(named))) throw cacheError("storage", "removal target changed");
+      if (callerMutation) parent._tx.mutationUncertain = true;
       await unlink(path);
       await cacheBoundary(parent._hooks, "durable-removal", "after-unlink", path, current.identity);
     }
     await syncParent(parent, "durable-removal");
     if (!(await absent(path))) throw cacheError("storage", "removal did not persist");
     await verifyParentHandle(parent);
+    if (callerMutation) parent._tx.mutationUncertain = false;
     return { status: current.status === "present" ? "removed" : "already-absent" };
   } catch (error) {
     throw storageError(error, "durable removal failed");

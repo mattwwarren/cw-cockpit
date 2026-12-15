@@ -170,6 +170,11 @@ test("a bound partial scratch is reconciled and blocks another mutation in its t
           replaceBoardArtFile(tx, "partial.bin", Buffer.from("complete payload")),
           (/** @type {any} */ error) => error.reason === "storage",
         );
+        const parent = await tx.openParent();
+        const identity = parent.identity;
+        await assert.rejects(tx.remove(parent, "other.bin", { parentIdentity: identity, identity }), {
+          reason: "invalid-input",
+        });
         assert.throws(
           () => replaceBoardArtFile(tx, "other.bin", Buffer.from("must wait")),
           (/** @type {any} */ error) => error.reason === "invalid-input",

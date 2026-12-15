@@ -1,13 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { lstat, mkdir, rename, rmdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import {
   acquireClaim,
   checkAcquisitionDeadline,
   confirmRelease,
+  existingDirectory,
   readAnchor,
   readAnchorRecord,
   releaseClaim,
+  retiredOwnerPath,
   retireOwner,
   verifyClaim,
   verifyDirectory,
@@ -26,7 +29,7 @@ import {
   syncCacheDirectory,
   verifyParentPath,
 } from "./board-art-cache-fs.mjs";
-import { reconcileBoardArt } from "./board-art-cache-recovery.mjs";
+import { discardDeadClaimStages, finishRetiredOwner, reconcileBoardArt } from "./board-art-cache-recovery.mjs";
 import { errCode } from "./errors.mjs";
 
 /** @type {AsyncLocalStorage<Set<string>>} */
@@ -51,6 +54,20 @@ function admit(tx, work) {
     ),
   );
   return promise;
+}
+
+/** Reserve the mutation slot before registering work. @param {any} tx @param {(index:number)=>Promise<any>} work */
+function admitMutation(tx, work) {
+  if (!tx.active || tx.mutating || tx.mutationUncertain)
+    throw cacheError("invalid-input", "cache mutation is unavailable in this transaction");
+  tx.mutating = true;
+  return admit(tx, async (index) => {
+    try {
+      return await work(index);
+    } finally {
+      tx.mutating = false;
+    }
+  });
 }
 
 /** Anchor the reconciled owner before retiring older claim lineage. @param {import("./board-art-cache-fs.mjs").ParentHandle} origin @param {any} claim @param {TransactionOptions['testHooks']} hooks */
@@ -129,6 +146,7 @@ async function compactClaimHistory(origin, claim, hooks) {
     };
     if (await confirmRelease(old)) await finishRetiredOwner(claimsRoot, await retireOwner(claimsRoot, path, old));
   }
+  await discardDeadClaimStages(claimsRoot, names, hooks);
 }
 
 /** @param {string} claimsRoot @param {string} path @param {import('./board-art-cache-fs.mjs').Identity} identity */
@@ -147,48 +165,33 @@ async function finishRetiredAnchor(claimsRoot, path, identity) {
   await syncCacheDirectory(claimsRoot);
 }
 
-/** @param {string} claimsRoot @param {string} retired */
-async function finishRetiredOwner(claimsRoot, retired) {
-  const name = retired.slice(retired.lastIndexOf("/") + 1);
-  const match = /^\.cw-retired-(\d+)\.([a-f0-9]{32})\.([0-9]{1,40})\.([0-9]{1,40})$/.exec(name);
-  if (!match) throw cacheError("storage", "malformed retired claim name");
-  const identity = { dev: match[3], ino: match[4] };
-  await syncCacheDirectory(claimsRoot);
-  await verifyDirectory(retired, identity);
-  for (const entry of await directoryNames(retired, 3)) {
-    const child = `${retired}/${entry}`;
-    if (entry === ".cw-next") {
-      const nextStat = await lstat(child, { bigint: true });
-      if (!nextStat.isDirectory() || nextStat.isSymbolicLink() || (Number(nextStat.mode) & 0o777) !== 0o700)
-        throw cacheError("storage", "invalid retired successor slot");
-      for (const ref of await directoryNames(child, 1)) {
-        if (ref !== "claim") throw cacheError("storage", "unknown successor evidence during compaction");
-        await removeReference(`${child}/${ref}`);
-      }
-      await rmdir(child);
-      await syncCacheDirectory(retired);
-    } else if (entry === ".cw-released" || /^\.cw-owner-\d+\.[a-f0-9]{32}$/.test(entry)) {
-      const st = await lstat(child, { bigint: true });
-      if (!st.isDirectory() || st.isSymbolicLink() || (Number(st.mode) & 0o777) !== 0o700)
-        throw cacheError("storage", "invalid retired claim marker");
-      await rmdir(child);
-      await syncCacheDirectory(retired);
-    } else throw cacheError("storage", "unknown claim evidence during compaction");
-  }
-  await rmdir(retired);
-  await syncCacheDirectory(claimsRoot);
-}
-
-/** @param {string} path */
-async function removeReference(path) {
-  for (const entry of await directoryNames(path, 2)) {
-    if (!/^\.cw-(?:from|ref)-\d+\.[a-f0-9]{32}\.[0-9]{1,40}\.[0-9]{1,40}$/.test(entry))
-      throw cacheError("storage", "invalid retired successor marker");
-    const marker = `${path}/${entry}`;
-    await verifyDirectory(marker, identityOf(await lstat(marker, { bigint: true })));
+/** Preserve the exact retired release until its live owner finishes confirming it. @param {Parameters<typeof releaseClaim>[0]} claim @param {TransactionOptions['testHooks']} hooks */
+async function finalizeClaim(claim, hooks) {
+  const claimsRoot = dirname(claim.path);
+  const parentIdentity = await existingDirectory(claimsRoot);
+  await verifyClaim(claim.path, claim);
+  const pin = join(claim.path, ".cw-finalizing");
+  await mkdir(pin, { mode: 0o700 });
+  const identity = await existingDirectory(pin);
+  const unpin = async (/** @type {string} */ path) => {
+    await verifyDirectory(claimsRoot, parentIdentity);
+    await verifyDirectory(path, claim.identity);
+    const marker = join(path, ".cw-finalizing");
+    await verifyDirectory(marker, identity);
     await rmdir(marker);
+  };
+  const unpinClaim = () =>
+    unpin(claim.path).catch(async (error) => {
+      if (errCode(error) !== "ENOENT") throw error;
+      await unpin(retiredOwnerPath(claimsRoot, claim));
+    });
+  try {
+    await releaseClaim(claim, hooks, parentIdentity);
+  } catch (error) {
+    await unpinClaim().catch(() => {});
+    throw error;
   }
-  await rmdir(path);
+  await unpinClaim();
 }
 
 /** Run one nonrecursive transaction for a cache root. @param {import('./board-art-cache-root.mjs').BoardArtRoot} root @param {(tx:any)=>Promise<any>|any} callback @param {TransactionOptions} [options] */
@@ -228,7 +231,7 @@ export async function withBoardArtTransaction(root, callback, options = {}) {
       clearTimeout(waitTimer);
     }
     checkAcquisitionDeadline(deadline);
-    const origin = await openCacheParent(root, "", { create: true });
+    const origin = await openCacheParent(root, "", { create: true, hooks: options.testHooks });
     if ("status" in origin) throw cacheError("storage", "cache root was not created");
     const rootIdentity = origin.identity;
     const checkRoot = () => verifyParentPath(origin);
@@ -242,7 +245,7 @@ export async function withBoardArtTransaction(root, callback, options = {}) {
     const settle = async (claim) => {
       unconfirmedClaims.set(root.path, { rootIdentity, claim });
       await checkRoot();
-      await releaseClaim(claim, options.testHooks);
+      await finalizeClaim(claim, options.testHooks);
       unconfirmedClaims.delete(root.path);
     };
     let claim;
@@ -266,6 +269,7 @@ export async function withBoardArtTransaction(root, callback, options = {}) {
       operations: [],
       closes,
       admit: (/** @type {(index:number)=>Promise<any>} */ work) => admit(tx, work),
+      mutate: (/** @type {(index:number)=>Promise<any>} */ work) => admitMutation(tx, work),
       openParent: (/** @type {string} */ relative = "") => openBoardArtParent(tx, relative),
       read: readBounded,
       remove: removeDurably,

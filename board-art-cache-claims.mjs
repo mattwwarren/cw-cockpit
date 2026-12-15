@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, rename, rmdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   cacheBoundary,
   cacheError,
@@ -39,47 +39,29 @@ export async function verifyDirectory(/** @type {string} */ path, /** @type {{de
     throw cacheError("storage", "transaction directory identity changed");
 }
 export async function readOwner(/** @type {string} */ claimPath, /** @type {{dev:string,ino:string}} */ expected) {
-  const claimStat = await lstat(claimPath, { bigint: true });
-  if (!claimStat.isDirectory() || claimStat.isSymbolicLink() || !sameIdentity(identityOf(claimStat), expected))
-    throw cacheError("storage", "transaction claim identity changed");
   await verifyDirectory(claimPath, expected);
-  const entries = await directoryNames(claimPath, 3);
+  const entries = await directoryNames(claimPath, 4);
   const owners = entries.filter((name) => /^\.cw-owner-(\d+)\.([a-f0-9]{32})$/.test(name));
   if (
     owners.length !== 1 ||
-    entries.some((name) => name !== owners[0] && name !== ".cw-next" && name !== ".cw-released")
+    entries.some((name) => ![owners[0], ".cw-next", ".cw-released", ".cw-finalizing"].includes(name))
   )
     throw cacheError("storage", "malformed transaction claim");
   const match = /^\.cw-owner-(\d+)\.([a-f0-9]{32})$/.exec(owners[0]);
   const pid = Number(match?.[1]);
   if (!Number.isSafeInteger(pid) || pid < 1) throw cacheError("storage", "invalid transaction PID");
-  const ownerPath = join(claimPath, owners[0]);
-  const ownerStat = await lstat(ownerPath, { bigint: true });
-  if (
-    !ownerStat.isDirectory() ||
-    ownerStat.isSymbolicLink() ||
-    ownerStat.uid !== claimStat.uid ||
-    (Number(ownerStat.mode) & 0o777) !== 0o700
-  )
-    throw cacheError("storage", "invalid transaction owner marker");
+  await existingDirectory(join(claimPath, owners[0]));
   let releaseIdentity = null;
   try {
     const proofPath = join(claimPath, ".cw-released");
-    const proof = await lstat(proofPath, { bigint: true });
-    if (
-      !proof.isDirectory() ||
-      proof.isSymbolicLink() ||
-      proof.uid !== claimStat.uid ||
-      (Number(proof.mode) & 0o777) !== 0o700
-    )
-      throw cacheError("storage", "invalid transaction release proof");
+    const proof = await existingDirectory(proofPath);
     if ((await directoryNames(proofPath, 1)).length) throw cacheError("storage", "nonempty transaction release proof");
-    releaseIdentity = identityOf(proof);
+    releaseIdentity = proof;
     await verifyDirectory(proofPath, releaseIdentity);
   } catch (error) {
     if (errCode(error) !== "ENOENT") throw error;
   }
-  return { pid, token: /** @type {string} */ (match?.[2]), identity: identityOf(claimStat), releaseIdentity };
+  return { pid, token: /** @type {string} */ (match?.[2]), identity: expected, releaseIdentity };
 }
 /** @param {string} path @param {{pid:number,token:string,identity:{dev:string,ino:string}}} expected */
 export async function verifyClaim(path, expected) {
@@ -190,8 +172,8 @@ export async function confirmRelease(owner, hooks) {
   return true;
 }
 
-/** @param {ClaimOwner} owner @param {Hooks} [hooks] */
-export async function releaseClaim(owner, hooks) {
+/** @param {ClaimOwner} owner @param {Hooks} [hooks] @param {Identity} [pinnedParent] */
+export async function releaseClaim(owner, hooks, pinnedParent) {
   await hooks?.beforeRelease?.();
   const observed = await verifyClaim(owner.path, owner);
   if (!observed.releaseIdentity) {
@@ -202,7 +184,20 @@ export async function releaseClaim(owner, hooks) {
     }
   }
   await cacheBoundary(hooks, "claim-release", "before-sync", owner.path, owner.identity);
-  if (!(await confirmRelease(owner))) throw cacheError("storage", "transaction release proof is missing");
+  const confirmed = await confirmRelease(owner).catch((error) => {
+    if (!pinnedParent || errCode(error) !== "ENOENT") throw error;
+    return false;
+  });
+  if (confirmed) return;
+  if (pinnedParent) {
+    const claimsRoot = dirname(owner.path);
+    await syncCacheDirectory(claimsRoot, pinnedParent);
+    if (await confirmRelease({ ...owner, path: retiredOwnerPath(claimsRoot, owner) })) {
+      await verifyDirectory(claimsRoot, pinnedParent);
+      return;
+    }
+  }
+  throw cacheError("storage", "transaction release proof is missing");
 }
 
 /** @param {ClaimOwner} owner @param {Hooks} [hooks] */
@@ -214,13 +209,7 @@ async function mayFollow(owner, hooks) {
     confirmationFailure = error;
   }
   await cacheBoundary(hooks, "claim-probe", "before", owner.path, owner.identity);
-  let dead = false;
-  try {
-    if (hooks?.probePid) hooks.probePid(owner.pid);
-    else process.kill(owner.pid, 0);
-  } catch (error) {
-    dead = errCode(error) === "ESRCH";
-  }
+  const dead = pidDead(owner.pid, hooks?.probePid);
   await cacheBoundary(hooks, "claim-probe", "after", owner.path, owner.identity);
   await verifyClaim(owner.path, owner);
   if (dead) return "dead";
@@ -228,8 +217,19 @@ async function mayFollow(owner, hooks) {
   return (await confirmRelease(owner, hooks)) ? "release" : null;
 }
 
+/** @param {number} pid @param {(pid:number)=>void} [probe] */
+export function pidDead(pid, probe) {
+  try {
+    if (probe) probe(pid);
+    else process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return errCode(error) === "ESRCH";
+  }
+}
+
 /** @param {string} path */
-async function existingDirectory(path) {
+export async function existingDirectory(path) {
   const identity = identityOf(await lstat(path, { bigint: true }));
   await verifyDirectory(path, identity);
   return identity;
@@ -304,11 +304,14 @@ export async function acquireClaim(root, { deadline, testHooks, local, checkRoot
           installed = stage.owner;
           await cacheBoundary(testHooks, "successor-publication", "before-sync", slot, slotIdentity);
           await syncCacheDirectory(slot, slotIdentity);
+          await syncCacheDirectory(stage.path, stage.identity);
           await cacheBoundary(testHooks, "successor-publication", "after-sync", slot, slotIdentity);
           await verifyDirectory(slot, slotIdentity);
           const observed = await readSuccessor(slot, claimsRoot, predecessor);
           if (!observed || !sameIdentity(observed.identity, installed.identity))
             throw cacheError("storage", "published successor reference changed");
+          await rmdir(stage.path);
+          await syncCacheDirectory(claimsRoot, claimsIdentity);
           return { ...installed, lineage };
         } finally {
           if (!installed) await discardStagedClaim(stage, claimsRoot);
@@ -336,16 +339,16 @@ async function stageClaim(claimsRoot, predecessor) {
   const pid = process.pid;
   const namespace = `.cw-owner-${pid}.${ownerToken}`;
   const path = join(claimsRoot, namespace);
-  const ref = join(claimsRoot, `.cw-ref-stage-${ownerToken}`);
-  const stage = join(claimsRoot, `.cw-stage-${ownerToken}`);
+  const stage = join(claimsRoot, `.cw-stage-${pid}.${ownerToken}`);
+  const stagedOwner = join(stage, namespace);
+  const ref = join(stage, ".cw-ref");
   await mkdir(stage, { mode: 0o700 });
-  const identity = await existingDirectory(stage);
-  await mkdir(join(stage, namespace), { mode: 0o700 });
-  await mkdir(join(stage, ".cw-next"), { mode: 0o700 });
-  await syncCacheDirectory(stage, identity);
-  await rename(stage, path);
-  await syncCacheDirectory(claimsRoot);
-  await verifyClaim(path, { pid, token: ownerToken, identity });
+  const stageIdentity = await existingDirectory(stage);
+  await mkdir(stagedOwner, { mode: 0o700 });
+  const identity = await existingDirectory(stagedOwner);
+  await mkdir(join(stagedOwner, namespace), { mode: 0o700 });
+  await mkdir(join(stagedOwner, ".cw-next"), { mode: 0o700 });
+  await syncCacheDirectory(stagedOwner, identity);
   await mkdir(ref, { mode: 0o700 });
   const owner = { pid, token: ownerToken, identity, path };
   const markers = [`.cw-ref-${claimFields(owner)}`];
@@ -353,31 +356,42 @@ async function stageClaim(claimsRoot, predecessor) {
   for (const marker of markers) await mkdir(join(ref, marker), { mode: 0o700 });
   const refIdentity = await existingDirectory(ref);
   await syncCacheDirectory(ref, refIdentity);
-  return { owner, ref, refIdentity, markers };
+  await syncCacheDirectory(stage, stageIdentity);
+  await syncCacheDirectory(claimsRoot);
+  await rename(stagedOwner, path);
+  await syncCacheDirectory(claimsRoot);
+  await syncCacheDirectory(stage, stageIdentity);
+  await verifyClaim(path, owner);
+  return { owner, path: stage, identity: stageIdentity, ref, refIdentity, markers };
 }
 
 /** @param {Awaited<ReturnType<typeof stageClaim>>} stage @param {string} claimsRoot */
-async function discardStagedClaim({ owner, ref, refIdentity, markers }, claimsRoot) {
+async function discardStagedClaim({ owner, path, identity, ref, refIdentity, markers }, claimsRoot) {
   await verifyClaim(owner.path, owner);
+  await verifyDirectory(path, identity);
   await verifyDirectory(ref, refIdentity);
+  const namespace = basename(owner.path);
+  const stagedOwner = join(path, namespace);
+  await rename(owner.path, stagedOwner);
+  await syncCacheDirectory(claimsRoot);
+  await syncCacheDirectory(path, identity);
+  await rmdir(join(stagedOwner, ".cw-next"));
+  await rmdir(join(stagedOwner, namespace));
+  await rmdir(stagedOwner);
   for (const marker of markers) await rmdir(join(ref, marker));
   await rmdir(ref);
-  await rmdir(join(owner.path, ".cw-next"));
-  await rmdir(join(owner.path, namespaceOf(owner)));
-  await rmdir(owner.path);
+  await rmdir(path);
   await syncCacheDirectory(claimsRoot);
-}
-
-/** @param {{path:string}} claim */
-export function namespaceOf(claim) {
-  return claim.path.slice(claim.path.lastIndexOf("/") + 1);
 }
 
 /** @param {string} claimsRoot @param {string} path @param {ClaimOwner} owner */
 export async function retireOwner(claimsRoot, path, owner) {
-  const retired = join(claimsRoot, `.cw-retired-${claimFields(owner)}`);
+  const retired = retiredOwnerPath(claimsRoot, owner);
   await verifyClaim(path, owner);
   await rename(path, retired);
   await syncCacheDirectory(claimsRoot);
   return retired;
 }
+
+/** @param {string} claimsRoot @param {ClaimOwner} owner */
+export const retiredOwnerPath = (claimsRoot, owner) => join(claimsRoot, `.cw-retired-${claimFields(owner)}`);

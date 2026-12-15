@@ -213,10 +213,10 @@ if (process.argv[2] === "--boundary-worker" && process.send) {
             return replaceBoardArtFile(tx, selector.action.target, Buffer.from(selector.action.bytesBase64, "base64"));
           }
         : () => "boundary-complete";
-    await withBoardArtTransaction({ canonicalOrigin: "https://example.test", path: rootPath }, callback, {
+    const value = await withBoardArtTransaction({ canonicalOrigin: "https://example.test", path: rootPath }, callback, {
       testHooks: { onBoundary: waitAtBoundary },
     });
-    process.send?.({ type: "finished" });
+    process.send?.({ type: "finished", value });
   } catch (error) {
     process.send?.({ type: "failed", message: String(error) });
     process.exitCode = 1;

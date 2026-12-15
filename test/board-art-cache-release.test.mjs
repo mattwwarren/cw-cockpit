@@ -68,14 +68,22 @@ test("post-unlink failure retries against the same parent and file evidence", as
     };
   });
   await assert.rejects(
-    withBoardArtTransaction(root, async (tx) => tx.remove(await tx.openParent(""), "retry.bin", evidence), {
-      testHooks: {
-        onBoundary(event) {
-          if (event.phase === "durable-removal" && event.boundary === "after-unlink")
-            throw new Error("stop after unlink");
+    withBoardArtTransaction(
+      root,
+      async (tx) => {
+        const parent = await tx.openParent("");
+        await assert.rejects(tx.remove(parent, "retry.bin", evidence), { reason: "storage" });
+        assert.throws(() => replaceBoardArtFile(tx, "other.bin", Buffer.from("new")), { reason: "invalid-input" });
+      },
+      {
+        testHooks: {
+          onBoundary(event) {
+            if (event.phase === "durable-removal" && event.boundary === "after-unlink")
+              throw new Error("stop after unlink");
+          },
         },
       },
-    }),
+    ),
     (/** @type {any} */ error) => error.reason === "storage",
   );
   assert.equal(existsSync(join(root.path, "retry.bin")), false);

@@ -24,6 +24,9 @@ const CLEANUP_NAME =
 /** @typedef {import('./board-art-cache-fs.mjs').Identity} Identity */
 /** @typedef {{pid:number,token:string,identity:Identity}} Owner */
 
+/** @param {string} name */
+export const scratchName = (name) => /^\.cw-scratch-[a-f0-9]{24}$/.exec(name)?.[0] === name;
+
 /** @param {string} path */
 async function privateDirectory(path) {
   const identity = identityOf(await lstat(path, { bigint: true }));

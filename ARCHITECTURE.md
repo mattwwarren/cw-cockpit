@@ -313,3 +313,20 @@ These holes are accepted and recorded. They are not permission to exploit them.
   `core/`; it needs a ticket, not a drive-by. `pane-move.js`, `move-menu.js` and `pane-drag.js` import
   cycle members but nothing in the cycle imports them (only `app.js` does), so they do not grow it.
 - `public/` and the tests are checked by baseline (non-strict) `tsc` only; strict typing is tracked in #4.
+
+## §7 Principles
+
+Use these rules when reviewing a feature plan.
+- Keep server behaviour in root `*.mjs` modules. Check them with strict TypeScript
+  and cover the behaviour with a Node test. See [Where new code goes](#where-new-code-goes).
+- Keep pure logic in `public/lib/` importable from Node. Each layer imports only
+  itself and the layers to its left in the [front-end module map](#front-end-module-map).
+
+## §8 Anti-patterns
+
+- Putting secrets under `public/` exposes them to every token holder.
+  See [Where new code goes](#where-new-code-goes).
+- Reading the DOM or shared application state from `public/lib/` breaks the
+  [layer boundary](#front-end-module-map).
+- Adding a module to the existing import cycle grows a known exception.
+  See [Known gaps in the gates](#known-gaps-in-the-gates).

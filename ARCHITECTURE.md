@@ -317,7 +317,6 @@ These holes are accepted and recorded. They are not permission to exploit them.
 ## §7 Principles
 
 Use these rules when reviewing a feature plan.
-
 - Keep server behaviour in root `*.mjs` modules. Check them with strict TypeScript
   and cover the behaviour with a Node test. See [Where new code goes](#where-new-code-goes).
 - Keep pure logic in `public/lib/` importable from Node. Each layer imports only

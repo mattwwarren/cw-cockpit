@@ -86,12 +86,6 @@ function bodyPose(moment, at, target) {
     spriteTo,
     flash,
     reveal,
-    ringFrom: moment.ringFrom ?? moment.condition ?? CONDITIONS.CONTENT,
-    ringTo: moment.ringTo ?? moment.condition ?? CONDITIONS.CONTENT,
-    ringColorT: moment.pulse ? p : 1,
-    ringBurst: moment.pulse
-      ? PULSE_BURST_MAX * (p < PULSE_BURST_PEAK_AT ? p / PULSE_BURST_PEAK_AT : (1 - p) / (1 - PULSE_BURST_PEAK_AT))
-      : 0,
     ringOverride: moment.kind === MOMENT_KIND.DEVOLVE && at < moment.at + RING_OVERRIDE ? CONDITIONS.CRITICAL : null,
     visible: px > 0,
   };
@@ -111,39 +105,34 @@ export function samplePulse(moment, at) {
     ringColorT: p,
     ringBurst:
       PULSE_BURST_MAX * (p < PULSE_BURST_PEAK_AT ? p / PULSE_BURST_PEAK_AT : (1 - p) / (1 - PULSE_BURST_PEAK_AT)),
-    ringOverride: null,
   };
 }
 
 export function makePose(identity, body, pulse, placement, ticket) {
-  if (!body && !pulse) return null;
-  if (!body && !placement) return null;
+  if (!body && (!pulse || !placement)) return null;
   const condition = ticket?.condition ?? CONDITIONS.CONTENT;
-  if (!body)
-    return {
-      ...identity,
-      kind: MOMENT_KIND.PULSE,
-      x: placement.x,
-      y: placement.y,
-      px: placement.px,
-      spriteFrom: placement.tier,
-      spriteTo: placement.tier,
-      flash: 0,
-      reveal: 1,
-      ringFrom: pulse?.ringFrom ?? condition,
-      ringTo: pulse?.ringTo ?? condition,
-      ringColorT: pulse?.ringColorT ?? 1,
-      ringBurst: pulse?.ringBurst ?? 0,
-      ringOverride: pulse?.ringOverride ?? null,
-      visible: true,
-    };
+  const {
+    ringOverride = null,
+    visible = true,
+    ...bodyFields
+  } = body ?? {
+    ...identity,
+    kind: MOMENT_KIND.PULSE,
+    x: placement.x,
+    y: placement.y,
+    px: placement.px,
+    spriteFrom: placement.tier,
+    spriteTo: placement.tier,
+    flash: 0,
+    reveal: 1,
+  };
   return {
-    ...body,
-    ...(pulse ?? {}),
+    ...bodyFields,
     ringFrom: pulse?.ringFrom ?? condition,
     ringTo: pulse?.ringTo ?? condition,
     ringColorT: pulse?.ringColorT ?? 1,
     ringBurst: pulse?.ringBurst ?? 0,
-    ringOverride: pulse?.ringOverride ?? body.ringOverride,
+    ringOverride,
+    visible,
   };
 }

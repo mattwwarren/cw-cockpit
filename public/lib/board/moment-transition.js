@@ -2,7 +2,7 @@ import { EVENT_TYPE } from "./diff.js";
 import { COMPLETED, renderTier } from "./evolution.js";
 import { identityOf } from "./identity.js";
 import { FIELD, tallyAnchor } from "./layout.js";
-import { CONDITIONS, MOMENT_KIND } from "./moment-model.js";
+import { MOMENT_KIND } from "./moment-model.js";
 import { sampleBody } from "./moment-pose.js";
 
 const geometry = ({ x, y, px }) => ({ x, y, px });
@@ -11,7 +11,6 @@ export function makeBody(event, transition, at, prior, placement, active) {
   const common = {
     ...identityOf(event),
     at,
-    condition: currentTicket?.condition ?? CONDITIONS.CONTENT,
     releaseAt: null,
   };
   if (event.type === EVENT_TYPE.DEPARTED) {
@@ -69,7 +68,6 @@ export function backlogBody(kind, ticket, at, prior, active) {
     frozenTarget: folding ? anchor : undefined,
     spriteFrom,
     spriteTo: folding ? spriteFrom : tier,
-    condition: ticket.condition,
     releaseAt: null,
   };
 }

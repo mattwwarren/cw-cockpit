@@ -74,6 +74,10 @@ function overflowReplay() {
       sequence += 1;
       return step.advance({ requestOrdinal: sequence, board: board({ sequence, tickets }) }).frame;
     },
+    sample(at) {
+      time.set(at);
+      return step.sample();
+    },
   };
 }
 
@@ -133,6 +137,40 @@ test("an overflow HATCH uses the opening slot as its origin and keeps its elapse
   const moved = repacked.poses.get(key);
   const progress = 0.875 / 1.2;
   assert.deepEqual([moved.x, moved.y, moved.px], [placement.x, placement.y, roundEven(placement.px * progress)]);
+});
+
+test("a placed HATCH resumes from its sampled pose when a slot reopens", () => {
+  const { key, fillers, poll, sample } = overflowReplay();
+  const arriving = ticket({ ticketId: "Z" });
+  poll(0, fillers.slice(1));
+  const initial = poll(1, [...fillers.slice(1), arriving]);
+  const origin = initial.placements.find((p) => p.key === key);
+  assert.ok(origin);
+  assert.equal(poll(1.125, [...fillers, arriving]).overflow[0]?.key, key);
+
+  const reopenAt = 1.25;
+  const expiresAt = 2.2;
+  const before = sample(reopenAt).poses.get(key);
+  assert.equal(before.kind, "hatch");
+  assert.ok(before.flash > 0);
+  const restored = poll(reopenAt, [...fillers.slice(10), arriving]);
+  const target = restored.placements.find((p) => p.key === key);
+  assert.notEqual(target.x, origin.x);
+  assert.deepEqual(restored.poses.get(key), before);
+
+  const movingAt = 1.75;
+  const moving = sample(movingAt).poses.get(key);
+  const travel = (movingAt - reopenAt) / (expiresAt - reopenAt);
+  assert.deepEqual(
+    [moving.x, moving.y, moving.px, moving.flash],
+    [
+      roundEven(before.x + (target.x - before.x) * travel),
+      roundEven(before.y + (target.y - before.y) * travel),
+      roundEven(before.px + (target.px - before.px) * travel),
+      0,
+    ],
+  );
+  assert.equal(sample(expiresAt).poses.get(key), undefined);
 });
 
 test("a HATCH remains continuous when its placement changes size", () => {

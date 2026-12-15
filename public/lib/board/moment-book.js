@@ -69,7 +69,7 @@ export function createMomentBook() {
       if (active?.needsHatchOrigin && placement) {
         active.from = { x: placement.x, y: placement.y, px: 0 };
         active.needsHatchOrigin = false;
-      } else if (active?.kind === MOMENT_KIND.HATCH && repacked) {
+      } else if (active?.kind === MOMENT_KIND.HATCH && placement && (!prior || repacked)) {
         const { x, y, px } = sampleBody(active, at, prior);
         active.hatchMove = { x, y, px, at };
       }
@@ -85,7 +85,6 @@ export function createMomentBook() {
           from: { x: prior.x, y: prior.y, px: prior.px },
           spriteFrom: prior.tier,
           spriteTo: placement.tier,
-          condition: row.condition,
           releaseAt: null,
         });
       }

@@ -36,23 +36,25 @@ export const scratchName = (name) => /^\.cw-scratch-[a-f0-9]{24}$/.exec(name)?.[
 const evidenceId = ({ pid, token, identity }, unit) =>
   `${pid}.${token}.${identity.dev}.${identity.ino}.${unit.dev}.${unit.ino}`;
 
-/** @param {Parent} origin */
-async function evidenceNames(origin) {
+/** @param {Parent} origin @param {boolean} [checkStages] */
+async function evidenceNames(origin, checkStages = false) {
   await verifyParentHandle(origin);
-  const names = (await directoryNames(origin.path, 4096)).filter(
-    (name) => name === ACTIVE || name === RETIRING || name.startsWith(CLEANUP),
-  );
+  const entries = await directoryNames(origin.path, 4096);
+  const names = entries.filter((name) => name === ACTIVE || name === RETIRING || name.startsWith(CLEANUP));
   await verifyParentHandle(origin);
+  if (checkStages && entries.some((name) => name.startsWith(STAGE) && parseEvidenceId(name.slice(STAGE.length))))
+    throw cacheError("storage", "unpublished replacement intent remains");
   if (names.length > 1) throw cacheError("storage", "ambiguous replacement evidence");
   return names[0];
 }
 
 /** @param {Parent} origin */
 export async function discoverEvidence(origin) {
-  const name = await evidenceNames(origin);
+  const name = await evidenceNames(origin, true);
   if (name) return name;
   await syncParent(origin, "evidence-absence");
-  if (await evidenceNames(origin)) throw cacheError("storage", "replacement evidence appeared during absence check");
+  if (await evidenceNames(origin, true))
+    throw cacheError("storage", "replacement evidence appeared during absence check");
   return null;
 }
 
@@ -158,18 +160,20 @@ export async function finishCleanup(origin, name, identity) {
   await syncParent(origin, "evidence-cleanup");
   if ((await evidenceNames(origin)) !== name) throw cacheError("storage", "replacement cleanup changed");
   await syncCacheDirectory(cleanup, identity);
-  const entries = await directoryNames(cleanup, 81);
-  for (const entry of entries) {
+  const markers = new Map();
+  for (const entry of await directoryNames(cleanup, 81)) {
     if (!INTENT.test(entry) && !BINDING.test(entry)) throw cacheError("storage", "unknown replacement cleanup entry");
-    await existingDirectory(join(cleanup, entry));
+    markers.set(entry, await existingDirectory(join(cleanup, entry)));
   }
-  for (const entry of entries) {
+  for (const [entry, markerIdentity] of markers) {
     await verifyParentHandle(origin);
     await verifyDirectory(cleanup, identity);
+    await verifyDirectory(join(cleanup, entry), markerIdentity);
     await rmdir(join(cleanup, entry));
     await cacheBoundary(origin._hooks, "evidence-retirement", "after-marker-unlink", entry, identity);
     await syncCacheDirectory(cleanup, identity);
   }
+  await verifyParentHandle(origin);
   await verifyDirectory(cleanup, identity);
   await rmdir(cleanup);
   await cacheBoundary(origin._hooks, "evidence-retirement", "after-cleanup-unlink", cleanup, identity);

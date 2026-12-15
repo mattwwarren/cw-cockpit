@@ -4,7 +4,7 @@ import {
   confirmRelease,
   existingDirectory,
   pidDead,
-  retireOwner,
+  retiredOwnerPath,
   verifyClaim,
   verifyDirectory,
 } from "./board-art-cache-claims.mjs";
@@ -33,7 +33,12 @@ import {
   retireIntent,
   scratchName,
 } from "./board-art-cache-intent.mjs";
-import { optionalDirectory, verifyDirectoryChain } from "./board-art-cache-root.mjs";
+import {
+  decodeStageIdentities,
+  moveVerifiedDirectory,
+  optionalDirectory,
+  verifyDirectoryChain,
+} from "./board-art-cache-root.mjs";
 import { isHash, MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
 
 /** @param {any} state @param {import('./board-art-cache-fs.mjs').ReadResult} file */
@@ -238,81 +243,103 @@ async function removeDirectories(known, hooks) {
 export async function discardDeadClaimStages(claimsRoot, names, hooks) {
   const claimsIdentity = await existingDirectory(claimsRoot);
   for (const stageName of names) {
-    const match = /^\.cw-stage-([1-9]\d*)\.([a-f0-9]{32})$/.exec(stageName);
+    const match = /^\.cw-stage-([1-9]\d*)\.([a-f0-9]{32})\.([A-Za-z0-9_-]{128,150})$/.exec(stageName);
     if (match?.[0] !== stageName) continue;
     const pid = Number(match[1]);
     if (!Number.isSafeInteger(pid)) throw cacheError("storage", "invalid staged claim PID");
+    if (!pidDead(pid)) continue;
+    const [identity, ownerIdentity, markerIdentity, slotIdentity, refIdentity, refMarker, fromMarker] =
+      decodeStageIdentities(match[3]);
     const stage = join(claimsRoot, stageName);
-    const identity = await optionalDirectory(stage);
-    if (!identity || !pidDead(pid)) continue;
+    if (!(await optionalDirectory(stage, identity))) continue;
     const known = new Map([
       [claimsRoot, claimsIdentity],
       [stage, identity],
     ]);
-    if (!(await optionalDirectory(stage, identity))) continue;
     await verifyDirectoryChain(stage, known);
     await syncCacheDirectory(claimsRoot, claimsIdentity);
     await syncCacheDirectory(stage, identity);
     const token = match[2];
     const namespace = `.cw-owner-${pid}.${token}`;
-    const entries = await directoryNames(stage, 2);
-    for (const entry of entries) {
+    const owner = { path: join(claimsRoot, namespace), pid, token, identity: ownerIdentity };
+    const exact = `.cw-ref-${pid}.${token}.${ownerIdentity.dev}.${ownerIdentity.ino}`;
+    const ownerMarkers = new Map([
+      [namespace, markerIdentity],
+      [".cw-next", slotIdentity],
+    ]);
+    for (const entry of await directoryNames(stage, 2)) {
       if (entry !== namespace && entry !== ".cw-ref") throw cacheError("storage", "unexpected claim staging entry");
       const directory = join(stage, entry);
-      known.set(directory, await existingDirectory(directory));
-      if (entry === namespace) {
-        for (const marker of await directoryNames(directory, 2)) {
-          if (marker !== ".cw-next" && marker !== namespace)
-            throw cacheError("storage", "invalid unpublished claim marker");
-          const path = join(directory, marker);
-          known.set(path, await existingDirectory(path));
-        }
-      } else {
-        const markers = await readReference(directory, known);
-        await retireUnpublishedOwner(claimsRoot, namespace, pid, token, directory, markers, known, hooks);
+      const expected = entry === namespace ? ownerIdentity : refIdentity;
+      await verifyDirectory(directory, expected);
+      known.set(directory, expected);
+      for (const marker of await directoryNames(directory, 2)) {
+        const from = /^\.cw-from-[1-9]\d*\.[a-f0-9]{32}\.[0-9]{1,40}\.[0-9]{1,40}$/.exec(marker)?.[0] === marker;
+        const refProof = from ? fromMarker : marker === exact ? refMarker : undefined;
+        const markerProof = entry === namespace ? ownerMarkers.get(marker) : refProof;
+        if (!markerProof) throw cacheError("storage", "unexpected claim staging marker");
+        const path = join(directory, marker);
+        await verifyDirectory(path, markerProof);
+        known.set(path, markerProof);
       }
     }
+    const ref = join(stage, ".cw-ref");
+    if (known.has(ref)) await retireUnpublishedOwner(claimsRoot, owner, ownerMarkers, known, hooks);
     await removeDirectories(known, hooks);
     await cacheBoundary(hooks, "claim-stage-retirement", "after-parent-sync", claimsRoot, claimsIdentity);
     await verifyDirectory(claimsRoot, claimsIdentity);
   }
 }
 
-/** @param {string} claimsRoot @param {string} namespace @param {number} pid @param {string} token
- * @param {string} ref @param {string[]} markers @param {Map<string,Identity>} stage @param {Hooks} [hooks]
+/** @param {string} claimsRoot @param {import('./board-art-cache-claims.mjs').ClaimOwner} owner
+ * @param {Map<string,Identity>} markers @param {Map<string,Identity>} stage @param {Hooks} [hooks]
  */
-async function retireUnpublishedOwner(claimsRoot, namespace, pid, token, ref, markers, stage, hooks) {
-  const path = join(claimsRoot, namespace);
-  const identity = await optionalDirectory(path);
-  if (!identity) return;
-  const owner = await verifyClaim(path, { pid, token, identity });
-  const slot = join(path, ".cw-next");
-  const ownerMarker = join(path, namespace);
+async function retireUnpublishedOwner(claimsRoot, owner, markers, stage, hooks) {
+  const { path, identity } = owner;
+  const claimsIdentity = /** @type {Identity} */ (stage.get(claimsRoot));
+  const retired = retiredOwnerPath(claimsRoot, owner);
+  let location = retired;
+  if (await optionalDirectory(path, identity)) location = path;
+  else await syncCacheDirectory(claimsRoot, claimsIdentity);
+  if (!(await optionalDirectory(location, identity))) return;
   const known = new Map([
-    [claimsRoot, /** @type {Identity} */ (stage.get(claimsRoot))],
-    [path, identity],
-    [ownerMarker, await existingDirectory(ownerMarker)],
-    [slot, await existingDirectory(slot)],
+    [claimsRoot, claimsIdentity],
+    [location, identity],
   ]);
-  // The reference survives in the stage only if publication never installed it.
-  const exact = `.cw-ref-${pid}.${token}.${identity.dev}.${identity.ino}`;
-  if (
-    (await optionalDirectory(join(dirname(ref), namespace))) ||
-    !markers.includes(exact) ||
-    owner.releaseIdentity ||
-    (await directoryNames(slot, 1)).length ||
-    (await directoryNames(path, 2)).length !== 2
-  )
-    throw cacheError("storage", "ambiguous unpublished claim");
-  await cacheBoundary(hooks, "claim-stage-retirement", "before-owner-retirement", path, identity);
-  await verifyDirectoryChain(join(ref, exact), stage);
-  for (const directory of known.keys()) await verifyDirectoryChain(directory, known);
-  const retired = await retireOwner(claimsRoot, path, { ...owner, path });
-  const moved = new Map(
-    [...known].map(([directory, id]) => [
-      directory === claimsRoot ? directory : retired + directory.slice(path.length),
-      id,
+  for (const entry of await directoryNames(location, 2)) {
+    const proof = markers.get(entry);
+    if (!proof) throw cacheError("storage", "unexpected unpublished owner marker");
+    const marker = join(location, entry);
+    await verifyDirectory(marker, proof);
+    known.set(marker, proof);
+  }
+  if (location === path) {
+    // The reference directory remains in the stage only when publication never installed it.
+    await verifyClaim(path, owner);
+    if ((await directoryNames(join(path, ".cw-next"), 1)).length || known.size !== 4)
+      throw cacheError("storage", "ambiguous unpublished claim");
+    await cacheBoundary(hooks, "claim-stage-retirement", "before-owner-retirement", path, identity);
+    for (const directory of stage.keys()) await verifyDirectoryChain(directory, stage);
+    await moveVerifiedDirectory(path, retired, known);
+    await syncCacheDirectory(claimsRoot, claimsIdentity);
+  }
+  await syncCacheDirectory(retired, identity);
+  await removeDirectories(known, hooks);
+}
+
+/** @param {string} claimsRoot @param {string} path @param {import("./board-art-cache-claims.mjs").ClaimOwner} owner */
+export async function retireOwner(claimsRoot, path, owner) {
+  const retired = retiredOwnerPath(claimsRoot, owner);
+  const claimsIdentity = await existingDirectory(claimsRoot);
+  await verifyClaim(path, owner);
+  await moveVerifiedDirectory(
+    path,
+    retired,
+    new Map([
+      [claimsRoot, claimsIdentity],
+      [path, owner.identity],
     ]),
   );
-  await removeDirectories(moved, hooks);
+  await syncCacheDirectory(claimsRoot, claimsIdentity);
+  return retired;
 }

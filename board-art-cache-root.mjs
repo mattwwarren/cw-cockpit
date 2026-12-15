@@ -1,4 +1,4 @@
-import { lstat, opendir } from "node:fs/promises";
+import { lstat, opendir, rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { sha256 } from "./board-art-contract.mjs";
@@ -52,6 +52,45 @@ export async function verifyDirectoryChain(path, directories) {
   for (let current = path; directories.has(current); current = dirname(current)) chain.push(current);
   for (const current of chain.reverse())
     await verifyDirectory(current, /** @type {Identity} */ (directories.get(current)));
+}
+
+/** @param {string} from @param {string} to @param {Map<string,Identity>} entries */
+export async function moveVerifiedDirectory(from, to, entries) {
+  await verifyDirectoryChain(dirname(to), entries);
+  const owned = [...entries].filter(([path]) => path === from || path.startsWith(`${from}/`));
+  for (const [path] of owned) await verifyDirectoryChain(path, entries);
+  if (await optionalDirectory(to)) throw cacheError("storage", "cache directory move destination is occupied");
+  await rename(from, to);
+  for (const [path, identity] of owned) {
+    entries.delete(path);
+    entries.set(to + path.slice(from.length), identity);
+  }
+}
+
+/** Encode creation identities in the stage name so proof is retained until its final unlink.
+ * @param {Identity[]} identities
+ */
+export function encodeStageIdentities(identities) {
+  const bytes = Buffer.alloc(identities.length * 16);
+  for (const [index, { dev, ino }] of identities.entries()) {
+    bytes.writeBigUInt64BE(BigInt(dev), index * 16);
+    bytes.writeBigUInt64BE(BigInt(ino), index * 16 + 8);
+  }
+  return bytes.toString("base64url");
+}
+
+/** @param {string} encoded */
+export function decodeStageIdentities(encoded) {
+  const bytes = Buffer.from(encoded, "base64url");
+  if ((bytes.length !== 96 && bytes.length !== 112) || bytes.toString("base64url") !== encoded)
+    throw cacheError("storage", "invalid claim stage identity proof");
+  const identities = [];
+  for (let offset = 0; offset < bytes.length; offset += 16)
+    identities.push({
+      dev: bytes.readBigUInt64BE(offset).toString(),
+      ino: bytes.readBigUInt64BE(offset + 8).toString(),
+    });
+  return identities;
 }
 
 /** @param {string} path @param {number} limit */

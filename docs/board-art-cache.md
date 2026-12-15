@@ -69,12 +69,15 @@ successor confirms a visible `.cw-released` marker by syncing the verified
 predecessor and rechecking the marker and claim identities. An exact ESRCH
 probe followed by claim and slot rechecks also authorizes acquisition. EPERM
 and uncertain probes leave the claim in place without independent proof.
-An unpublished stage keeps its successor reference under a PID-and-token
-directory. A later owner can remove that stage after an exact ESRCH probe,
-identity rechecks, and verification that the reference was never installed.
-When staging fails locally, cleanup uses the identities captured during
-creation. A same-process retry retains those identities through cleanup
-failures and confirms each containing-directory sync.
+Before moving an unpublished owner into the claims directory, staging
+publishes a directory name that binds the PID, token, and creation identities
+of the stage and its markers. A later owner can reclaim verified entries after
+an exact ESRCH probe. The reference directory proves whether the unpublished
+owner can be retired. Cleanup checks the destination for an occupant and
+retains the stage's identity evidence through retries until the final stage
+removal. Staging failures in the same process retain the opened directory
+descriptor until its identity is captured. Cleanup uses that identity and
+confirms each containing-directory sync.
 
 After acquiring the owner and successfully reconciling cache evidence, the
 transaction syncs a complete staged anchor and atomically publishes it as a
@@ -132,7 +135,9 @@ syncs the verified origin directory. Recovery authenticates that unit against
 the originating claim and reconfirms the settled target and scratch state
 before completing this checkpoint. A second rename and origin sync publish
 the identity-bound `.cw-replacement-cleanup.*` entry. Cleanup removes
-recognized marker directories and syncs their parent after each removal.
-Success requires syncing the original origin directory and confirming that
-all evidence locations are absent. A mismatched or unexpected retirement
+recognized marker directories after rechecking their captured identities and
+syncs their parent after each removal. Success requires syncing the original
+origin directory and rescanning all evidence locations, including
+identity-bound unpublished intents. A stage found on the rescan blocks
+compaction until recovery confirms its durable retirement. A mismatched or unexpected retirement
 entry blocks callback admission.

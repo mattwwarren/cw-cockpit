@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, rename, rmdir } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, rename, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
   cacheBoundary,
@@ -11,7 +12,9 @@ import {
   syncCacheDirectory,
 } from "./board-art-cache-fs.mjs";
 import {
+  encodeStageIdentities,
   existingDirectory,
+  moveVerifiedDirectory,
   optionalDirectory,
   readOwner,
   verifyClaim,
@@ -23,7 +26,7 @@ import { errCode } from "./errors.mjs";
 export { existingDirectory, verifyClaim, verifyDirectory };
 
 const MAX_DISCOVERY = 4096;
-/** @type {Map<string,{stage:string,ownerPath:string,entries:Map<string,Identity>}>} */
+/** @type {Map<string,{stage:string,ownerPath:string,entries:Map<string,Identity>,capture?:()=>Promise<Identity>}>} */
 const pendingStages = new Map();
 const token = () => randomBytes(16).toString("hex");
 const delay = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -311,34 +314,50 @@ async function stageClaim(claimsRoot, claimsIdentity, predecessor, hooks) {
   const pid = process.pid;
   const namespace = `.cw-owner-${pid}.${ownerToken}`;
   const path = join(claimsRoot, namespace);
-  const stage = join(claimsRoot, `.cw-stage-${pid}.${ownerToken}`);
-  const stagedOwner = join(stage, namespace);
-  const ref = join(stage, ".cw-ref");
+  let stage = join(claimsRoot, `.cw-stage-building-${pid}.${ownerToken}`);
   const entries = new Map([[claimsRoot, claimsIdentity]]);
+  /** @type {{stage:string,ownerPath:string,entries:Map<string,Identity>,capture?:()=>Promise<Identity>}} */
+  const pending = { stage, ownerPath: path, entries };
   const create = async (/** @type {string} */ target) => {
     await verifyDirectoryChain(dirname(target), entries);
     await mkdir(target, { mode: 0o700 });
-    const identity = await existingDirectory(target);
-    entries.set(target, identity);
+    const handle = await open(target, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    pending.capture = async () => {
+      const identity = identityOf(await handle.stat({ bigint: true }));
+      entries.set(target, identity);
+      delete pending.capture;
+      await handle.close();
+      return identity;
+    };
+    await cacheBoundary(hooks, "claim-staging", "before-identity-read", target);
+    const identity = await pending.capture();
+    await verifyDirectory(target, identity);
     return identity;
   };
-  const stageIdentity = await create(stage);
-  pendingStages.set(claimsRoot, { stage, ownerPath: path, entries });
+  pendingStages.set(claimsRoot, pending);
   try {
+    const stageIdentity = await create(stage);
+    const stagedOwner = join(stage, namespace);
     const identity = await create(stagedOwner);
-    await create(join(stagedOwner, namespace));
-    await create(join(stagedOwner, ".cw-next"));
+    const markerIdentity = await create(join(stagedOwner, namespace));
+    const slotIdentity = await create(join(stagedOwner, ".cw-next"));
     await cacheBoundary(hooks, "claim-staging", "before-owner-sync", stage, stageIdentity);
     await verifyDirectoryChain(stagedOwner, entries);
     await syncCacheDirectory(stagedOwner, identity);
     const owner = { pid, token: ownerToken, identity, path };
+    let ref = join(stage, ".cw-ref");
     const refIdentity = await create(ref);
-    await create(join(ref, `.cw-ref-${claimFields(owner)}`));
-    if (predecessor) await create(join(ref, `.cw-from-${claimFields(predecessor)}`));
+    const referenceIdentity = await create(join(ref, `.cw-ref-${claimFields(owner)}`));
+    const proof = [stageIdentity, identity, markerIdentity, slotIdentity, refIdentity, referenceIdentity];
+    if (predecessor) proof.push(await create(join(ref, `.cw-from-${claimFields(predecessor)}`)));
     await syncCacheDirectory(ref, refIdentity);
     await syncCacheDirectory(stage, stageIdentity);
+    const sealed = join(claimsRoot, `.cw-stage-${pid}.${ownerToken}.${encodeStageIdentities(proof)}`);
+    await moveVerifiedDirectory(stage, sealed, entries);
+    pending.stage = stage = sealed;
+    ref = join(stage, ".cw-ref");
     await syncCacheDirectory(claimsRoot, claimsIdentity);
-    await moveStagedOwner(stagedOwner, path, entries);
+    await moveVerifiedDirectory(join(stage, namespace), path, entries);
     await cacheBoundary(hooks, "claim-staging", "after-owner-move", stage, stageIdentity);
     await syncCacheDirectory(claimsRoot, claimsIdentity);
     await syncCacheDirectory(stage, stageIdentity);
@@ -354,11 +373,13 @@ async function stageClaim(claimsRoot, claimsIdentity, predecessor, hooks) {
 async function discardStagedClaim(claimsRoot, hooks) {
   const pending = pendingStages.get(claimsRoot);
   if (!pending) return;
+  await pending.capture?.();
   const { entries, ownerPath, stage } = pending;
-  if (entries.has(ownerPath)) await moveStagedOwner(ownerPath, join(stage, basename(ownerPath)), entries);
+  if (entries.has(ownerPath)) await moveVerifiedDirectory(ownerPath, join(stage, basename(ownerPath)), entries);
   // A retry may find the rollback rename visible before either parent was synced.
   await syncCacheDirectory(claimsRoot, entries.get(claimsRoot));
-  if (await optionalDirectory(stage, entries.get(stage))) await syncCacheDirectory(stage, entries.get(stage));
+  if (entries.has(stage) && (await optionalDirectory(stage, entries.get(stage))))
+    await syncCacheDirectory(stage, entries.get(stage));
   for (const [path, identity] of [...entries].reverse()) {
     if (path === claimsRoot) break;
     const parent = dirname(path);
@@ -370,28 +391,6 @@ async function discardStagedClaim(claimsRoot, hooks) {
     entries.delete(path);
   }
   pendingStages.delete(claimsRoot);
-}
-
-/** @param {string} from @param {string} to @param {Map<string,Identity>} entries */
-async function moveStagedOwner(from, to, entries) {
-  await verifyDirectoryChain(dirname(to), entries);
-  if (await optionalDirectory(to)) throw cacheError("storage", "claim staging destination is occupied");
-  const owned = [...entries].filter(([path]) => path === from || path.startsWith(`${from}/`));
-  for (const [path] of owned) await verifyDirectoryChain(path, entries);
-  await rename(from, to);
-  for (const [path, identity] of owned) {
-    entries.delete(path);
-    entries.set(to + path.slice(from.length), identity);
-  }
-}
-
-/** @param {string} claimsRoot @param {string} path @param {ClaimOwner} owner */
-export async function retireOwner(claimsRoot, path, owner) {
-  const retired = retiredOwnerPath(claimsRoot, owner);
-  await verifyClaim(path, owner);
-  await rename(path, retired);
-  await syncCacheDirectory(claimsRoot);
-  return retired;
 }
 
 /** @param {string} claimsRoot @param {ClaimOwner} owner */

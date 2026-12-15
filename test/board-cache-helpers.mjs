@@ -1,5 +1,6 @@
+import assert from "node:assert/strict";
 import { fork } from "node:child_process";
-import { chmodSync, mkdirSync, realpathSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardArtRoot } from "../board-art-cache-root.mjs";
@@ -164,6 +165,25 @@ export function spawnBoundaryWorker(rootPath, selector) {
       });
     },
   };
+}
+
+/** Move the original aside and return the replacement's inode. @param {string} path @param {string} saved */
+export function substituteDirectory(path, saved) {
+  renameSync(path, saved);
+  mkdirSync(path, { mode: 0o700 });
+  return statSync(path, { bigint: true }).ino;
+}
+
+/** @param {string} rootPath @param {Parameters<typeof spawnBoundaryWorker>[1]} selector */
+export async function crashAtBoundary(rootPath, selector) {
+  const worker = spawnBoundaryWorker(rootPath, selector);
+  try {
+    const { event } = await worker.ready;
+    return event;
+  } finally {
+    await worker.reap("SIGKILL");
+    assert.throws(() => process.kill(worker.child.pid, 0), { code: "ESRCH" });
+  }
 }
 
 if (process.argv[2] === "--transaction-worker" && process.send) {

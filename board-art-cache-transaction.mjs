@@ -11,7 +11,6 @@ import {
   readAnchorRecord,
   releaseClaim,
   retiredOwnerPath,
-  retireOwner,
   verifyClaim,
   verifyDirectory,
 } from "./board-art-cache-claims.mjs";
@@ -29,7 +28,12 @@ import {
   syncCacheDirectory,
   verifyParentPath,
 } from "./board-art-cache-fs.mjs";
-import { discardDeadClaimStages, finishRetiredOwner, reconcileBoardArt } from "./board-art-cache-recovery.mjs";
+import {
+  discardDeadClaimStages,
+  finishRetiredOwner,
+  reconcileBoardArt,
+  retireOwner,
+} from "./board-art-cache-recovery.mjs";
 import { optionalDirectory } from "./board-art-cache-root.mjs";
 import { errCode } from "./errors.mjs";
 
@@ -102,6 +106,8 @@ async function compactClaimHistory(origin, claim, hooks) {
   if (!observed || observed.path !== anchorPath || !sameIdentity(observed.owner.identity, claim.identity))
     throw cacheError("storage", "transaction anchor publication did not persist");
 
+  // A dead stage retains creation identities for its unpublished owner through retirement.
+  await discardDeadClaimStages(claimsRoot, await directoryNames(claimsRoot, MAX_DISCOVERY), hooks);
   const names = await directoryNames(claimsRoot, MAX_DISCOVERY);
   for (const name of names) {
     if (!/^\.cw-anchor-\d{20}$/.test(name) || name === anchorName) continue;
@@ -151,7 +157,6 @@ async function compactClaimHistory(origin, claim, hooks) {
     };
     if (await confirmRelease(old)) await finishRetiredOwner(claimsRoot, await retireOwner(claimsRoot, path, old));
   }
-  await discardDeadClaimStages(claimsRoot, names, hooks);
 }
 
 /** @param {string} claimsRoot @param {string} path @param {import('./board-art-cache-fs.mjs').Identity} identity */

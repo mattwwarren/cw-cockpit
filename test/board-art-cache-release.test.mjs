@@ -250,7 +250,7 @@ test("a confirmed release succeeds even if pin cleanup must be retried", async (
   });
 });
 
-for (const boundary of ["before-owner-sync", "after-owner-move"]) {
+for (const boundary of ["before-identity-read", "before-owner-sync", "after-owner-move"]) {
   test(`a live process reclaims its failed claim stage at ${boundary}`, async () => {
     const { root } = dirs.fresh();
     let stage;
@@ -261,7 +261,7 @@ for (const boundary of ["before-owner-sync", "after-owner-move"]) {
           onBoundary(event) {
             if (event.phase === "claim-staging" && event.boundary === boundary) {
               stage = event.target;
-              throw new Error("staging sync failed");
+              throw new Error("claim staging failed");
             }
             if (event.phase === "claim-stage-retirement" && event.boundary === "before-remove") {
               throw new Error("cleanup failed");
@@ -272,10 +272,9 @@ for (const boundary of ["before-owner-sync", "after-owner-move"]) {
       { reason: "storage" },
     );
     assert.ok(stage && existsSync(stage));
-    const namespace = stage.replace(".cw-stage-", ".cw-owner-");
     await withBoardArtTransaction(root, () => {
       assert.equal(existsSync(stage), false);
-      assert.equal(existsSync(namespace), false);
+      assert.equal(readdirSync(claims).filter((name) => name.startsWith(".cw-owner-")).length, 1);
       assert.ok(readdirSync(claims).every((name) => !name.startsWith(".cw-stage-")));
     });
   });

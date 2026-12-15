@@ -19,7 +19,13 @@ import { readIntent } from "../board-art-cache-intent.mjs";
 import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { boardArtRoot } from "../board-art-cache-root.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
-import { deferred, spawnBoundaryWorker, useBoardCacheDirs } from "./board-cache-helpers.mjs";
+import {
+  crashAtBoundary,
+  deferred,
+  spawnBoundaryWorker,
+  substituteDirectory,
+  useBoardCacheDirs,
+} from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
 
@@ -57,13 +63,9 @@ test("a dead contender's unpublished stage is durably reclaimed", async () => {
       (name) => name.includes("stage") || name.startsWith(`.cw-owner-${worker.child.pid}.`),
     );
     assert.ok(abandoned.length >= 2);
-    assert.equal(
-      await withBoardArtTransaction(root, () => {
-        assert.ok(abandoned.every((name) => existsSync(join(claims, name))));
-        return "live contender preserved";
-      }),
-      "live contender preserved",
-    );
+    await withBoardArtTransaction(root, () => {
+      assert.ok(abandoned.every((name) => existsSync(join(claims, name))));
+    });
   } finally {
     await worker.reap();
   }
@@ -78,54 +80,54 @@ test("a dead contender's unpublished stage is durably reclaimed", async () => {
     {
       testHooks: {
         onBoundary(event) {
-          if (event.phase === "claim-stage-retirement" && event.boundary === "after-parent-sync") {
-            assert.equal(event.target, claims);
-            assert.ok(abandoned.every((name) => !existsSync(join(claims, name))));
-            synced = true;
-          }
+          if (event.phase !== "claim-stage-retirement" || event.boundary !== "after-parent-sync") return;
+          assert.equal(event.target, claims);
+          synced = true;
         },
       },
     },
   );
 });
 
-test("dead-stage cleanup preserves a substituted reference marker", async () => {
-  const { root } = dirs.fresh();
-  const worker = spawnBoundaryWorker(root.path, {
-    phase: "successor-publication",
-    boundary: "before-install",
-    occurrence: 1,
-  });
-  try {
-    await worker.ready;
-  } finally {
-    await worker.reap();
-  }
-  assert.throws(() => process.kill(worker.child.pid, 0), { code: "ESRCH" });
-  let substitution;
-  await assert.rejects(
-    withBoardArtTransaction(root, () => assert.fail("substituted stage admitted"), {
-      testHooks: {
+for (const boundary of ["before-remove", "before-owner-retirement"]) {
+  test(`dead-stage cleanup preserves a foreign directory at ${boundary}`, async () => {
+    const { root } = dirs.fresh();
+    await crashAtBoundary(root.path, { phase: "successor-publication", boundary: "before-install", occurrence: 1 });
+    let path, foreign, source, original;
+    const saved = join(root.path, "saved-marker");
+    const recover = (testHooks) =>
+      withBoardArtTransaction(root, () => assert.fail("foreign stage admitted"), { testHooks });
+    await assert.rejects(
+      recover({
         onBoundary(event) {
-          if (
-            event.phase !== "claim-stage-retirement" ||
-            event.boundary !== "before-remove" ||
-            !event.target.includes("/.cw-ref/.cw-ref-")
-          )
-            return;
-          const moved = join(root.path, "saved-marker");
-          renameSync(event.target, moved);
-          mkdirSync(event.target, { mode: 0o700 });
-          substitution = { path: event.target, moved, ino: statSync(event.target, { bigint: true }).ino };
+          if (event.phase !== "claim-stage-retirement" || event.boundary !== boundary) return;
+          if (boundary === "before-remove") {
+            if (!event.target.includes("/.cw-ref/.cw-ref-")) return;
+            path = event.target;
+            foreign = substituteDirectory(path, saved);
+          } else {
+            const { dev, ino } = event.identity;
+            source = event.target;
+            original = BigInt(ino);
+            path = `${source.replace("/.cw-owner-", "/.cw-retired-")}.${dev}.${ino}`;
+            mkdirSync(path, { mode: 0o700 });
+            foreign = statSync(path, { bigint: true }).ino;
+          }
         },
-      },
-    }),
-    { reason: "storage" },
-  );
-  assert.ok(substitution);
-  assert.equal(statSync(substitution.path, { bigint: true }).ino, substitution.ino);
-  assert.ok(existsSync(substitution.moved));
-});
+      }),
+      { reason: "storage" },
+    );
+    assert.equal(statSync(path, { bigint: true }).ino, foreign);
+    if (boundary === "before-remove") {
+      assert.ok(existsSync(saved));
+      await assert.rejects(recover(), { reason: "storage" });
+      assert.equal(statSync(path, { bigint: true }).ino, foreign);
+    } else {
+      assert.equal(statSync(source, { bigint: true }).ino, original);
+      assert.ok(readdirSync(dirname(source)).some((name) => name.startsWith(".cw-stage-")));
+    }
+  });
+}
 
 test("acquisition retries the containing-directory sync for a visible cache component", async () => {
   const { root, cache } = dirs.fresh();

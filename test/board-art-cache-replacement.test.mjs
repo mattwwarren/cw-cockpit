@@ -5,39 +5,47 @@ import test from "node:test";
 import { openBoardArtParent, readBounded, removeDurably } from "../board-art-cache-fs.mjs";
 import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
-import { scopedBoundaryHooks, spawnBoundaryWorker, useBoardCacheDirs } from "./board-cache-helpers.mjs";
+import {
+  crashAtBoundary,
+  scopedBoundaryHooks,
+  substituteDirectory,
+  useBoardCacheDirs,
+} from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
 
-for (const substitute of [false, true]) {
-  test(`unpublished intent recovery ${substitute ? "preserves a substituted unit" : "retires the owned unit"}`, async () => {
+for (const mode of ["recover", "substitute", "reappear"]) {
+  test(`unpublished intent recovery with mode ${mode}`, async () => {
     const { root } = dirs.fresh();
-    const worker = spawnBoundaryWorker(root.path, {
+    const event = await crashAtBoundary(root.path, {
       phase: "intent-publication",
       boundary: "after-stage-create",
       occurrence: 1,
       action: { type: "replace", target: "unpublished.bin", bytesBase64: Buffer.from("payload").toString("base64") },
     });
-    let stage;
-    try {
-      const { event } = await worker.ready;
-      stage = event.target;
-      assert.equal(statSync(stage, { bigint: true }).ino.toString(), event.identity.ino);
-    } finally {
-      await worker.reap();
-    }
-    if (substitute) {
-      const saved = join(root.path, "saved-unit");
-      renameSync(stage, saved);
-      mkdirSync(stage, { mode: 0o700 });
-      const foreign = statSync(stage, { bigint: true }).ino;
-      const recovery = withBoardArtTransaction(root, () => assert.fail("unverified stage admitted"));
-      await assert.rejects(recovery, { reason: "storage" });
+    const stage = event.target;
+    const original = statSync(stage, { bigint: true }).ino;
+    assert.equal(original.toString(), event.identity.ino);
+    const saved = join(root.path, "saved-unit");
+    const unexpected = () => assert.fail("unverified stage admitted");
+    if (mode === "substitute") {
+      const foreign = substituteDirectory(stage, saved);
+      await assert.rejects(withBoardArtTransaction(root, unexpected), { reason: "storage" });
       assert.equal(statSync(stage, { bigint: true }).ino, foreign);
       assert.ok(existsSync(saved));
-    } else {
-      await withBoardArtTransaction(root, () => assert.equal(existsSync(stage), false));
+    } else if (mode === "reappear") {
+      renameSync(stage, saved);
+      const owner = stage.split(".cw-intent-stage-")[1].split(".").slice(0, 2).join(".");
+      const release = join(root.path, ".cw-claims", `.cw-owner-${owner}`, ".cw-released");
+      const testHooks = scopedBoundaryHooks(
+        [{ phase: "evidence-absence", boundary: "after-parent-sync", occurrence: 1 }],
+        () => renameSync(saved, stage),
+      );
+      await assert.rejects(withBoardArtTransaction(root, unexpected, { testHooks }), { reason: "storage" });
+      assert.equal(statSync(stage, { bigint: true }).ino, original);
+      assert.ok(existsSync(release));
     }
+    if (mode !== "substitute") await withBoardArtTransaction(root, () => assert.equal(existsSync(stage), false));
     assert.equal(existsSync(join(root.path, "unpublished.bin")), false);
   });
 }
@@ -126,36 +134,35 @@ test("recovery authenticates synced scratch against the private snapshot", async
   assert.notDeepEqual(bytes, expected);
 });
 
-test("retiring evidence resumes after a partial marker cleanup", async () => {
-  const { root } = dirs.fresh();
-  const expected = Buffer.from("durable replacement");
-  let interrupted = false;
-  await assert.rejects(
-    withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "retired.bin", expected), {
-      testHooks: {
-        onBoundary(event) {
-          if (event.phase === "evidence-retirement" && event.boundary === "after-marker-unlink") {
-            interrupted = true;
-            throw new Error("stop during marker cleanup");
-          }
-        },
+for (const substitute of [false, true]) {
+  test(`partial marker cleanup with substitution ${substitute}`, async () => {
+    const { root } = dirs.fresh();
+    const expected = Buffer.from("durable replacement");
+    let cleanup, foreign, marker;
+    const testHooks = scopedBoundaryHooks(
+      [{ phase: "evidence-retirement", boundary: "after-marker-unlink", occurrence: 1 }],
+      () => {
+        cleanup = join(
+          root.path,
+          readdirSync(root.path).find((name) => name.startsWith(".cw-replacement-cleanup.")),
+        );
+        if (!substitute) throw new Error("stop during marker cleanup");
+        marker = join(cleanup, readdirSync(cleanup)[0]);
+        foreign = substituteDirectory(marker, join(root.path, "saved-marker"));
       },
-    }),
-    (/** @type {any} */ error) => error.reason === "storage",
-  );
-  assert.equal(interrupted, true);
-  assert.deepEqual(readFileSync(join(root.path, "retired.bin")), expected);
-  assert.equal(
-    readdirSync(root.path).some((name) => name.startsWith(".cw-replacement-cleanup.")),
-    true,
-  );
-  await withBoardArtTransaction(root, () => undefined);
-  assert.equal(
-    readdirSync(root.path).some((name) => name.startsWith(".cw-replacement-cleanup.")),
-    false,
-  );
-  assert.deepEqual(readFileSync(join(root.path, "retired.bin")), expected);
-});
+    );
+    await assert.rejects(
+      withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "retired.bin", expected), {
+        testHooks,
+      }),
+      { reason: "storage" },
+    );
+    assert.ok(existsSync(cleanup));
+    if (substitute) assert.equal(statSync(marker, { bigint: true }).ino, foreign);
+    else await withBoardArtTransaction(root, () => assert.equal(existsSync(cleanup), false));
+    assert.deepEqual(readFileSync(join(root.path, "retired.bin")), expected);
+  });
+}
 
 test("a bound partial scratch is reconciled and blocks another mutation in its transaction", async () => {
   const { root } = dirs.fresh();
@@ -320,17 +327,9 @@ test("a crash after scratch unlink retries against the original target parent", 
     }),
     { reason: "storage" },
   );
-  const worker = spawnBoundaryWorker(root.path, { phase: "durable-removal", boundary: "after-unlink", occurrence: 1 });
-  try {
-    await worker.ready;
-    assert.equal(
-      readdirSync(root.path).some((name) => name.startsWith(".cw-scratch-")),
-      false,
-    );
-    assert.equal(existsSync(join(root.path, "replacement-active")), true);
-  } finally {
-    await worker.reap();
-  }
+  await crashAtBoundary(root.path, { phase: "durable-removal", boundary: "after-unlink", occurrence: 1 });
+  assert.ok(readdirSync(root.path).every((name) => !name.startsWith(".cw-scratch-")));
+  assert.ok(existsSync(join(root.path, "replacement-active")));
   await withBoardArtTransaction(root, () => {
     assert.equal(existsSync(join(root.path, "replacement-active")), false);
     assert.equal(readFileSync(target, "utf8"), "old");

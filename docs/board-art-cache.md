@@ -10,17 +10,19 @@ boardArtRoot(origin, env) parses the configured origin before selecting a
 cache location. Disabled and invalid origins return null. A valid origin
 returns exactly { canonicalOrigin, path }, where path is the SHA-256 of the
 canonical UTF-8 origin below cw-cockpit/board-art in the absolute XDG cache
-directory, macOS Library/Caches, or ~/.cache.
+directory. An unset, empty, or relative XDG override selects macOS
+Library/Caches or ~/.cache under an absolute home.
 
 openBoardArtParent(root, relativeParent) is standalone and creates nothing.
 It returns an opaque open parent handle, or { status: "missing" } after a
 trusted ancestor has been synced and the missing path rechecked. Missing does
 not carry a handle. The caller closes an open standalone handle. Transaction
-parents are opened through tx.openParent; the wrapper closes those handles
-after admitted work drains.
+parents are opened with openBoardArtParent(tx, relativeParent) and must already
+exist. Acquisition creates the dedicated cache directories. The wrapper closes
+transaction handles after admitted work drains.
 
-Trusted system directories belong to UID 0; ordinary user directories belong
-to the effective UID. They cannot be group or other writable. A root-owned
+Ordinary ancestors can belong to UID 0 or the effective UID and must deny
+writes by group and other users. A root-owned
 sticky temporary ancestor is accepted only when the path continues through a
 private user-owned child. Cache-owned directories use mode 0700; new files
 use 0600. Opens reject links and compare the path and opened descriptor
@@ -39,15 +41,16 @@ corrupt on-disk evidence is storage.
 
 readBounded(parent, name, maxBytes) returns a present buffer and file
 identity, including for an empty file, or a proven missing result. It checks
-the stat size before reading, caps reads, rejects special files and hard links,
-and verifies identity and size after the read.
+the stat size before reading, caps reads at the requested limit plus one overflow byte, rejects special files
+and hard links, and rechecks the opened descriptor, path and parent.
 
 Before removeDurably, capture immutable evidence containing both
 parentIdentity and the file identity; optionally bind exact content with
 { bytes, sha256 }. Reuse the same evidence after reopening the parent for a
 retry. A successful removal or already-absent result follows a sync and
-identity check of the original parent. A substituted directory is a storage
-failure.
+identity check of the original parent. A substituted directory or file is a
+storage failure. Admission snapshots the evidence, and removal rechecks the
+file after any wait at the unlink boundary.
 
 ## Transactions and replacement
 
@@ -60,26 +63,31 @@ the same origin is rejected.
 Claims are retained under `.cw-claims` in flat, private token namespaces. The
 genesis slot and each owner have one immutable `.cw-next/claim` successor
 reference. A new private owner namespace carries its full PID and random token;
-the reference binds that namespace's device and inode. A predecessor can
-advance only after a verified `.cw-released` marker or an ESRCH probe followed
-by identity and slot rechecks. EPERM and uncertain probes leave the claim in
-place. No age-based takeover is used.
+the reference binds the full identities at both ends of the handoff. A
+successor confirms a visible `.cw-released` marker by syncing the verified
+predecessor and rechecking the marker and claim identities. An exact ESRCH
+probe followed by claim and slot rechecks also authorizes acquisition. EPERM
+and uncertain probes leave the claim in place without independent proof.
 
 After acquiring the owner and successfully reconciling cache evidence, the
-transaction publishes and syncs a monotonic `.cw-anchor-*` naming that exact
-owner identity. Only then may it retire older, released owner namespaces under
-identity-bound `.cw-retired-*` names. Anchor publication precedes lineage
+transaction syncs a complete staged anchor and atomically publishes it as a
+monotonic `.cw-anchor-*` naming that exact owner identity. After publication
+is durable, the transaction moves old anchors and owner namespaces to
+identity-bound retirement names before dismantling their contents. Anchor publication precedes lineage
 removal, so a crash during compaction resumes from the newest durable anchor.
 The release proof of the anchored predecessor remains intact until the next
-transaction has reconciled its dependent evidence. A failed release retains
-the exact local claim in memory; a later same-process call retries its release
-before starting work. Reconciliation or compaction failure still attempts
+transaction has durably retired its dependent evidence. A failed release retains
+proof that work drained for the exact origin and claim. A later same-process
+call uses that proof to acquire the predecessor's regular successor slot and
+makes its release durable under the new claim before recovery. The slot rename
+establishes ownership, so individual publication failures and deadline expiry
+after the rename still require settlement. Reconciliation or compaction failure also attempts
 durable release before returning. If release also fails, the typed storage
 wrapper preserves both failures through `callbackError` and
 `finalizationError.cause`.
 
-tx.openParent, tx.read, tx.remove, tx.run, and
-replaceBoardArtFile register their work synchronously. The wrapper closes
+openBoardArtParent(tx, …), readBounded and removeDurably on a transaction
+parent, and replaceBoardArtFile register their work synchronously. The wrapper closes
 admission when the callback settles and drains every registered operation.
 When the callback fulfilled, the first rejected operation in registration
 order becomes the primary error, even if the callback caught it. A rejected
@@ -95,8 +103,9 @@ replaceBoardArtFile(tx, path, bytes, { guard }) validates and snapshots its
 input synchronously before suspension. The guard receives only the numeric
 coexisting-byte peak (oldBytes + newBytes); false declines before intent
 publication. Intent is published before exclusive scratch creation. Scratch
-identity is bound before writing, file contents are synced before same-parent
-rename, and the target parent is synced before evidence retirement. A failure
+identity is bound before writing, and the staged file is synced and verified
+against its recorded identity, length and digest before same-parent rename.
+The target parent is synced before evidence retirement. A failure
 may leave evidence for the next transaction to reconcile. Do not infer that a
 failed call left the target unchanged.
 After intent publication, a failed replacement marks the current transaction's
@@ -104,9 +113,12 @@ mutation state uncertain and rejects later replacements in that transaction.
 The next transaction authenticates and settles the intent before callback
 admission.
 
-After the target-parent sync, retirement first renames the complete evidence
-unit to an identity-bound `.cw-replacement-cleanup.*` entry and syncs the origin
-directory. Cleanup removes only recognized marker directories and syncs their
-parent after each removal. A later transaction syncs and rechecks the cleanup
-namespace before resuming interrupted retirement. A mismatched or unexpected
-retirement entry blocks callback admission.
+Retirement moves the intact evidence unit to `replacement-retiring` and
+syncs the verified origin directory. Recovery authenticates that unit against
+the originating claim and reconfirms the settled target and scratch state
+before completing this checkpoint. A second rename and origin sync publish
+the identity-bound `.cw-replacement-cleanup.*` entry. Cleanup removes
+recognized marker directories and syncs their parent after each removal.
+Success requires syncing the original origin directory and confirming that
+all evidence locations are absent. A mismatched or unexpected retirement
+entry blocks callback admission.

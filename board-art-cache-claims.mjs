@@ -1,29 +1,34 @@
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, readdir, rename, rmdir } from "node:fs/promises";
-import { join } from "node:path";
-import { cacheError, identityOf, sameIdentity, syncCacheDirectory } from "./board-art-cache-fs.mjs";
+import { lstat, mkdir, rename, rmdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import {
+  cacheBoundary,
+  cacheError,
+  directoryNames,
+  identityOf,
+  sameIdentity,
+  storageError,
+  syncCacheDirectory,
+} from "./board-art-cache-fs.mjs";
 import { errCode } from "./errors.mjs";
 
-const WAIT_MS = 10,
-  MAX_DISCOVERY = 4096;
+const MAX_DISCOVERY = 4096;
 const token = () => randomBytes(16).toString("hex");
 const delay = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function ensureDirectory(/** @type {string} */ path) {
+  const parent = dirname(path);
+  const identity = await existingDirectory(parent);
   try {
     await mkdir(path, { mode: 0o700 });
-    await syncCacheDirectory(join(path, ".."));
   } catch (error) {
     if (errCode(error) !== "EEXIST") throw error;
   }
-  const stat = await lstat(path, { bigint: true });
-  const uid = typeof process.getuid === "function" ? BigInt(process.getuid()) : stat.uid;
-  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== uid || (Number(stat.mode) & 0o777) !== 0o700)
-    throw cacheError("storage", "unsafe transaction namespace");
-  return identityOf(stat);
+  await syncCacheDirectory(parent, identity);
+  return existingDirectory(path);
 }
 export async function verifyDirectory(/** @type {string} */ path, /** @type {{dev:string,ino:string}} */ expected) {
   const stat = await lstat(path, { bigint: true });
-  const uid = typeof process.getuid === "function" ? BigInt(process.getuid()) : stat.uid;
+  const uid = BigInt(process.geteuid?.() ?? Number(stat.uid));
   if (
     !stat.isDirectory() ||
     stat.isSymbolicLink() ||
@@ -37,8 +42,8 @@ export async function readOwner(/** @type {string} */ claimPath, /** @type {{dev
   const claimStat = await lstat(claimPath, { bigint: true });
   if (!claimStat.isDirectory() || claimStat.isSymbolicLink() || !sameIdentity(identityOf(claimStat), expected))
     throw cacheError("storage", "transaction claim identity changed");
-  const entries = await readdir(claimPath);
-  if (entries.length > 3) throw cacheError("storage", "transaction claim exceeds entry bound");
+  await verifyDirectory(claimPath, expected);
+  const entries = await directoryNames(claimPath, 3);
   const owners = entries.filter((name) => /^\.cw-owner-(\d+)\.([a-f0-9]{32})$/.test(name));
   if (
     owners.length !== 1 ||
@@ -57,9 +62,10 @@ export async function readOwner(/** @type {string} */ claimPath, /** @type {{dev
     (Number(ownerStat.mode) & 0o777) !== 0o700
   )
     throw cacheError("storage", "invalid transaction owner marker");
-  let released = false;
+  let releaseIdentity = null;
   try {
-    const proof = await lstat(join(claimPath, ".cw-released"), { bigint: true });
+    const proofPath = join(claimPath, ".cw-released");
+    const proof = await lstat(proofPath, { bigint: true });
     if (
       !proof.isDirectory() ||
       proof.isSymbolicLink() ||
@@ -67,11 +73,13 @@ export async function readOwner(/** @type {string} */ claimPath, /** @type {{dev
       (Number(proof.mode) & 0o777) !== 0o700
     )
       throw cacheError("storage", "invalid transaction release proof");
-    released = true;
+    if ((await directoryNames(proofPath, 1)).length) throw cacheError("storage", "nonempty transaction release proof");
+    releaseIdentity = identityOf(proof);
+    await verifyDirectory(proofPath, releaseIdentity);
   } catch (error) {
     if (errCode(error) !== "ENOENT") throw error;
   }
-  return { pid, token: /** @type {string} */ (match?.[2]), identity: identityOf(claimStat), released };
+  return { pid, token: /** @type {string} */ (match?.[2]), identity: identityOf(claimStat), releaseIdentity };
 }
 /** @param {string} path @param {{pid:number,token:string,identity:{dev:string,ino:string}}} expected */
 export async function verifyClaim(path, expected) {
@@ -80,320 +88,295 @@ export async function verifyClaim(path, expected) {
     throw cacheError("storage", "transaction claim owner changed");
   return owner;
 }
-async function readSuccessor(/** @type {string} */ slot, /** @type {string} */ claimsRoot) {
+/** @param {ClaimOwner} owner */
+function claimFields(owner) {
+  return `${owner.pid}.${owner.token}.${owner.identity.dev}.${owner.identity.ino}`;
+}
+
+/** @param {string} slot @param {string} claimsRoot @param {ClaimOwner|null} predecessor */
+async function readSuccessor(slot, claimsRoot, predecessor) {
   const reference = join(slot, "claim");
-  const slotEntries = await readdir(slot);
-  if (slotEntries.length > 1 || slotEntries.some((name) => name !== "claim"))
-    throw cacheError("storage", "successor slot contains unexpected entries");
+  const slotEntries = await directoryNames(slot, 1);
   if (!slotEntries.length) return null;
-  let refStat;
-  try {
-    refStat = await lstat(reference, { bigint: true });
-  } catch (error) {
-    if (errCode(error) === "ENOENT") return null;
-    throw error;
-  }
-  if (!refStat.isDirectory() || refStat.isSymbolicLink() || (Number(refStat.mode) & 0o777) !== 0o700)
-    throw cacheError("storage", "invalid successor reference");
-  const entries = await readdir(reference);
-  if (entries.length !== 1) throw cacheError("storage", "malformed successor reference");
-  const match = /^\.cw-ref-(\d+)\.([a-f0-9]{32})\.([0-9]{1,40})\.([0-9]{1,40})$/.exec(entries[0]);
-  if (!match) throw cacheError("storage", "malformed successor identity");
+  if (slotEntries[0] !== "claim") throw cacheError("storage", "unexpected successor slot entry");
+  const identityAtStart = await existingDirectory(reference);
+  const entries = await directoryNames(reference, 2);
+  const entry = entries.find((name) => name.startsWith(".cw-ref-"));
+  const from = predecessor && `.cw-from-${claimFields(predecessor)}`;
+  if (!entry || entries.length !== (from ? 2 : 1) || (from && !entries.includes(from)))
+    throw cacheError("storage", "malformed successor reference");
+  for (const marker of entries) await existingDirectory(join(reference, marker));
+  const match = /^\.cw-ref-(\d+)\.([a-f0-9]{32})\.([0-9]{1,40})\.([0-9]{1,40})$/.exec(entry);
+  if (match?.[0] !== entry) throw cacheError("storage", "malformed successor identity");
   const pid = Number(match[1]);
   if (!Number.isSafeInteger(pid) || pid < 1) throw cacheError("storage", "invalid successor PID");
   const identity = { dev: match[3], ino: match[4] };
   const path = join(claimsRoot, `.cw-owner-${pid}.${match[2]}`);
   const claim = await readOwner(path, identity);
   if (claim.pid !== pid || claim.token !== match[2]) throw cacheError("storage", "successor reference mismatch");
-  const refAfter = await lstat(reference, { bigint: true });
-  if (!sameIdentity(identityOf(refStat), identityOf(refAfter)))
-    throw cacheError("storage", "successor reference changed");
+  await verifyDirectory(reference, identityAtStart);
+  if (predecessor) await verifyClaim(predecessor.path, predecessor);
   return { ...claim, path };
 }
 export async function readAnchor(/** @type {string} */ claimsRoot) {
-  const allNames = await readdir(claimsRoot);
-  if (allNames.length > MAX_DISCOVERY) throw cacheError("storage", "transaction namespace exceeds scan bound");
-  const names = allNames.filter((name) => name.startsWith(".cw-anchor-"));
-  const anchors = [];
-  for (const name of names) {
-    const match = /^\.cw-anchor-(\d{20})$/.exec(name);
-    if (!match) throw cacheError("storage", "malformed transaction anchor name");
-    const path = join(claimsRoot, name);
-    const stat = await lstat(path, { bigint: true });
-    const uid = typeof process.getuid === "function" ? process.getuid() : Number(stat.uid);
-    if (
-      !stat.isDirectory() ||
-      stat.isSymbolicLink() ||
-      Number(stat.uid) !== uid ||
-      (Number(stat.mode) & 0o777) !== 0o700
-    )
-      throw cacheError("storage", "invalid transaction anchor");
-    const entries = await readdir(path);
-    if (entries.length !== 1) throw cacheError("storage", "malformed transaction anchor");
-    const record = /^\.cw-anchor-record-(\d+)\.([a-f0-9]{32})\.([0-9]{1,40})\.([0-9]{1,40})$/.exec(entries[0]);
-    if (!record) throw cacheError("storage", "malformed transaction anchor record");
-    const sequence = Number(match[1]);
-    const pid = Number(record[1]);
-    if (!Number.isSafeInteger(sequence) || !Number.isSafeInteger(pid) || pid < 1)
-      throw cacheError("storage", "invalid transaction anchor fields");
-    const identity = { dev: record[3], ino: record[4] };
-    const ownerPath = join(claimsRoot, `.cw-owner-${pid}.${record[2]}`);
-    const recordStat = await lstat(join(path, entries[0]), { bigint: true });
-    if (
-      !recordStat.isDirectory() ||
-      recordStat.isSymbolicLink() ||
-      Number(recordStat.uid) !== uid ||
-      (Number(recordStat.mode) & 0o777) !== 0o700
-    )
-      throw cacheError("storage", "invalid transaction anchor record");
-    const after = await lstat(path, { bigint: true });
-    if (!sameIdentity(identityOf(stat), identityOf(after))) throw cacheError("storage", "transaction anchor changed");
-    anchors.push({
-      sequence,
-      ownerPath,
-      ownerIdentity: identity,
-      pid,
-      token: record[2],
-      path,
-      identity: identityOf(stat),
-    });
+  let name = await newestAnchorName(claimsRoot);
+  for (let attempt = 0; name && attempt < 8; attempt++) {
+    try {
+      return await loadAnchor(claimsRoot, name);
+    } catch (error) {
+      const latest = await newestAnchorName(claimsRoot);
+      if (!latest || latest <= name) throw error;
+      name = latest;
+    }
   }
-  anchors.sort((a, b) => b.sequence - a.sequence);
-  if (anchors.length > 1 && anchors[0].sequence === anchors[1].sequence)
-    throw cacheError("storage", "conflicting transaction anchors");
-  const newest = anchors[0];
-  if (!newest) return null;
-  const owner = await readOwner(newest.ownerPath, newest.ownerIdentity);
-  if (owner.pid !== newest.pid || owner.token !== newest.token)
-    throw cacheError("storage", "transaction anchor owner mismatch");
-  return { ...newest, owner: { ...owner, path: newest.ownerPath } };
+  if (name) throw cacheError("storage", "transaction anchor changed repeatedly");
+  return null;
+}
+
+/** @param {string} claimsRoot */
+async function newestAnchorName(claimsRoot) {
+  const names = (await directoryNames(claimsRoot, MAX_DISCOVERY)).filter((name) => name.startsWith(".cw-anchor-"));
+  if (names.some((name) => !/^\.cw-anchor-\d{20}$/.test(name)))
+    throw cacheError("storage", "malformed transaction anchor name");
+  return names.sort().at(-1);
+}
+
+/** @param {string} claimsRoot @param {string} name */
+async function loadAnchor(claimsRoot, name) {
+  const path = join(claimsRoot, name);
+  const identity = identityOf(await lstat(path, { bigint: true }));
+  const { owner, sequence } = await readAnchorRecord(path, identity, name);
+  const ownerPath = join(claimsRoot, `.cw-owner-${owner.pid}.${owner.token}`);
+  const observed = await verifyClaim(ownerPath, owner);
+  return { path, identity, sequence, owner: { ...observed, path: ownerPath } };
+}
+
+/** @param {string} path @param {Identity} identity @param {string} name */
+export async function readAnchorRecord(path, identity, name) {
+  await verifyDirectory(path, identity);
+  const entries = await directoryNames(path, 1);
+  const record = /^\.cw-anchor-record-(\d+)\.([a-f0-9]{32})\.([0-9]{1,40})\.([0-9]{1,40})$/.exec(entries[0]);
+  const sequence = Number(name.slice(".cw-anchor-".length));
+  const pid = Number(record?.[1]);
+  if (!record || !Number.isSafeInteger(sequence) || !Number.isSafeInteger(pid) || pid < 1)
+    throw cacheError("storage", "invalid transaction anchor fields");
+  const recordPath = join(path, entries[0]);
+  await verifyDirectory(recordPath, identityOf(await lstat(recordPath, { bigint: true })));
+  await verifyDirectory(path, identity);
+  return {
+    sequence,
+    entry: entries[0],
+    owner: { pid, token: record[2], identity: { dev: record[3], ino: record[4] } },
+  };
 }
 async function anchorMoved(/** @type {string} */ claimsRoot, /** @type {any} */ anchor) {
   const latest = await readAnchor(claimsRoot);
   if (!anchor) return Boolean(latest);
   return !latest || latest.path !== anchor.path || !sameIdentity(latest.identity, anchor.identity);
 }
-/** @param {string} root @param {{deadline:number,probe?:(pid:number)=>void,now:()=>number,testHooks?:{beforeRelease?:()=>Promise<void>|void,onBoundary?:(event:any)=>Promise<void>|void}}} options */
-export async function acquireClaim(root, options) {
-  /** @type {(phase:string,boundary:string,target:string,identity:{dev:string,ino:string})=>Promise<void>|void|undefined} */
-  const hit = (phase, boundary, target, identity) =>
-    options.testHooks?.onBoundary?.({ phase, boundary, target, identity, occurrence: 1 });
+/** @typedef {import('./board-art-cache-fs.mjs').Identity} Identity */
+/** @typedef {import('./board-art-cache-fs.mjs').Hooks} Hooks */
+/** @typedef {{path:string,pid:number,token:string,identity:Identity}} ClaimOwner */
+
+/** @param {ClaimOwner} owner @param {Hooks} [hooks] */
+export async function confirmRelease(owner, hooks) {
+  const observed = await verifyClaim(owner.path, owner);
+  if (!observed.releaseIdentity) return false;
+  await cacheBoundary(hooks, "release-confirmation", "before-sync", owner.path, owner.identity);
+  await syncCacheDirectory(owner.path, owner.identity);
+  const after = await verifyClaim(owner.path, owner);
+  if (!sameIdentity(observed.releaseIdentity, after.releaseIdentity))
+    throw cacheError("storage", "transaction release proof changed during sync");
+  return true;
+}
+
+/** @param {ClaimOwner} owner @param {Hooks} [hooks] */
+export async function releaseClaim(owner, hooks) {
+  await hooks?.beforeRelease?.();
+  const observed = await verifyClaim(owner.path, owner);
+  if (!observed.releaseIdentity) {
+    try {
+      await mkdir(join(owner.path, ".cw-released"), { mode: 0o700 });
+    } catch (error) {
+      if (errCode(error) !== "EEXIST") throw error;
+    }
+  }
+  await cacheBoundary(hooks, "claim-release", "before-sync", owner.path, owner.identity);
+  if (!(await confirmRelease(owner))) throw cacheError("storage", "transaction release proof is missing");
+}
+
+/** @param {ClaimOwner} owner @param {Hooks} [hooks] */
+async function mayFollow(owner, hooks) {
+  let confirmationFailure;
+  try {
+    if (await confirmRelease(owner, hooks)) return "release";
+  } catch (error) {
+    confirmationFailure = error;
+  }
+  await cacheBoundary(hooks, "claim-probe", "before", owner.path, owner.identity);
+  let dead = false;
+  try {
+    if (hooks?.probePid) hooks.probePid(owner.pid);
+    else process.kill(owner.pid, 0);
+  } catch (error) {
+    dead = errCode(error) === "ESRCH";
+  }
+  await cacheBoundary(hooks, "claim-probe", "after", owner.path, owner.identity);
+  await verifyClaim(owner.path, owner);
+  if (dead) return "dead";
+  if (confirmationFailure) throw confirmationFailure;
+  return (await confirmRelease(owner, hooks)) ? "release" : null;
+}
+
+/** @param {string} path */
+async function existingDirectory(path) {
+  const identity = identityOf(await lstat(path, { bigint: true }));
+  await verifyDirectory(path, identity);
+  return identity;
+}
+
+/** @param {number} deadline */
+export function checkAcquisitionDeadline(deadline) {
+  if (performance.now() >= deadline) throw cacheError("transaction-timeout", "transaction acquisition timed out");
+}
+
+/** @param {string} root @param {{deadline:number,testHooks?:Hooks,local?:ClaimOwner,checkRoot:()=>Promise<void>,settle:(claim:ClaimOwner)=>Promise<void>}} options */
+export async function acquireClaim(root, { deadline, testHooks, local, checkRoot, settle }) {
   const claimsRoot = join(root, ".cw-claims");
-  await ensureDirectory(claimsRoot);
+  await checkRoot();
+  const claimsIdentity = await ensureDirectory(claimsRoot);
   const genesis = join(claimsRoot, ".cw-genesis");
   await ensureDirectory(genesis);
   const genesisNext = join(genesis, ".cw-next");
   await ensureDirectory(genesisNext);
   for (;;) {
-    if (options.now() >= options.deadline) throw cacheError("transaction-timeout", "transaction acquisition timed out");
+    checkAcquisitionDeadline(deadline);
     const anchor = await readAnchor(claimsRoot);
     let predecessor = anchor?.owner ?? null;
-    let slot = predecessor ? join(predecessor.path, ".cw-next") : genesisNext;
-    let slotIdentity;
+    /** @type {ClaimOwner[]} */
+    const lineage = [];
+    let installed;
     try {
-      slotIdentity = await ensureDirectory(slot);
-    } catch (error) {
+      let slot = predecessor ? join(predecessor.path, ".cw-next") : genesisNext;
+      let slotIdentity = await existingDirectory(slot);
+      for (;;) {
+        checkAcquisitionDeadline(deadline);
+        const successor = await readSuccessor(slot, claimsRoot, predecessor);
+        if (!successor) break;
+        if (lineage.length >= MAX_DISCOVERY) throw cacheError("storage", "transaction lineage exceeds scan bound");
+        await syncCacheDirectory(slot, slotIdentity);
+        if (predecessor) lineage.push(predecessor);
+        predecessor = successor;
+        slot = join(predecessor.path, ".cw-next");
+        slotIdentity = await existingDirectory(slot);
+      }
       if (await anchorMoved(claimsRoot, anchor)) continue;
-      throw error;
-    }
-    let successor;
-    try {
-      successor = await readSuccessor(slot, claimsRoot);
-    } catch (error) {
-      if (await anchorMoved(claimsRoot, anchor)) continue;
-      throw error;
-    }
-    let stale = false;
-    while (successor) {
-      predecessor = successor;
-      slot = join(predecessor.path, ".cw-next");
-      try {
-        slotIdentity = await ensureDirectory(slot);
-      } catch (error) {
-        if (await anchorMoved(claimsRoot, anchor)) {
-          stale = true;
-          break;
-        }
-        throw error;
-      }
-      try {
-        successor = await readSuccessor(slot, claimsRoot);
-      } catch (error) {
-        if (await anchorMoved(claimsRoot, anchor)) {
-          stale = true;
-          break;
-        }
-        throw error;
-      }
-      if (!successor && anchor) {
-        const latestAnchor = await readAnchor(claimsRoot);
-        if (!latestAnchor || !sameIdentity(latestAnchor.identity, anchor.identity)) stale = true;
-      }
-      if (stale) break;
-    }
-    if (stale) continue;
-    let mayAdvance = predecessor === null;
-    if (predecessor) {
-      if (predecessor.released) mayAdvance = true;
-      else {
-        let dead = false;
-        await hit("claim-probe", "before", predecessor.path, predecessor.identity);
+      const localMatch =
+        local &&
+        predecessor &&
+        local.pid === predecessor.pid &&
+        local.token === predecessor.token &&
+        sameIdentity(local.identity, predecessor.identity);
+      const authority = predecessor && !localMatch ? await mayFollow(predecessor, testHooks) : "local-or-genesis";
+      if (authority) {
+        if (predecessor) lineage.push(predecessor);
+        const stage = await stageClaim(claimsRoot, predecessor);
         try {
-          options.probe ? options.probe(predecessor.pid) : process.kill(predecessor.pid, 0);
-        } catch (error) {
-          dead = errCode(error) === "ESRCH";
-        }
-        await hit("claim-probe", "after", predecessor.path, predecessor.identity);
-        let after;
-        try {
-          after = await verifyClaim(predecessor.path, predecessor);
-          await verifyDirectory(slot, slotIdentity);
-        } catch (error) {
+          await cacheBoundary(testHooks, "successor-publication", "before-install", slot, slotIdentity);
+          await checkRoot();
+          await verifyDirectory(claimsRoot, claimsIdentity);
           if (await anchorMoved(claimsRoot, anchor)) continue;
-          throw error;
-        }
-        const nowSuccessor = await readSuccessor(slot, claimsRoot);
-        if (nowSuccessor) continue;
-        if (after.released || dead) mayAdvance = true;
-      }
-    }
-    if (mayAdvance) {
-      const myToken = token();
-      const namespace = `.cw-owner-${process.pid}.${myToken}`;
-      const claimPath = join(claimsRoot, namespace);
-      const stage = join(claimsRoot, `.cw-stage-${process.pid}.${myToken}`);
-      const refStage = join(claimsRoot, `.cw-ref-stage-${myToken}`);
-      try {
-        if (predecessor) {
-          try {
+          if (predecessor) {
             await verifyClaim(predecessor.path, predecessor);
+            if (authority === "release" && !(await confirmRelease(predecessor)))
+              throw cacheError("storage", "predecessor release disappeared before publication");
+          }
+          await verifyDirectory(slot, slotIdentity);
+          await verifyDirectory(stage.ref, stage.refIdentity);
+          if (await readSuccessor(slot, claimsRoot, predecessor)) continue;
+          checkAcquisitionDeadline(deadline);
+          try {
+            await rename(stage.ref, join(slot, "claim"));
           } catch (error) {
-            if (await anchorMoved(claimsRoot, anchor)) continue;
+            if (errCode(error) === "EEXIST" || errCode(error) === "ENOTEMPTY") continue;
             throw error;
           }
+          installed = stage.owner;
+          await cacheBoundary(testHooks, "successor-publication", "before-sync", slot, slotIdentity);
+          await syncCacheDirectory(slot, slotIdentity);
+          await cacheBoundary(testHooks, "successor-publication", "after-sync", slot, slotIdentity);
+          await verifyDirectory(slot, slotIdentity);
+          const observed = await readSuccessor(slot, claimsRoot, predecessor);
+          if (!observed || !sameIdentity(observed.identity, installed.identity))
+            throw cacheError("storage", "published successor reference changed");
+          return { ...installed, lineage };
+        } finally {
+          if (!installed) await discardStagedClaim(stage, claimsRoot);
         }
-        await verifyDirectory(slot, slotIdentity);
-        if (await readSuccessor(slot, claimsRoot)) continue;
-        await mkdir(stage, { mode: 0o700 });
-        await mkdir(join(stage, `.cw-owner-${process.pid}.${myToken}`), { mode: 0o700 });
-        await mkdir(join(stage, ".cw-next"), { mode: 0o700 });
-        await syncCacheDirectory(stage);
-        if (options.now() >= options.deadline)
-          throw cacheError("transaction-timeout", "transaction acquisition timed out");
-        await rename(stage, claimPath);
-        await syncCacheDirectory(claimsRoot);
-        const identity = identityOf(await lstat(claimPath, { bigint: true }));
-        await mkdir(refStage, { mode: 0o700 });
-        await mkdir(join(refStage, `.cw-ref-${process.pid}.${myToken}.${identity.dev}.${identity.ino}`), {
-          mode: 0o700,
-        });
-        await syncCacheDirectory(refStage);
-        try {
-          await rename(refStage, join(slot, "claim"));
-        } catch (error) {
-          if (errCode(error) === "EEXIST") {
-            await removeReference(refStage);
-            continue;
-          }
-          throw error;
-        }
-        await syncCacheDirectory(slot);
-        await hit("successor-publication", "after-sync", slot, slotIdentity);
-        await verifyDirectory(slot, slotIdentity);
-        const observed = await readSuccessor(slot, claimsRoot);
-        if (!observed || !sameIdentity(observed.identity, identity))
-          throw cacheError("storage", "published successor reference changed");
-        const claim = makeClaim(claimPath, identity, process.pid, myToken, options);
-        return claim;
-      } catch (error) {
-        await removeReference(refStage).catch(() => {});
-        await removeStagedClaim(stage).catch(() => {});
-        if (await anchorMoved(claimsRoot, anchor)) continue;
-        if (errCode(error) === "EEXIST") continue;
-        if (errCode(error) === "BOARD_ART_CACHE_UNAVAILABLE") throw error;
-        throw cacheError("storage", "transaction claim publication failed", error);
       }
+    } catch (error) {
+      if (installed) {
+        try {
+          await settle(installed);
+        } catch (failure) {
+          throw cacheError("storage", "published claim settlement failed", failure);
+        }
+        throw storageError(error, "transaction claim publication failed");
+      }
+      if (await anchorMoved(claimsRoot, anchor)) continue;
+      throw storageError(error, "transaction acquisition failed");
     }
-    if (options.now() >= options.deadline) throw cacheError("transaction-timeout", "transaction acquisition timed out");
-    await delay(WAIT_MS);
+    await delay(10);
   }
 }
-async function removeReference(/** @type {string} */ path) {
-  for (const entry of await readdir(path)) await rmdir(join(path, entry));
-  await rmdir(path);
+
+/** @param {string} claimsRoot @param {ClaimOwner|null} predecessor */
+async function stageClaim(claimsRoot, predecessor) {
+  const ownerToken = token();
+  const pid = process.pid;
+  const namespace = `.cw-owner-${pid}.${ownerToken}`;
+  const path = join(claimsRoot, namespace);
+  const ref = join(claimsRoot, `.cw-ref-stage-${ownerToken}`);
+  const stage = join(claimsRoot, `.cw-stage-${ownerToken}`);
+  await mkdir(stage, { mode: 0o700 });
+  const identity = await existingDirectory(stage);
+  await mkdir(join(stage, namespace), { mode: 0o700 });
+  await mkdir(join(stage, ".cw-next"), { mode: 0o700 });
+  await syncCacheDirectory(stage, identity);
+  await rename(stage, path);
+  await syncCacheDirectory(claimsRoot);
+  await verifyClaim(path, { pid, token: ownerToken, identity });
+  await mkdir(ref, { mode: 0o700 });
+  const owner = { pid, token: ownerToken, identity, path };
+  const markers = [`.cw-ref-${claimFields(owner)}`];
+  if (predecessor) markers.push(`.cw-from-${claimFields(predecessor)}`);
+  for (const marker of markers) await mkdir(join(ref, marker), { mode: 0o700 });
+  const refIdentity = await existingDirectory(ref);
+  await syncCacheDirectory(ref, refIdentity);
+  return { owner, ref, refIdentity, markers };
 }
-async function removeStagedClaim(/** @type {string} */ path) {
-  for (const entry of await readdir(path)) {
-    const child = join(path, entry);
-    if (entry === ".cw-next") {
-      for (const nested of await readdir(child)) await rmdir(join(child, nested));
-      await rmdir(child);
-    } else await rmdir(child);
-  }
-  await rmdir(path);
+
+/** @param {Awaited<ReturnType<typeof stageClaim>>} stage @param {string} claimsRoot */
+async function discardStagedClaim({ owner, ref, refIdentity, markers }, claimsRoot) {
+  await verifyClaim(owner.path, owner);
+  await verifyDirectory(ref, refIdentity);
+  for (const marker of markers) await rmdir(join(ref, marker));
+  await rmdir(ref);
+  await rmdir(join(owner.path, ".cw-next"));
+  await rmdir(join(owner.path, namespaceOf(owner)));
+  await rmdir(owner.path);
+  await syncCacheDirectory(claimsRoot);
 }
-/** @param {string} path @param {{dev:string,ino:string}} identity @param {number} pid @param {string} ownerToken @param {Parameters<typeof acquireClaim>[1]} options */
-function makeClaim(path, identity, pid, ownerToken, options) {
-  let released = false;
-  return {
-    pid,
-    token: ownerToken,
-    path,
-    ownerPath: path,
-    identity,
-    async release() {
-      if (released) return;
-      await options.testHooks?.beforeRelease?.();
-      await verifyClaim(path, { pid, token: ownerToken, identity });
-      const proof = join(path, ".cw-released");
-      await syncCacheDirectory(path);
-      await verifyDirectory(path, identity);
-      try {
-        await mkdir(proof, { mode: 0o700 });
-      } catch (error) {
-        if (errCode(error) !== "EEXIST") throw error;
-      }
-      const proofStat = await lstat(proof, { bigint: true });
-      if (!proofStat.isDirectory() || proofStat.isSymbolicLink() || (Number(proofStat.mode) & 0o777) !== 0o700)
-        throw cacheError("storage", "transaction release proof changed");
-      try {
-        await syncCacheDirectory(path);
-      } catch (error) {
-        // A successor may retire this claim as soon as it sees the proof. Its
-        // compaction syncs the claim before moving it, so a missing path here
-        // means the proof has already been made durable by that successor.
-        if (errCode(error) !== "ENOENT") throw error;
-        let missing = false;
-        try {
-          await lstat(path);
-        } catch (check) {
-          if (errCode(check) !== "ENOENT") throw check;
-          missing = true;
-        }
-        if (!missing) throw error;
-      }
-      released = true;
-    },
-    async verify() {
-      const observed = await verifyClaim(path, { pid, token: ownerToken, identity });
-      return !observed.released;
-    },
-  };
-}
-export function namespaceOf(/** @type {{path:string}} */ claim) {
+
+/** @param {{path:string}} claim */
+export function namespaceOf(claim) {
   return claim.path.slice(claim.path.lastIndexOf("/") + 1);
 }
-export async function retireOwner(
-  /** @type {string} */ claimsRoot,
-  /** @type {string} */ path,
-  /** @type {any} */ owner,
-) {
-  const retired = join(
-    claimsRoot,
-    `.cw-retired-${owner.pid}.${owner.token}.${owner.identity.dev}.${owner.identity.ino}`,
-  );
+
+/** @param {string} claimsRoot @param {string} path @param {ClaimOwner} owner */
+export async function retireOwner(claimsRoot, path, owner) {
+  const retired = join(claimsRoot, `.cw-retired-${claimFields(owner)}`);
   await verifyClaim(path, owner);
-  await verifyDirectory(path, owner.identity);
   await rename(path, retired);
   await syncCacheDirectory(claimsRoot);
   return retired;

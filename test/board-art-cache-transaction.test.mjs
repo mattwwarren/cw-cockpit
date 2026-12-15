@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { openBoardArtParent, readBounded, removeDurably } from "../board-art-cache-fs.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
 import { spawnBoundaryWorker, spawnTransactionWorker, useBoardCacheDirs } from "./board-cache-helpers.mjs";
 
@@ -238,3 +240,159 @@ async function requireDirectoryNames(root) {
   const { readdir } = await import("node:fs/promises");
   return readdir(`${root}/.cw-claims`);
 }
+
+test("a visible release needs a successful predecessor sync before takeover", async () => {
+  const { root } = dirs.fresh();
+  const predecessor = spawnTransactionWorker(root.path);
+  try {
+    await predecessor.ready;
+    predecessor.continue();
+    await predecessor.finished;
+    process.kill(predecessor.child.pid, 0);
+    const claims = join(root.path, ".cw-claims");
+    const owner = readdirSync(claims).find((name) => name.startsWith(".cw-owner-"));
+    const proof = join(claims, owner, ".cw-released");
+    let faulted = false;
+    await assert.rejects(
+      withBoardArtTransaction(root, () => assert.fail("release sync failed"), {
+        testHooks: {
+          onBoundary(event) {
+            if (event.phase === "release-confirmation" && event.boundary === "before-sync") {
+              faulted = true;
+              throw new Error("injected predecessor sync failure");
+            }
+          },
+        },
+      }),
+      { reason: "storage" },
+    );
+    assert.equal(faulted, true);
+    assert.equal(existsSync(proof), true);
+    await withBoardArtTransaction(root, () => undefined);
+  } finally {
+    await predecessor.reap();
+  }
+});
+
+test("slot sync failure settles the installed successor under a live predecessor", async () => {
+  const { root } = dirs.fresh();
+  const predecessor = spawnTransactionWorker(root.path);
+  try {
+    await predecessor.ready;
+    predecessor.continue();
+    await predecessor.finished;
+    process.kill(predecessor.child.pid, 0);
+    await assert.rejects(
+      withBoardArtTransaction(root, () => assert.fail("slot sync failed"), {
+        testHooks: {
+          onBoundary(event) {
+            if (event.phase === "successor-publication" && event.boundary === "before-sync")
+              throw new Error("injected slot sync failure");
+          },
+        },
+      }),
+      { reason: "storage" },
+    );
+    const worker = spawnTransactionWorker(root.path);
+    try {
+      await worker.ready;
+      worker.continue();
+      await worker.finished;
+    } finally {
+      await worker.reap();
+    }
+  } finally {
+    await predecessor.reap();
+  }
+});
+
+for (const [phase, boundary] of [
+  ["anchor-publication", "before-rename"],
+  ["anchor-retirement", "after-rename"],
+]) {
+  test(`recovery after a child dies at ${phase} ${boundary}`, async () => {
+    const { root } = dirs.fresh();
+    await withBoardArtTransaction(root, () => undefined);
+    const worker = spawnBoundaryWorker(root.path, { phase, boundary, occurrence: 1 });
+    try {
+      await worker.ready;
+    } finally {
+      await worker.reap();
+    }
+    assert.throws(() => process.kill(worker.child.pid, 0), { code: "ESRCH" });
+    assert.equal(await withBoardArtTransaction(root, () => "recovered"), "recovered");
+    assert.equal(
+      readdirSync(join(root.path, ".cw-claims")).filter((name) => /^\.cw-anchor-\d{20}$/.test(name)).length,
+      1,
+    );
+  });
+}
+
+test("a claim delayed past the deadline after install is released without callback entry", async () => {
+  const { root } = dirs.fresh();
+  await withBoardArtTransaction(root, () => undefined);
+  let blocked = false;
+  await assert.rejects(
+    withBoardArtTransaction(root, () => assert.fail("late callback"), {
+      timeoutMs: 750,
+      testHooks: {
+        async onBoundary(event) {
+          if (event.phase === "successor-publication" && event.boundary === "after-sync") {
+            blocked = true;
+            await delay(775);
+          }
+        },
+      },
+    }),
+    { reason: "transaction-timeout" },
+  );
+  assert.equal(blocked, true);
+  await withBoardArtTransaction(root, () => undefined);
+});
+
+test("direct filesystem entry points register work and close parents in admission order", async () => {
+  const { root } = dirs.fresh();
+  mkdirSync(join(root.path, "first"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(root.path, "second"), { mode: 0o700 });
+  const order = [];
+  let releaseFirst;
+  const resume = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+  let retained;
+  let read;
+  let removed;
+  const file = join(root.path, "second", "owned.bin");
+  writeFileSync(file, "owned", { mode: 0o600 });
+  await withBoardArtTransaction(
+    root,
+    async (tx) => {
+      void openBoardArtParent(tx, "first");
+      retained = await openBoardArtParent(tx, "second");
+      const evidence = await readBounded(retained, "owned.bin", 5);
+      assert.equal(evidence.status, "present");
+      removed = removeDurably(retained, "owned.bin", {
+        parentIdentity: retained.identity,
+        identity: evidence.identity,
+      });
+      read = readBounded(retained, "missing.bin", 0);
+      releaseFirst();
+    },
+    {
+      testHooks: {
+        async onBoundary(event) {
+          if (event.phase === "parent-open" && event.target === join(root.path, "first")) await resume;
+          if (event.phase === "parent-close") order.push(event.target);
+        },
+        beforeRelease() {
+          order.push("release");
+          assert.equal(existsSync(file), false);
+        },
+      },
+    },
+  );
+  assert.deepEqual(await removed, { status: "removed" });
+  assert.deepEqual(await read, { status: "missing" });
+  assert.deepEqual(order, [join(root.path, "first"), join(root.path, "second"), "release"]);
+  await assert.rejects(readBounded(retained, "missing.bin", 0), { reason: "invalid-input" });
+});

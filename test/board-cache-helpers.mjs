@@ -1,5 +1,5 @@
 import { fork } from "node:child_process";
-import { chmodSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardArtRoot } from "../board-art-cache-root.mjs";
@@ -42,7 +42,7 @@ export function useBoardCacheDirs(prefix = "cw-board-cache-") {
   void prefix;
   return {
     fresh() {
-      const base = privateMkdir(temp.fresh());
+      const base = realpathSync(privateMkdir(temp.fresh()));
       const cache = privateMkdir(join(base, "cache"));
       return { base, cache, root: boardArtRoot("https://example.test/", { HOME: base, XDG_CACHE_HOME: cache }) };
     },
@@ -81,6 +81,7 @@ export function spawnTransactionWorker(rootPath) {
       child.once("error", reject);
     });
   const ready = waitFor("entered");
+  void ready.catch(() => {});
   const finished = waitFor("finished");
   void finished.catch(() => {});
   return {
@@ -135,6 +136,7 @@ export function spawnBoundaryWorker(rootPath, selector) {
       child.once("error", reject);
     });
   const ready = waitFor("ready");
+  void ready.catch(() => {});
   const finished = waitFor("finished");
   void finished.catch(() => {});
   return {

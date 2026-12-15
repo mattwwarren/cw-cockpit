@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { openBoardArtParent, readBounded, removeDurably } from "../board-art-cache-fs.mjs";
 import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
 import { scopedBoundaryHooks, spawnBoundaryWorker, useBoardCacheDirs } from "./board-cache-helpers.mjs";
@@ -208,4 +209,186 @@ test("invalid paths and input types fail before replacement I/O", async () => {
       (/** @type {any} */ error) => error.reason === "invalid-input",
     );
   });
+});
+
+test("a corrupted bound scratch never overwrites the old target", async () => {
+  const { root } = dirs.fresh();
+  mkdirSync(root.path, { recursive: true, mode: 0o700 });
+  const target = join(root.path, "asset.bin");
+  writeFileSync(target, "old", { mode: 0o600 });
+  const original = statSync(target).ino;
+  await assert.rejects(
+    withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "asset.bin", Buffer.from("new")), {
+      testHooks: {
+        onBoundary(event) {
+          if (event.phase !== "write-complete") return;
+          const scratch = readdirSync(root.path).find((name) => name.startsWith(".cw-scratch-"));
+          writeFileSync(join(root.path, scratch), "bad");
+        },
+      },
+    }),
+    { reason: "storage" },
+  );
+  assert.equal(readFileSync(target, "utf8"), "old");
+  assert.equal(statSync(target).ino, original);
+  assert.equal(existsSync(join(root.path, "replacement-active")), true);
+});
+
+test("removal snapshots evidence before I/O and rejects a new occupant after the unlink barrier", async () => {
+  const { root } = dirs.fresh();
+  const target = join(root.path, "owned.bin");
+  const preserved = join(root.path, "preserved.bin");
+  await assert.rejects(
+    withBoardArtTransaction(
+      root,
+      async (tx) => {
+        writeFileSync(target, "owned", { mode: 0o600 });
+        const parent = await openBoardArtParent(tx);
+        assert.ok(!("status" in parent));
+        const file = await readBounded(parent, "owned.bin", 5);
+        assert.equal(file.status, "present");
+        const expected = { parentIdentity: { ...parent.identity }, identity: { ...file.identity } };
+        const removal = removeDurably(parent, "owned.bin", expected);
+        expected.identity.ino = "0";
+        await removal;
+      },
+      {
+        testHooks: {
+          onBoundary(event) {
+            if (event.phase !== "durable-removal" || event.boundary !== "before-unlink") return;
+            renameSync(target, preserved);
+            writeFileSync(target, "foreign", { mode: 0o600 });
+          },
+        },
+      },
+    ),
+    { reason: "storage" },
+  );
+  assert.equal(readFileSync(preserved, "utf8"), "owned");
+  assert.equal(readFileSync(target, "utf8"), "foreign");
+});
+
+test("the intact retiring unit is recoverable across repeated origin sync failures", async () => {
+  const { root } = dirs.fresh();
+  const retiring = join(root.path, "replacement-retiring");
+  const options = {
+    testHooks: {
+      onBoundary(event) {
+        if (event.phase === "evidence-retirement" && event.boundary === "before-parent-sync")
+          throw new Error("stop before retirement sync");
+      },
+    },
+  };
+  await assert.rejects(
+    withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "asset.bin", Buffer.from("applied")), options),
+    { reason: "storage" },
+  );
+  const markers = readdirSync(retiring);
+  assert.ok(markers.some((name) => name.startsWith(".cw-binding-")));
+  assert.equal(existsSync(join(root.path, "replacement-active")), false);
+  const target = join(root.path, "asset.bin");
+  const original = statSync(target).ino;
+  await assert.rejects(
+    withBoardArtTransaction(root, () => assert.fail("retirement failed"), options),
+    { reason: "storage" },
+  );
+  assert.deepEqual(readdirSync(retiring), markers);
+  await withBoardArtTransaction(root, () => {
+    assert.equal(existsSync(retiring), false);
+    assert.equal(statSync(target).ino, original);
+    assert.equal(readFileSync(target, "utf8"), "applied");
+  });
+});
+
+test("a crash after scratch unlink retries against the original target parent", async () => {
+  const { root } = dirs.fresh();
+  const target = join(root.path, "asset.bin");
+  mkdirSync(root.path, { recursive: true, mode: 0o700 });
+  writeFileSync(target, "old", { mode: 0o600 });
+  const original = statSync(target).ino;
+  await assert.rejects(
+    withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "asset.bin", Buffer.from("new")), {
+      testHooks: {
+        onBoundary(event) {
+          if (event.phase === "write-complete") throw new Error("leave bound scratch");
+        },
+      },
+    }),
+    { reason: "storage" },
+  );
+  const worker = spawnBoundaryWorker(root.path, { phase: "durable-removal", boundary: "after-unlink", occurrence: 1 });
+  try {
+    await worker.ready;
+    assert.equal(
+      readdirSync(root.path).some((name) => name.startsWith(".cw-scratch-")),
+      false,
+    );
+    assert.equal(existsSync(join(root.path, "replacement-active")), true);
+  } finally {
+    await worker.reap();
+  }
+  await withBoardArtTransaction(root, () => {
+    assert.equal(existsSync(join(root.path, "replacement-active")), false);
+    assert.equal(readFileSync(target, "utf8"), "old");
+    assert.equal(statSync(target).ino, original);
+  });
+});
+
+test("cleanup evidence with a substituted claim token remains intact", async () => {
+  const { root } = dirs.fresh();
+  await assert.rejects(
+    withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "asset.bin", Buffer.from("applied")), {
+      testHooks: {
+        onBoundary(event) {
+          if (event.phase === "evidence-retirement" && event.boundary === "after-rename")
+            throw new Error("leave cleanup evidence");
+        },
+      },
+    }),
+    { reason: "storage" },
+  );
+  const name = readdirSync(root.path).find((entry) => entry.startsWith(".cw-replacement-cleanup."));
+  const parts = name.split(".");
+  parts[3] = parts[3] === "0".repeat(32) ? "1".repeat(32) : "0".repeat(32);
+  const foreign = join(root.path, parts.join("."));
+  renameSync(join(root.path, name), foreign);
+  const markers = readdirSync(foreign);
+  await assert.rejects(
+    withBoardArtTransaction(root, () => assert.fail("unknown owner")),
+    { reason: "storage" },
+  );
+  assert.deepEqual(readdirSync(foreign), markers);
+  assert.equal(readFileSync(join(root.path, "asset.bin"), "utf8"), "applied");
+});
+
+test("local drained proof cannot authorize a different owner marker", async () => {
+  const { root } = dirs.fresh();
+  let claim;
+  await assert.rejects(
+    withBoardArtTransaction(
+      root,
+      (tx) => {
+        claim = tx.claim;
+      },
+      {
+        testHooks: {
+          beforeRelease() {
+            throw new Error("leave release unconfirmed");
+          },
+        },
+      },
+    ),
+    { reason: "storage" },
+  );
+  const original = join(claim.path, `.cw-owner-${claim.pid}.${claim.token}`);
+  const otherToken = claim.token === "0".repeat(32) ? "1".repeat(32) : "0".repeat(32);
+  const foreign = join(claim.path, `.cw-owner-${claim.pid}.${otherToken}`);
+  renameSync(original, foreign);
+  await assert.rejects(
+    withBoardArtTransaction(root, () => assert.fail("changed owner")),
+    { reason: "storage" },
+  );
+  assert.equal(existsSync(join(claim.path, ".cw-next", "claim")), false);
+  renameSync(foreign, original);
+  await withBoardArtTransaction(root, () => undefined);
 });

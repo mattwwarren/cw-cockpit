@@ -1,134 +1,145 @@
-import { constants } from "node:fs";
-import { lstat, open, unlink } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
+import { confirmRelease, verifyClaim, verifyDirectory } from "./board-art-cache-claims.mjs";
 import {
   cacheError,
   identityOf,
-  openBoardArtParent,
-  readBounded,
+  openCacheParent,
+  readCacheFile,
+  removeCacheFile,
   sameIdentity,
+  scratchName,
+  storageError,
+  syncCacheDirectory,
+  syncParent,
   validDataPath,
+  validIdentity,
 } from "./board-art-cache-fs.mjs";
-import { discardUnpublishedIntents, readBinding, readIntent, retireIntent } from "./board-art-cache-intent.mjs";
-import { MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
-import { errCode } from "./errors.mjs";
+import {
+  cleanupEvidence,
+  discardUnpublishedIntents,
+  discoverEvidence,
+  finishCleanup,
+  readBinding,
+  readIntent,
+  retireIntent,
+} from "./board-art-cache-intent.mjs";
+import { isHash, MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
 
-/** Read an internal scratch file with strict size and identity checks. @param {string} path @param {number} limit */
-async function internalRead(path, limit) {
-  const before = await lstat(path, { bigint: true });
-  if (!before.isFile() || before.nlink !== 1n || before.size > BigInt(limit))
-    throw cacheError("storage", "invalid replacement scratch");
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    const st = await file.stat({ bigint: true });
-    if (st.dev !== before.dev || st.ino !== before.ino) throw cacheError("storage", "scratch identity changed");
-    const bytes = Buffer.alloc(Number(st.size));
-    let offset = 0;
-    while (offset < bytes.length) {
-      const result = await file.read(bytes, offset, bytes.length - offset, offset);
-      if (!result.bytesRead) break;
-      offset += result.bytesRead;
-    }
-    const end = await file.stat({ bigint: true });
-    if (offset !== bytes.length || end.dev !== st.dev || end.ino !== st.ino || end.size !== st.size)
-      throw cacheError("storage", "scratch changed while reading");
-    return { bytes, identity: identityOf(st) };
-  } finally {
-    await file.close();
+/** @param {any} state @param {import('./board-art-cache-fs.mjs').ReadResult} file */
+export function matchesReplacementState(state, file) {
+  return state.status === "missing"
+    ? file.status === "missing"
+    : file.status === "present" &&
+        sameIdentity(file.identity, state.identity) &&
+        file.bytes.length === state.bytes &&
+        sha256(file.bytes) === state.sha256;
+}
+
+/** @param {any} tx @param {import('./board-art-cache-intent.mjs').Owner} owner */
+async function authenticate(tx, owner) {
+  const sameClaim = (/** @type {any} */ claim) =>
+    claim.pid === owner.pid && claim.token === owner.token && sameIdentity(claim.identity, owner.identity);
+  if (sameClaim(tx.claim)) {
+    await verifyClaim(tx.claim.path, owner);
+    return;
   }
+  const predecessor = tx.claim.lineage.find(sameClaim);
+  if (!predecessor || !(await confirmRelease(predecessor)))
+    throw cacheError("storage", "replacement claim is outside the authorized lineage");
+}
+
+/** @param {any} value */
+function validDigest(value) {
+  return (
+    Number.isSafeInteger(value?.bytes) && value.bytes >= 0 && value.bytes <= MAX_PACK_BYTES && isHash(value.sha256)
+  );
 }
 
 /** Reconcile one interrupted replacement before callback admission. @param {any} tx */
 export async function reconcileBoardArt(tx) {
-  await discardUnpublishedIntents(tx.root.path);
-  const intent = await readIntent(tx.root.path);
-  if (!intent) return;
-  const validIdentity = (/** @type {any} */ value) =>
-    value && /^(0|[1-9]\d{0,39})$/.test(value.dev) && /^(0|[1-9]\d{0,39})$/.test(value.ino);
-  const validOld =
-    intent.old?.status === "missing" ||
-    (intent.old?.status === "present" &&
-      Number.isSafeInteger(intent.old.bytes) &&
-      intent.old.bytes >= 0 &&
-      intent.old.bytes <= MAX_PACK_BYTES &&
-      validIdentity(intent.old.identity) &&
-      /^[a-f0-9]{64}$/.test(intent.old.sha256));
-  if (
-    intent.version !== 1 ||
-    !validDataPath(intent.target) ||
-    typeof intent.scratch !== "string" ||
-    !/^\.cw-scratch-[a-f0-9]{24}$/.test(intent.scratch) ||
-    !Number.isSafeInteger(intent.next?.bytes) ||
-    intent.next.bytes < 0 ||
-    intent.next.bytes > MAX_PACK_BYTES ||
-    typeof intent.next?.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/.test(intent.next.sha256) ||
-    !validIdentity(intent.parentIdentity) ||
-    !validIdentity(intent.claimIdentity) ||
-    !validOld ||
-    !Number.isSafeInteger(intent.pid) ||
-    intent.pid < 1 ||
-    typeof intent.token !== "string" ||
-    !/^[a-f0-9]{32}$/.test(intent.token)
-  )
-    throw cacheError("storage", "malformed replacement evidence");
-  const parts = intent.target.split("/");
-  const name = /** @type {string} */ (parts.pop());
-  const parentPath = parts.join("/");
-  const parent = await openBoardArtParent(tx, parentPath, { create: false, hooks: tx.testHooks });
-  if ("status" in parent || !sameIdentity(parent.identity, intent.parentIdentity))
-    throw cacheError("storage", "replacement parent changed");
+  const origin = tx.origin;
   try {
-    const target = await readBounded(parent, name, MAX_PACK_BYTES);
-    const scratchPath = join(parent.path, intent.scratch);
-    let scratch;
-    try {
-      scratch = await internalRead(scratchPath, intent.next.bytes);
-    } catch (error) {
-      if (errCode(error) !== "ENOENT") throw error;
-    }
-    const binding = await readBinding(tx.root.path);
-    const targetIsNew =
-      target.status === "present" &&
-      binding &&
-      sameIdentity(target.identity, binding) &&
-      target.bytes.length === intent.next.bytes &&
-      sha256(target.bytes) === intent.next.sha256;
-    if (targetIsNew) {
-      if (scratch) throw cacheError("storage", "both target and scratch exist after replacement");
-      await parent._handle.sync();
-      await retireIntent(tx.root.path, tx.testHooks);
+    await discardUnpublishedIntents(origin);
+    const location = await discoverEvidence(origin);
+    if (!location) return;
+    const cleanup = cleanupEvidence(location);
+    if (cleanup) {
+      await authenticate(tx, cleanup.owner);
+      await finishCleanup(origin, location, cleanup.identity);
       return;
     }
-    const targetIsOld =
-      intent.old.status === "missing"
-        ? target.status === "missing"
-        : intent.old.status === "present" &&
-          target.status === "present" &&
-          sameIdentity(target.identity, intent.old.identity) &&
-          target.bytes.length === intent.old.bytes &&
-          sha256(target.bytes) === intent.old.sha256;
-    if (!targetIsOld) throw cacheError("storage", "replacement target state is ambiguous");
-    if (scratch) {
+    const unit = join(origin.path, location);
+    const identity = identityOf(await lstat(unit, { bigint: true }));
+    await verifyDirectory(unit, identity);
+    const intent = await readIntent(unit);
+    const validOld =
+      intent.old?.status === "missing" ||
+      (intent.old?.status === "present" && validDigest(intent.old) && validIdentity(intent.old.identity));
+    if (
+      intent.version !== 1 ||
+      !validDataPath(intent.target) ||
+      typeof intent.scratch !== "string" ||
+      !scratchName(intent.scratch) ||
+      !validDigest(intent.next) ||
+      !validOld ||
+      !validIdentity(intent.parentIdentity) ||
+      !validIdentity(intent.claimIdentity) ||
+      !sameIdentity(origin.identity, intent.originIdentity) ||
+      !sameIdentity(identity, intent.unitIdentity) ||
+      !Number.isSafeInteger(intent.pid) ||
+      intent.pid < 1 ||
+      typeof intent.token !== "string" ||
+      /^[a-f0-9]{32}$/.exec(intent.token)?.[0] !== intent.token
+    )
+      throw cacheError("storage", "malformed replacement evidence");
+    const owner = { pid: intent.pid, token: intent.token, identity: intent.claimIdentity };
+    await authenticate(tx, owner);
+    await syncCacheDirectory(unit, identity);
+    const binding = await readBinding(unit);
+    await verifyDirectory(unit, identity);
+    const parts = intent.target.split("/");
+    const name = parts.pop();
+    const parent = await openCacheParent(tx.root, parts.join("/"), { tx, hooks: tx.testHooks });
+    if ("status" in parent) throw cacheError("storage", "replacement parent is missing");
+    try {
+      if (!sameIdentity(parent.identity, intent.parentIdentity))
+        throw cacheError("storage", "replacement parent changed");
+      const target = await readCacheFile(parent, name, MAX_PACK_BYTES);
+      const scratch = await readCacheFile(parent, intent.scratch, intent.next.bytes);
+      const applied =
+        binding && matchesReplacementState({ status: "present", identity: binding, ...intent.next }, target);
+      const settled = applied ? { status: "present", identity: binding, ...intent.next } : intent.old;
+      if (!matchesReplacementState(settled, target))
+        throw cacheError("storage", "replacement target state is ambiguous");
       if (
-        !binding ||
-        !sameIdentity(scratch.identity, binding) ||
-        scratch.bytes.length > intent.next.bytes ||
-        (scratch.bytes.length === intent.next.bytes && sha256(scratch.bytes) !== intent.next.sha256)
+        scratch.status === "present" &&
+        (applied ||
+          location === "replacement-retiring" ||
+          !sameIdentity(scratch.identity, binding) ||
+          (scratch.bytes.length === intent.next.bytes && sha256(scratch.bytes) !== intent.next.sha256))
       )
         throw cacheError("storage", "unbound or invalid replacement scratch");
-      await unlink(scratchPath);
-      await parent._handle.sync();
-      try {
-        await lstat(scratchPath);
-        throw cacheError("storage", "scratch removal was not durable");
-      } catch (error) {
-        if (errCode(error) !== "ENOENT") throw error;
+      if (!applied && binding && location === "replacement-active") {
+        await removeCacheFile(parent, intent.scratch, {
+          parentIdentity: intent.parentIdentity,
+          identity: binding,
+          content:
+            scratch.status === "present" ? { bytes: scratch.bytes.length, sha256: sha256(scratch.bytes) } : undefined,
+        });
       }
-    } else if (binding) throw cacheError("storage", "bound replacement scratch is missing");
-    await parent._handle.sync();
-    await retireIntent(tx.root.path, tx.testHooks);
-  } finally {
-    await parent.close();
+      await syncParent(parent, "replacement-target");
+      if (
+        !matchesReplacementState(settled, await readCacheFile(parent, name, MAX_PACK_BYTES)) ||
+        (await readCacheFile(parent, intent.scratch, intent.next.bytes)).status !== "missing" ||
+        (binding ? !sameIdentity(binding, await readBinding(unit)) : (await readBinding(unit)) !== null)
+      )
+        throw cacheError("storage", "replacement outcome changed during recovery");
+      await retireIntent(origin, location, identity, owner);
+    } finally {
+      await parent.close();
+    }
+  } catch (error) {
+    throw storageError(error, "replacement reconciliation failed");
   }
 }

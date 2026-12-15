@@ -335,9 +335,15 @@ test("a failed reconciliation release retains the exact claim for same-process r
 test("a failed release retains drained local proof for the same-process retry", async () => {
   const { root } = dirs.fresh();
   let failRelease = true;
+  let predecessor;
   const releaseFailure = new Error("release sync injection");
   const options = {
     testHooks: {
+      onBoundary(event) {
+        if (!predecessor || event.phase !== "transaction") return;
+        assert.ok(existsSync(join(predecessor.path, ".cw-next", "claim")));
+        assert.ok(existsSync(join(predecessor.path, ".cw-released")));
+      },
       beforeRelease() {
         if (failRelease) {
           failRelease = false;
@@ -347,14 +353,21 @@ test("a failed release retains drained local proof for the same-process retry", 
     },
   };
   await assert.rejects(
-    withBoardArtTransaction(root, () => "first", options),
+    withBoardArtTransaction(
+      root,
+      (tx) => {
+        predecessor = tx.claim;
+      },
+      options,
+    ),
     (/** @type {any} */ error) => error.reason === "storage" && error.cause === releaseFailure,
   );
   let entered = false;
   assert.equal(
     await withBoardArtTransaction(
       root,
-      () => {
+      (tx) => {
+        assert.notEqual(tx.claim.token, predecessor.token);
         entered = true;
         return "retried";
       },

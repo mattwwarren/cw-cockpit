@@ -19,7 +19,7 @@ export function collapseForm(tier) {
 }
 export const idleIdentityBytes = (client, ticketId) =>
   new TextEncoder().encode(`${[...client].length}:${client}${[...ticketId].length}:${ticketId}`);
-const roundEven = (n) => {
+export const roundEven = (n) => {
   const f = Math.floor(n),
     r = n - f;
   return r < 0.5 ? f : r > 0.5 ? f + 1 : f % 2 === 0 ? f : f + 1;

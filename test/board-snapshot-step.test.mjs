@@ -165,6 +165,31 @@ test("clock-only samples reuse immutable display, waits and geometry until the n
   assert.equal(first.placements[0].tier, 3);
 });
 
+test("moment frames use one clock read and preserve history across ignored reads only", () => {
+  let reads = 0;
+  const step = createBoardStep({ now: () => ++reads });
+  const key = '["63","cockpit"]';
+  const first = step.advance({ requestOrdinal: 1, board: board({ tickets: [ticket({ stage: "plan" })] }) });
+  assert.equal(reads, 1);
+  assert.equal(first.frame.now, 1);
+  const changed = step.advance({
+    requestOrdinal: 2,
+    board: board({ sequence: 2, tickets: [ticket({ stage: "impl" })] }),
+  });
+  assert.equal(reads, 2);
+  assert.equal(changed.frame.now, 2);
+  assert.equal(changed.transition.events[0].type, "evolved");
+  const originalPose = changed.frame.poses.get(key);
+  assert.equal(originalPose.kind, "evolve");
+  const ignored = step.advance({ requestOrdinal: 2, board: board({ sequence: 3, tickets: [] }) });
+  assert.equal(ignored.kind, "ignored");
+  assert.equal(ignored.frame.poses.get(key).kind, "evolve");
+  assert.equal(changed.frame.poses.get(key), originalPose);
+  step.advance({ requestOrdinal: 3, transportError: "offline" });
+  assert.equal(step.sample().poses.get(key), undefined);
+  assert.equal(changed.frame.poses.get(key), originalPose);
+});
+
 test("mutating a returned rule generation cannot break continuity", () => {
   const time = clock();
   const step = createBoardStep({ now: time.now });
@@ -312,13 +337,23 @@ test("a completed departure crowns only current exact-key evidence at prior visi
     }),
   });
   assert.equal(result.transition.events[0].terminalStatus, "completed");
-  assert.deepEqual(result.frame.legends[0], {
-    key: '["63","cockpit"]',
-    ticketId: "63",
-    client: "cockpit",
-    tier: 3,
-    at: 2,
-    x: 40,
-    ageFraction: 0,
-  });
+  assert.equal(result.frame.poses.get('["63","cockpit"]').kind, "ascend");
+  assert.deepEqual(result.frame.legends, [
+    {
+      key: '["63","cockpit"]',
+      ticketId: "63",
+      client: "cockpit",
+      tier: 3,
+      at: 2,
+      x: 40,
+      ageFraction: 0,
+    },
+  ]);
+  time.set(4);
+  assert.equal(step.sample().poses.get('["63","cockpit"]'), undefined);
+  assert.equal(step.sample().legends[0].ageFraction, 2 / 90);
+  time.set(92);
+  assert.equal(step.sample().legends[0].ageFraction, 1);
+  time.set(92.001);
+  assert.deepEqual(step.sample().legends, []);
 });

@@ -1,6 +1,7 @@
 import { diffSnapshots } from "./diff.js";
 import { layoutFrame } from "./layout.js";
 import { createLegendRoll } from "./legend.js";
+import { createMomentBook } from "./moment-book.js";
 import { adaptBoard, copyLinks, FRESHNESS } from "./snapshot.js";
 import { createWaitLedger, validateTick, waitThreshold } from "./waiting.js";
 
@@ -41,11 +42,12 @@ const snapshotOf = (display) => ({
   terminalEvidence: structuredClone(display.terminalEvidence),
 });
 
-export function createBoardStep({ now, tickSeconds = 30 }) {
-  validateTick(tickSeconds);
-  const threshold = waitThreshold(tickSeconds),
+function createStep({ now, threshold, validate = true }) {
+  if (validate) validateTick(threshold === undefined ? 30 : threshold);
+  const transitThreshold = threshold ?? waitThreshold(30),
     ledger = createWaitLedger(),
-    legends = createLegendRoll();
+    legends = createLegendRoll(),
+    book = createMomentBook();
   let highOrdinal = null,
     acceptedGeneration = null,
     acceptedDisplay = null,
@@ -74,7 +76,8 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
   }
 
   function buildFrame(at) {
-    return {
+    const moments = book.read(at, projection.placements, acceptedDisplay?.tickets ?? []);
+    return freezeData({
       now: at,
       connection,
       transportError,
@@ -82,7 +85,8 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
       ruleGeneration: committed ? { ...committed.generation } : null,
       ...projection,
       legends: legends.read(at),
-    };
+      ...moments,
+    });
   }
   function sample() {
     return buildFrame(now());
@@ -104,6 +108,7 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
       connection = CONNECTION.DISCONNECTED;
       transportError = String(input.transportError);
       broken = true;
+      book.clear();
       return { kind: RESULT_KIND.DISCONNECTED, frame: buildFrame(at), transition: null };
     }
     const display = adaptBoard(input.board);
@@ -133,6 +138,7 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
         generation.instanceId === committed.generation.instanceId &&
         generation.sequence === committed.generation.sequence)
     ) {
+      if (!fresh) book.clear();
       projection = projectDisplay();
       return { kind: RESULT_KIND.METADATA_ONLY, frame: buildFrame(at), transition: null };
     }
@@ -145,7 +151,7 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
       display.roster.publishedAt - committed.sources.peek.dataAt < committed.maxAgeMs;
     const previous = committed;
     const previousPlacements = committedPlacements.map((x) => ({ ...x }));
-    const waitChanges = ledger.commit(display.tickets, at, threshold, !contiguous);
+    const waitChanges = ledger.commit(display.tickets, at, transitThreshold, !contiguous);
     let transition = null;
     if (contiguous) {
       const events = diffSnapshots(previous, display);
@@ -165,7 +171,18 @@ export function createBoardStep({ now, tickSeconds = 30 }) {
     projection = projectDisplay();
     committedPlacements = projection.placements;
     if (transition) transition.currentPlacements = committedPlacements.map((x) => ({ ...x }));
+    if (transition) book.advance(transition, at);
+    else book.clear();
     return { kind: transition ? RESULT_KIND.TRANSITION : RESULT_KIND.BASELINE, frame: buildFrame(at), transition };
   }
   return { advance, sample };
+}
+
+export function createBoardStep({ now, tickSeconds = 30 }) {
+  validateTick(tickSeconds);
+  return createStep({ now, threshold: waitThreshold(tickSeconds), validate: false });
+}
+
+export function createReplayBoardStep({ now }) {
+  return createStep({ now, threshold: 3, validate: false });
 }

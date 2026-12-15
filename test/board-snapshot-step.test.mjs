@@ -338,16 +338,22 @@ test("a completed departure crowns only current exact-key evidence at prior visi
   });
   assert.equal(result.transition.events[0].terminalStatus, "completed");
   assert.equal(result.frame.poses.get('["63","cockpit"]').kind, "ascend");
-  assert.deepEqual(result.frame.legends, []);
+  assert.deepEqual(result.frame.legends, [
+    {
+      key: '["63","cockpit"]',
+      ticketId: "63",
+      client: "cockpit",
+      tier: 3,
+      at: 2,
+      x: 40,
+      ageFraction: 0,
+    },
+  ]);
   time.set(4);
   assert.equal(step.sample().poses.get('["63","cockpit"]'), undefined);
-  assert.deepEqual(step.sample().legends[0], {
-    key: '["63","cockpit"]',
-    ticketId: "63",
-    client: "cockpit",
-    tier: 3,
-    at: 2,
-    x: 40,
-    ageFraction: 2 / 90,
-  });
+  assert.equal(step.sample().legends[0].ageFraction, 2 / 90);
+  time.set(92);
+  assert.equal(step.sample().legends[0].ageFraction, 1);
+  time.set(92.001);
+  assert.deepEqual(step.sample().legends, []);
 });

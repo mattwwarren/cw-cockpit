@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { keyOf } from "../public/lib/board/identity.js";
+import { roundEven } from "../public/lib/board/idle.js";
 import { BODY_SIZES, FIELD, tallyAnchor } from "../public/lib/board/layout.js";
 import { createBoardStep, createReplayBoardStep } from "../public/lib/board/step.js";
 import { board, clock, ticket } from "./board-fixtures.mjs";
@@ -76,7 +77,33 @@ function overflowReplay() {
   };
 }
 
-test("an overflow HATCH grows in place with the ticket's sprite when a slot opens", () => {
+test("a visible HATCH interpolates from its starting slot when the band repacks", () => {
+  const time = clock();
+  const step = createBoardStep({ now: time.now });
+  const key = keyOf("Z", "cockpit");
+  const arriving = ticket({ ticketId: "Z" });
+  step.advance({ requestOrdinal: 1, board: board() });
+  time.set(1);
+  const initial = step.advance({ requestOrdinal: 2, board: board({ sequence: 2, tickets: [arriving] }) });
+  const origin = initial.frame.placements[0];
+  time.set(1.6);
+  assert.equal(step.sample().poses.get(key).visible, true);
+  const repacked = step.advance({
+    requestOrdinal: 3,
+    board: board({ sequence: 3, tickets: [ticket({ ticketId: "A" }), arriving] }),
+  });
+  const target = repacked.frame.placements.find((p) => p.key === key);
+  const hatch = repacked.frame.poses.get(key);
+  assert.notEqual(origin.x, target.x);
+  assert.notEqual(origin.y, target.y);
+  assert.equal(hatch.kind, "hatch");
+  assert.deepEqual(
+    [hatch.x, hatch.y, hatch.px],
+    [roundEven((origin.x + target.x) / 2), roundEven((origin.y + target.y) / 2), target.px / 2],
+  );
+});
+
+test("an overflow HATCH uses the opening slot as its origin and keeps its elapsed growth", () => {
   const { key, fillers, poll } = overflowReplay();
   const arriving = ticket({ ticketId: "Z" });
   poll(0, fillers);
@@ -90,6 +117,19 @@ test("an overflow HATCH grows in place with the ticket's sprite when a slot open
   assert.equal(hatch.kind, "hatch");
   assert.deepEqual([hatch.x, hatch.y, hatch.px], [placement.x, placement.y, placement.px / 2]);
   assert.deepEqual([hatch.spriteFrom, hatch.spriteTo], [placement.tier, placement.tier]);
+
+  const repacked = poll(1.875, [...fillers.slice(10), arriving]);
+  const target = repacked.placements.find((p) => p.key === key);
+  const moved = repacked.poses.get(key);
+  const progress = 0.875 / 1.2;
+  assert.deepEqual(
+    [moved.x, moved.y, moved.px],
+    [
+      roundEven(placement.x + (target.x - placement.x) * progress),
+      roundEven(placement.y + (target.y - placement.y) * progress),
+      roundEven(target.px * progress),
+    ],
+  );
 });
 
 test("an UNFOLD that begins in overflow uses the running tier when a slot opens", () => {

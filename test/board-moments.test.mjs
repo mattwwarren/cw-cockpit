@@ -367,7 +367,7 @@ test("appearance, departure and repack events use hatch, crown, sink and shift p
     }),
   });
   assert.equal(departed.frame.poses.get('["63","cockpit"]').kind, "ascend");
-  assert.deepEqual(departed.frame.legends, []);
+  assert.equal(departed.frame.legends[0]?.ageFraction, 0);
   crownTime.set(3);
   assert.equal(crown.sample().poses.get('["63","cockpit"]'), undefined);
   assert.equal(crown.sample().legends[0].ageFraction, 2 / 90);

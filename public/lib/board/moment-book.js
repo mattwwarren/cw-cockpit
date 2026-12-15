@@ -1,5 +1,5 @@
 import { EVENT_TYPE } from "./diff.js";
-import { compareTuple, identityOf, keyOf, ticketOrder } from "./identity.js";
+import { identityOf, keyOf, ticketOrder } from "./identity.js";
 import { createInteraction, readInteractions } from "./moment-interaction.js";
 import { DURATION, LIVE_STATUS, MOMENT_KIND } from "./moment-model.js";
 import { expired, makePose, sampleBody, samplePulse } from "./moment-pose.js";
@@ -48,8 +48,7 @@ export function createMomentBook() {
         .sort(
           (a, b) =>
             Math.abs(a.x + a.px / 2 - (origin.x + origin.px / 2)) -
-              Math.abs(b.x + b.px / 2 - (origin.x + origin.px / 2)) ||
-            compareTuple([a.ticketId, a.client], [b.ticketId, b.client]),
+              Math.abs(b.x + b.px / 2 - (origin.x + origin.px / 2)) || ticketOrder(a, b),
         );
       if (candidates.length) {
         const interaction = createInteraction(event, candidates[0], origin, candidates[0], at);
@@ -65,6 +64,10 @@ export function createMomentBook() {
       const prior = previous.get(key);
       const placement = current.get(key);
       const active = bodies.get(key);
+      if (active?.needsHatchOrigin && placement) {
+        active.from = { x: placement.x, y: placement.y, px: 0 };
+        active.needsHatchOrigin = false;
+      }
       if (!beforeBacklog.has(key) && afterBacklog.has(key))
         bodies.set(key, backlogBody(MOMENT_KIND.FOLD, row, at, prior, active));
       else if (beforeBacklog.has(key) && !afterBacklog.has(key) && row.status === LIVE_STATUS)

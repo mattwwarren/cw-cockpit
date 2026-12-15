@@ -52,10 +52,12 @@ function bodyPose(moment, at, target) {
     y = mix(moment.from.y, target.y, jolt);
     px = mix(moment.from.px, target.px, jolt);
     flash = Math.max(0, 1 - p / DEVOLVE_JOLT);
-  } else if (moment.kind === MOMENT_KIND.HATCH) {
-    x = target.x;
-    y = target.y;
+  } else {
+    x = mix(moment.from.x, target.x, p);
+    y = mix(moment.from.y, target.y, p);
     px = mix(moment.from.px, target.px, p);
+  }
+  if (moment.kind === MOMENT_KIND.HATCH) {
     flash =
       p <= 0
         ? 0
@@ -64,10 +66,6 @@ function bodyPose(moment, at, target) {
           : p < HATCH_FLASH_END
             ? 1 - (p - HATCH_FLASH_PEAK_AT) / (HATCH_FLASH_END - HATCH_FLASH_PEAK_AT)
             : 0;
-  } else {
-    x = mix(moment.from.x, target.x, p);
-    y = mix(moment.from.y, target.y, p);
-    px = mix(moment.from.px, target.px, p);
   }
   const swapAt = moment.at + DURATION[MOMENT_KIND.DEVOLVE] * DEVOLVE_SWAP;
   const devolveTier = moment.kind === MOMENT_KIND.DEVOLVE ? (at < swapAt ? moment.spriteFrom : moment.spriteTo) : null;

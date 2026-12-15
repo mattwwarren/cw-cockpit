@@ -36,5 +36,5 @@ export const HATCH_FLASH_END = 0.4;
 export const LIVE_STATUS = "running";
 export const CONDITIONS = Object.freeze({
   CONTENT: conditionOf({ status: LIVE_STATUS, idleMin: 0 }),
-  CRITICAL: conditionOf({ recommend: "STOP" }),
+  CRITICAL: "critical",
 });

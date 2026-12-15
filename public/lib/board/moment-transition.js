@@ -45,6 +45,7 @@ export function makeBody(event, transition, at, prior, placement, active) {
       ...common,
       kind: MOMENT_KIND.HATCH,
       from: { x: destination.x, y: destination.y, px: 0 },
+      needsHatchOrigin: !placement,
       spriteFrom: tier,
       spriteTo: tier,
     };

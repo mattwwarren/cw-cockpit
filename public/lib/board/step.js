@@ -2,7 +2,6 @@ import { diffSnapshots } from "./diff.js";
 import { layoutFrame } from "./layout.js";
 import { createLegendRoll } from "./legend.js";
 import { createMomentBook } from "./moment-book.js";
-import { MOMENT_KIND } from "./moment-model.js";
 import { adaptBoard, copyLinks, FRESHNESS } from "./snapshot.js";
 import { createWaitLedger, validateTick, waitThreshold } from "./waiting.js";
 
@@ -78,12 +77,6 @@ function createStep({ now, threshold, validate = true }) {
 
   function buildFrame(at) {
     const moments = book.read(at, projection.placements, acceptedDisplay?.tickets ?? []);
-    const rising = new Set(
-      moments.poses
-        .values()
-        .filter((pose) => pose.kind === MOMENT_KIND.ASCEND)
-        .map((pose) => pose.key),
-    );
     return freezeData({
       now: at,
       connection,
@@ -91,7 +84,7 @@ function createStep({ now, threshold, validate = true }) {
       display: acceptedDisplay,
       ruleGeneration: committed ? { ...committed.generation } : null,
       ...projection,
-      legends: legends.read(at).filter((legend) => !rising.has(legend.key)),
+      legends: legends.read(at),
       ...moments,
     });
   }

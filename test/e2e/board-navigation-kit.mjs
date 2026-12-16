@@ -252,6 +252,7 @@ export async function exerciseRevertedBoardRead() {
   c.page.on("websocket", (socket) => sockets.push(socket.url()));
   let sequence = 1;
   let holdAgents = false;
+  let agentsPollHeld = false;
   let releaseAgents;
   const heldAgents = new Promise((resolve) => (releaseAgents = resolve));
   await c.page.route("**/api/cw*", (route) => {
@@ -260,8 +261,13 @@ export async function exerciseRevertedBoardRead() {
     if (sequence === 2) response.board.clients[0].tickets[0].links.targets.parent.bindingId = "other-owner";
     return route.fulfill({ json: response });
   });
-  await c.page.route("**/api/agents", async (route) => {
-    if (holdAgents) await heldAgents;
+  const periodicAgents = (/** @type {URL} */ url) =>
+    url.pathname === "/api/agents" && url.searchParams.get("fresh") !== "1";
+  await c.page.route(periodicAgents, async (route) => {
+    if (holdAgents) {
+      agentsPollHeld = true;
+      await heldAgents;
+    }
     await route.fulfill({ json: agents });
   });
   let gate;
@@ -281,6 +287,7 @@ export async function exerciseRevertedBoardRead() {
     const { cwOrdinal } = await boardPollState(c.page);
     await open.press("Enter");
     await gate.arrived();
+    await until("a periodic Claude read is held", () => agentsPollHeld, 5000);
     await until(
       "the first board refresh publishes A",
       async () => (await boardPollState(c.page)).cwOrdinal > cwOrdinal,
@@ -296,6 +303,7 @@ export async function exerciseRevertedBoardRead() {
       "the deliberate Claude read is accepted",
       async () => (await boardPollState(c.page)).agentsOrdinal > agentsOrdinal,
     );
+    assert.equal(await status.textContent(), "Checking the orchestrator session…");
     releaseAgents();
     const feedback = status.filter({ hasText: "The orchestrator session changed" });
     await feedback.scrollIntoViewIfNeeded({ timeout: 4000 });
@@ -308,6 +316,7 @@ export async function exerciseRevertedBoardRead() {
     releaseAgents();
     gate?.release();
     await gate?.remove();
+    await c.page.unroute(periodicAgents);
     await c.close();
   }
 }

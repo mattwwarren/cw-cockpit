@@ -60,8 +60,9 @@ export function navigationCwResponse({
       },
     },
   });
-  const value = board({ sequence, tickets: [linkedTicket], at: Date.now() });
-  return cwResponse(value);
+  const at = Date.now();
+  const value = board({ sequence, tickets: [linkedTicket], at });
+  return { ...cwResponse(value), generatedAt: new Date(at).toISOString() };
 }
 
 /** @param {...string} ids @returns {AgentRow[]} */

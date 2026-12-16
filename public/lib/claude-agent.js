@@ -1,7 +1,22 @@
 // Strict identity and liveness rules used by verified board actions and PTY guards.
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export const SURFACE_RE = /^[0-9a-f]{8}$/i;
+export const SURFACE_RE = /^[0-9a-f]{8}$/;
+export const PTY_IDENTITY_QUERY_KEY = "expectedSessionId";
+export const AGENT_MATCH = Object.freeze({
+  LIVE: "live",
+  CHANGED: "changed",
+  AMBIGUOUS: "ambiguous",
+  UNAVAILABLE: "unavailable",
+  UNSUPPORTED: "unsupported",
+  ENDED: "ended",
+});
 /** @typedef {{ id?: unknown, kind?: unknown, sessionId?: unknown, state?: string, status?: string }} ClaudeAgent */
+/** @typedef {typeof AGENT_MATCH.AMBIGUOUS | typeof AGENT_MATCH.UNAVAILABLE} IdentityProblem */
+/**
+ * @typedef {{state: IdentityProblem | typeof AGENT_MATCH.CHANGED} |
+ *   {state: typeof AGENT_MATCH.UNAVAILABLE | typeof AGENT_MATCH.UNSUPPORTED |
+ *     typeof AGENT_MATCH.ENDED | typeof AGENT_MATCH.LIVE, agent: ClaudeAgent}} AgentMatch
+ */
 /** @param {ClaudeAgent | null | undefined} agent */
 export const stateOf = (agent) => agent?.state ?? agent?.status ?? "unknown";
 /** @param {ClaudeAgent | null | undefined} agent */
@@ -9,26 +24,39 @@ export const isAttachable = (agent) => agent?.kind === "background" && typeof ag
 
 const LIVE = new Set(["working", "busy", "blocked", "needs_input"]);
 
-/** Match short ids before considering status, kind, or UUID so duplicates always fail closed. */
-/** @param {unknown} agents @param {unknown} surfaceRef @param {unknown} expectedSessionId */
-export function agentMatch(agents, surfaceRef, expectedSessionId) {
-  if (
-    typeof surfaceRef !== "string" ||
-    typeof expectedSessionId !== "string" ||
-    !SURFACE_RE.test(surfaceRef) ||
-    !UUID_RE.test(expectedSessionId)
-  )
-    return { state: "unavailable" };
+/** Count matching short IDs before considering status, kind, or full identity.
+ * @param {unknown} agents @param {unknown} surfaceRef
+ * @returns {{agent: ClaudeAgent, sessionId: string, problem: null} |
+ *   {agent: null, sessionId: undefined, problem: IdentityProblem}}
+ */
+export function lookupAgentIdentity(agents, surfaceRef) {
+  if (typeof surfaceRef !== "string" || !SURFACE_RE.test(surfaceRef))
+    return { agent: null, sessionId: undefined, problem: AGENT_MATCH.UNAVAILABLE };
   const matches = Array.isArray(agents)
     ? /** @type {ClaudeAgent[]} */ (agents).filter((agent) => agent?.id === surfaceRef)
     : [];
-  if (matches.length !== 1) return { state: matches.length ? "ambiguous" : "unavailable" };
+  if (matches.length !== 1)
+    return {
+      agent: null,
+      sessionId: undefined,
+      problem: matches.length ? AGENT_MATCH.AMBIGUOUS : AGENT_MATCH.UNAVAILABLE,
+    };
   const agent = matches[0];
-  if (agent.sessionId !== expectedSessionId)
-    return { state: typeof agent.sessionId === "string" && UUID_RE.test(agent.sessionId) ? "changed" : "unavailable" };
-  if (agent.kind !== "background") return { state: "unsupported", agent };
+  if (typeof agent.sessionId !== "string" || !UUID_RE.test(agent.sessionId))
+    return { agent: null, sessionId: undefined, problem: AGENT_MATCH.UNAVAILABLE };
+  return { agent, sessionId: agent.sessionId, problem: null };
+}
+
+/** @param {unknown} agents @param {unknown} surfaceRef @param {unknown} expectedSessionId @returns {AgentMatch} */
+export function agentMatch(agents, surfaceRef, expectedSessionId) {
+  if (typeof expectedSessionId !== "string" || !UUID_RE.test(expectedSessionId))
+    return { state: AGENT_MATCH.UNAVAILABLE };
+  const { agent, sessionId, problem } = lookupAgentIdentity(agents, surfaceRef);
+  if (problem) return { state: problem };
+  if (sessionId !== expectedSessionId) return { state: AGENT_MATCH.CHANGED };
+  if (!isAttachable(agent)) return { state: AGENT_MATCH.UNSUPPORTED, agent };
   const status = stateOf(agent);
-  if (status === "done" || status === "stopped") return { state: "ended", agent };
-  if (!LIVE.has(status)) return { state: "unavailable", agent };
-  return { state: "live", agent };
+  if (status === "done" || status === "stopped") return { state: AGENT_MATCH.ENDED, agent };
+  if (!LIVE.has(status)) return { state: AGENT_MATCH.UNAVAILABLE, agent };
+  return { state: AGENT_MATCH.LIVE, agent };
 }

@@ -1,6 +1,6 @@
 import { el } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { agentMatch } from "../lib/claude-agent.js";
+import { AGENT_MATCH, agentMatch } from "../lib/claude-agent.js";
 import { BOARD_ACTION_EVENT } from "../lib/events.js";
 
 const roles = [
@@ -53,7 +53,7 @@ export function updateTicketActions(pane, row) {
     links?.stale === false &&
     parentTarget &&
     parentIdentity &&
-    agentMatch(state.agents, parentTarget.surfaceRef, parentTarget.expectedSessionId).state === "live";
+    agentMatch(state.agents, parentTarget.surfaceRef, parentTarget.expectedSessionId).state === AGENT_MATCH.LIVE;
   if (!parentAvailable) {
     if (!actions.link) {
       actions.link = el("button", "board-session-action");
@@ -70,7 +70,7 @@ export function updateTicketActions(pane, row) {
     actions.link.hidden = details.hidden;
     if (!actions.link.isConnected) actions.value.insertBefore(actions.link, actions.status);
   } else if (actions.link) actions.link.remove();
-  const linked = manualLinks.get(row.key);
+  const linked = manualLinks.get(ticket?.client);
   if (linked) {
     if (!actions.manualLabel) {
       actions.manualLabel = el("span", "board-manual-label");

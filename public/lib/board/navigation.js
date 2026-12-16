@@ -1,4 +1,5 @@
 import { agentMatch } from "../claude-agent.js";
+import { POLL_STATUS } from "../kinds.js";
 import { keyOf } from "./identity.js";
 import { isAuthoritativeBoard } from "./list.js";
 import { isFreshSource } from "./snapshot.js";
@@ -9,39 +10,29 @@ export const splitPlacement = (width, divider, minimum) =>
 
 /** Classify the last accepted board evidence before reporting an activation failure. */
 export function boardRefreshProblem(boardPoll, now = performance.now()) {
-  if (boardPoll?.outcome?.status !== "success") return "unavailable";
-  const board = boardPoll.latest?.board;
+  if (boardPoll?.outcome?.status !== POLL_STATUS.SUCCESS) return "unavailable";
+  const { board, generatedAt, receivedAt } = boardPoll.latest ?? {};
   if (!board) return "unavailable";
   const sources = [board.sources?.tasks, board.sources?.peek, board.sources?.sessions];
+  if (sources.some((source) => source?.ok !== true)) return "unavailable";
   if (board.roster?.stale === true || sources.some((source) => source?.stale === true)) return "stale";
-  if (!sources.every(isFreshSource)) return "unavailable";
-  const receivedAt = boardPoll.latest.receivedAt;
   if (
+    !isAuthoritativeBoard(board, boardPoll.outcome) ||
+    !sources.every(isFreshSource) ||
+    !Number.isFinite(generatedAt) ||
     !Number.isFinite(receivedAt) ||
     !Number.isFinite(board.maxAgeMs) ||
-    sources.some((source) => source.settledAt - source.dataAt + now - receivedAt >= board.maxAgeMs)
+    sources.some((source) => source.settledAt < source.dataAt || generatedAt < source.dataAt)
   )
-    return "stale";
-  return null;
+    return "unavailable";
+  const elapsed = Math.max(0, now - receivedAt);
+  return sources.some((source) => generatedAt - source.dataAt + elapsed >= board.maxAgeMs) ? "stale" : null;
 }
 
 /** Return a currently published, non-expired role target for one composite board key. */
 export function verifiedRoleTarget(boardPoll, ticketKey, role, now = performance.now()) {
-  const board = boardPoll?.latest?.board;
-  const outcome = boardPoll?.outcome;
-  if (!board || !isAuthoritativeBoard(board, outcome) || !isFreshSource(board.sources?.sessions)) return null;
-  const sourceTimes = ["tasks", "peek", "sessions"].map((name) => board.sources?.[name]);
-  const receivedAt = boardPoll.latest.receivedAt;
-  if (
-    sourceTimes.some(
-      (source) =>
-        !isFreshSource(source) ||
-        !Number.isFinite(receivedAt) ||
-        source.settledAt < source.dataAt ||
-        source.settledAt - source.dataAt + now - receivedAt >= board.maxAgeMs,
-    )
-  )
-    return null;
+  if (boardRefreshProblem(boardPoll, now)) return null;
+  const { board } = boardPoll.latest;
   const ticket = (board.clients ?? [])
     .flatMap((client) => client.tickets ?? [])
     .find((item) => keyOf(item.ticketId, item.client) === ticketKey);

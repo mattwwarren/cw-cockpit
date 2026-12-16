@@ -1,7 +1,7 @@
 // The Cockpit rail: cw tickets and Claude sessions, joined and rendered as one list.
 import { closestFrom, countEl, cwStatusEl, el, listEl } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { UUID_RE } from "../lib/claude-agent.js";
+import { lookupAgentIdentity } from "../lib/claude-agent.js";
 import { KIND_CLAUDE, KIND_TMUX } from "../lib/kinds.js";
 import {
   agentStatus,
@@ -181,9 +181,7 @@ export function initRail() {
     if (kind === KIND_TMUX) return openSession({ kind, id, label, dot: "" });
     const a = state.agents.find((x) => x.id === id);
     if (a && isAttachable(a)) {
-      const matches = state.agents.filter((agent) => agent.id === id);
-      const expectedSessionId =
-        matches.length === 1 && UUID_RE.test(matches[0].sessionId ?? "") ? matches[0].sessionId : undefined;
+      const { sessionId: expectedSessionId } = lookupAgentIdentity(state.agents, id);
       openSession({ kind, id, label, dot: dotClass(a), expectedSessionId });
     }
   });

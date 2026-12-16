@@ -28,6 +28,7 @@ import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import { createFilesApi } from "./files-api.mjs";
 import { createTmux, DEFAULT_TMUX_SOCKET, listDir, loadConfig, RequestError, SESSION_RE } from "./launcher.mjs";
 import { createPtyInput } from "./pty-input.mjs";
+import { PTY_IDENTITY_QUERY_KEY, SURFACE_RE } from "./public/lib/claude-agent.js";
 import { recordsFor } from "./records-config.mjs";
 import { defaultServerConfigText, SERVER_CONFIG_SCHEMA, validateServerConfigText } from "./server-config.mjs";
 import { createServersApi } from "./servers-api.mjs";
@@ -44,7 +45,6 @@ const PORT = Number(process.env.PORT ?? 4777);
 // machine's specific LAN IP (never 0.0.0.0, so docker bridges etc. stay closed).
 const HOST = process.env.COCKPIT_HOST ?? "127.0.0.1";
 const TOKEN = process.env.COCKPIT_TOKEN ?? randomBytes(16).toString("hex");
-const ID_RE = /^[0-9a-f]{8}$/;
 // Host allowlist (blocks DNS rebinding) and the matching same-origin set.
 const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
@@ -313,7 +313,7 @@ server.on("upgrade", async (req, socket, head) => {
   const kind = url.searchParams.get("kind") ?? "";
   // claude: an 8-hex daemon session id. tmux: a cockpit-hosted terminal, which
   // is shell access and so follows the SHELL_ACCESS rule.
-  const targetOk = kind === "claude" ? ID_RE.test(id) : kind === "tmux" ? SHELL_ACCESS && SESSION_RE.test(id) : false;
+  const targetOk = kind === "claude" ? SURFACE_RE.test(id) : kind === "tmux" && SHELL_ACCESS && SESSION_RE.test(id);
   if (
     url.pathname !== "/pty" ||
     !ALLOWED_HOSTS.has(req.headers.host ?? "") ||
@@ -325,7 +325,7 @@ server.on("upgrade", async (req, socket, head) => {
     socket.destroy();
     return;
   }
-  const expectedSessionId = url.searchParams.get("expectedSessionId");
+  const expectedSessionId = url.searchParams.get(PTY_IDENTITY_QUERY_KEY);
   if (kind !== "claude" && expectedSessionId !== null) {
     socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
     socket.destroy();

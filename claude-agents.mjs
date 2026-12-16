@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { agentMatch, UUID_RE } from "./public/lib/claude-agent.js";
+import { AGENT_MATCH, agentMatch, UUID_RE } from "./public/lib/claude-agent.js";
 
 // One claude agents query at a time. Regular reads cache for two seconds; deliberate reads bypass
 // only a completed cache value and join an already running query.
@@ -71,7 +71,7 @@ export async function verifyUpgradeIdentity(socket, id, expectedSessionId, list)
   socket.removeListener("end", retire);
   socket.removeListener("error", retire);
   if (abandoned || socket.destroyed) return -1;
-  return agentMatch(agents, id, expectedSessionId).state === "live" ? 0 : 409;
+  return agentMatch(agents, id, expectedSessionId).state === AGENT_MATCH.LIVE ? 0 : 409;
 }
 
 export function createSystemAgentsReader() {

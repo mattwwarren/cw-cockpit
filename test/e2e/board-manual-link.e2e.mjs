@@ -1,7 +1,8 @@
-// Operator criteria: link an already mounted work pane to one selected ticket, return to that same
-// pane from its shortcut, and clear the window-local link with Unlink and reload.
+// Operator criteria: link a connected work pane even when it shares the board tab, reuse its
+// shortcut across tickets for one client, and clear the window-local link with Unlink and reload.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { board, ticket } from "../board-fixtures.mjs";
 import { assertAccessible } from "./axe.mjs";
 import { countRequests } from "./board-kit.mjs";
 import { navigationCwResponse } from "./board-navigation-kit.mjs";
@@ -10,7 +11,7 @@ import { launchCockpit } from "./harness.mjs";
 import { paneInfo } from "./pane-kit.mjs";
 
 test("manual orchestrator link only focuses an existing work pane and is window-local", async () => {
-  const c = await launchCockpit({ workspaceDirs: ["alpha"] });
+  const c = await launchCockpit({ workspaceDirs: ["alpha", "beta"] });
   let response = navigationCwResponse();
   const sockets = [];
   let launches;
@@ -19,21 +20,26 @@ test("manual orchestrator link only focuses an existing work pane and is window-
   await c.page.route("**/api/agents*", (route) => route.fulfill({ json: [] }));
   try {
     await openShell(c, "alpha");
-    launches = countRequests(c.page, "**/api/launch");
+    await openShell(c, "beta");
+    launches = countRequests(c.page, "**/api/launch?*");
     const launchCount = launches.count();
+    const sessions = c.tmux(["list-sessions", "-F", "#{session_name}"]);
     const terminalKey = await c.page.evaluate(async () => {
       const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
       const { state } = await import(new URL("core/state.js", base).href);
       return [...state.panes.values()].find((pane) => pane.kind === "tmux")?.key;
     });
     assert.ok(terminalKey);
-    const original = await paneInfo(c, terminalKey);
     const attachedSockets = sockets.length;
     await c.page.locator("#addtab").click();
     await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
+    await c.page.getByRole("tab", { name: /Shell.*alpha/i }).click();
+    await c.page.locator(".tabview.active .pane .movebtn").click();
+    await c.page.getByRole("menuitem", { name: /^Squad board\b/ }).click();
+    const original = await paneInfo(c, terminalKey);
     const row = c.page.getByRole("button", { name: /alpha.*Ticket 67/ });
     await row.click();
-    const details = c.page.locator(".board-details").filter({ hasText: "Sessions" });
+    const details = c.page.locator(".board-details:visible").filter({ hasText: "Sessions" });
     const link = details.getByRole("button", { name: "Link orchestrator", exact: true });
     await link.focus();
     await c.page.keyboard.press("Enter");
@@ -42,8 +48,8 @@ test("manual orchestrator link only focuses an existing work pane and is window-
     await assertAccessible(c.page, "board-manual-link-picker");
     await c.shot("board-manual-link-picker");
     await c.page.keyboard.press("Enter");
-    await c.page.getByRole("tab", { name: /Squad board/ }).click();
-    await details.getByText(/Linked by you:/).waitFor();
+    await c.page.keyboard.press("Control+Shift+O");
+    await details.getByText(/Linked by you:/).scrollIntoViewIfNeeded();
     await assertAccessible(c.page, "board-manual-link-linked");
     await c.shot("board-manual-link-linked");
     assert.equal(sockets.length, attachedSockets, "choosing an existing pane adds no PTY connection");
@@ -56,8 +62,23 @@ test("manual orchestrator link only focuses an existing work pane and is window-
     });
     assert.equal(sockets.length, attachedSockets, "using the shortcut adds no PTY connection");
     assert.equal(launches.count(), launchCount, "using the shortcut adds no launch request");
+    assert.equal(c.tmux(["list-sessions", "-F", "#{session_name}"]), sessions, "the existing sessions are reused");
 
-    await c.page.getByRole("tab", { name: /Squad board/ }).click();
+    await c.page.keyboard.press("Control+Shift+O");
+    response = {
+      ...response,
+      board: board({
+        sequence: 2,
+        at: Date.parse(response.generatedAt),
+        tickets: [ticket({ ticketId: "68", client: "alpha" }), ticket({ ticketId: "68", client: "beta" })],
+      }),
+    };
+    const next = c.page.getByRole("button", { name: /alpha.*Ticket 68/ });
+    await next.click();
+    await details.getByText(/Linked by you:/).waitFor();
+    await c.page.getByRole("button", { name: /beta.*Ticket 68/ }).click();
+    assert.equal(await details.getByText(/Linked by you:/).count(), 0, "another client has no shortcut");
+    await next.click();
     const change = details.getByRole("button", { name: "Change", exact: true });
     await change.focus();
     await c.page.keyboard.press("Enter");
@@ -66,10 +87,15 @@ test("manual orchestrator link only focuses an existing work pane and is window-
     assert.equal(await change.evaluate((el) => el === document.activeElement), true);
     await details.getByRole("button", { name: "Unlink", exact: true }).click();
     await details.getByText(/Linked by you:/).waitFor({ state: "detached" });
+    await link.scrollIntoViewIfNeeded();
     await assertAccessible(c.page, "board-manual-link-unlinked");
     await c.shot("board-manual-link-unlinked");
 
-    response = navigationCwResponse({ sequence: 2 });
+    await link.click();
+    await menu.getByRole("menuitem", { name: /shell.*alpha/i }).click();
+    await c.page.keyboard.press("Control+Shift+O");
+    await details.getByText(/Linked by you:/).waitFor();
+    response = navigationCwResponse({ sequence: 3 });
     await c.page.reload();
     await c.page.getByRole("tab", { name: /Squad board/ }).waitFor();
     const restoredRow = c.page.getByRole("button", { name: /alpha.*Ticket 67/ });

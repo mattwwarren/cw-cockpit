@@ -175,28 +175,27 @@ export function openSession({ kind, id, label, dot, dir, expectedSessionId }) {
     focusPane(pane);
     return pane;
   }
-  if (existing?.tab) {
-    activateTab(existing.tab);
-    focusPane(existing);
-    return existing;
-  }
+  if (focusExistingPane(existing)) return existing;
   const pane = createPane({ kind, id, label, dot, dir, expectedSessionId });
   activateTab(createTab(pane.node, pane));
   return pane;
 }
 
-/** Focus a mounted pane that already belongs to a live work tab; never creates or mounts a pane. */
+export function isWorkPane(pane) {
+  return (
+    pane &&
+    !pane.closed &&
+    !pane.server &&
+    state.panes.get(pane.key) === pane &&
+    state.tabList.includes(pane.tab) &&
+    leavesOf(pane.tab.root).includes(pane)
+  );
+}
+
+/** Focus a pane in a live work tab, including its normal first mount when revealed. */
 export function focusExistingPane(pane) {
-  if (
-    !pane ||
-    pane.closed ||
-    !pane.mounted ||
-    !pane.tab ||
-    !state.tabList.includes(pane.tab) ||
-    !leavesOf(pane.tab.root).includes(pane)
-  )
-    return false;
+  if (!isWorkPane(pane)) return false;
+  focusPane(pane, false);
   activateTab(pane.tab);
-  focusPane(pane);
   return true;
 }

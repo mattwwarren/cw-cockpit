@@ -2,7 +2,7 @@
 import { el } from "../core/dom.js";
 import { conditionOf } from "../lib/board/evolution.js";
 import { isAuthoritativeBoard } from "../lib/board/list.js";
-import { BOARD_SELECT_EVENT, BOARD_TICKET_REMOVED_EVENT } from "../lib/events.js";
+import { BOARD_SELECT_EVENT } from "../lib/events.js";
 import { ATTENTION, ticketAttention } from "../lib/kinds.js";
 import { updateTicketActions } from "./board-ticket-actions.js";
 
@@ -192,7 +192,6 @@ export function renderBoardList(pane) {
   for (const [key, row] of pane.rowNodes) {
     if (nextKeys.has(key)) continue;
     removed.push({ key, row });
-    window.dispatchEvent(new CustomEvent(BOARD_TICKET_REMOVED_EVENT, { detail: { key, pane } }));
     row.item.remove();
     pane.rowNodes.delete(key);
   }

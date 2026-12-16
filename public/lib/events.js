@@ -24,4 +24,3 @@ export const BOARD_ACTION_EVENT = "cockpit:board-action";
 export const PANE_DISPOSED_EVENT = "cockpit:pane-disposed";
 export const PANE_CONNECTION_EVENT = "cockpit:pane-connection";
 export const BOARD_MANUAL_CHANGED_EVENT = "cockpit:board-manual-changed";
-export const BOARD_TICKET_REMOVED_EVENT = "cockpit:board-ticket-removed";

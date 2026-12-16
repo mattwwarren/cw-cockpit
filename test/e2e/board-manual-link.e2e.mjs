@@ -1,14 +1,60 @@
 // Operator criteria: link a connected work pane even when it shares the board tab, reuse its
 // shortcut across tickets for one client, and clear the window-local link with Unlink and reload.
+// A terminal ending clears its shortcut even when the operator resumes the pane in place.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { board, ticket } from "../board-fixtures.mjs";
 import { assertAccessible } from "./axe.mjs";
 import { countRequests } from "./board-kit.mjs";
 import { claudeStub, navigationAgents, navigationCwResponse } from "./board-navigation-kit.mjs";
-import { openShell, until } from "./flows.mjs";
+import { openShell, sessionOf, until, waitForPrompt } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 import { paneInfo } from "./pane-kit.mjs";
+
+test("a linked terminal ending and resuming in place clears its shortcut", async () => {
+  const c = await launchCockpit({ workspaceDirs: ["alpha"] });
+  await c.page.route("**/api/cw*", (route) => route.fulfill({ json: navigationCwResponse() }));
+  await c.page.route("**/api/agents*", (route) => route.fulfill({ json: [] }));
+  const row = c.page.getByRole("button", { name: /alpha.*Ticket 67/ });
+  const linked = c.page.getByText(/Linked by you:/);
+  try {
+    await openShell(c, "alpha");
+    const target = sessionOf(c);
+    const shell = c.page.getByRole("group", { name: /Shell.*alpha/ });
+    const original = await shell.elementHandle();
+    assert.ok(original);
+    await c.page.keyboard.press("Control+Shift+O");
+    await row.click();
+    const link = c.page.getByRole("button", { name: "Link orchestrator", exact: true });
+    await link.click();
+    await c.page.getByRole("menuitem", { name: /Shell.*alpha/ }).press("Enter");
+    await c.page.keyboard.press("Control+Shift+O");
+    await linked.waitFor();
+    c.tmux(["kill-server"]);
+    await c.page.getByRole("tab", { name: /Shell.*alpha/ }).click();
+    const resume = shell.getByRole("button", { name: /Start it again here/ });
+    await resume.waitFor();
+    await c.page.keyboard.press("Control+Shift+O");
+    await link.waitFor({ timeout: 3000 });
+    assert.equal(await linked.count(), 0);
+    assert.equal(await row.getAttribute("aria-expanded"), "true");
+    await assertAccessible(c.page, "board-ended-terminal-link-cleared");
+    await c.shot("board-ended-terminal-link-cleared");
+    await c.page.getByRole("tab", { name: /Shell.*alpha/ }).click();
+    await resume.press("Enter");
+    await resume.waitFor({ state: "hidden" });
+    await until("the original pane reconnects", async () => (await paneInfo(c, `tmux:${target.slice(1, -1)}`)).wsOpen);
+    await waitForPrompt(c);
+    assert.equal(await original.evaluate((element) => element.isConnected), true);
+    assert.equal(sessionOf(c), target);
+    await c.page.keyboard.press("Control+Shift+O");
+    await link.click();
+    await c.page.getByRole("menuitem", { name: /Shell.*alpha/ }).waitFor();
+    assert.equal(await linked.count(), 0, "the resume did not restore the old shortcut");
+  } finally {
+    await c.close();
+  }
+});
 
 test("manual orchestrator link only focuses an existing work pane and is window-local", async () => {
   const c = await launchCockpit({ workspaceDirs: ["alpha", "beta"] });

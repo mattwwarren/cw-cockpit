@@ -3,10 +3,12 @@ import { spawn } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
+import { validatePublishedTargets } from "../claude-agents.mjs";
 import { createFeed } from "../cw_feed.mjs";
 import { createBoard } from "../cw-board.mjs";
 import { resolveSessionLinks } from "../cw-session-links.mjs";
 import { pickPort } from "../ports.mjs";
+import { boardRefreshProblem, verifiedRoleTarget } from "../public/lib/board/navigation.js";
 import { fakeRun, makeAttemptGates } from "./cw-captures.mjs";
 import { makeLinkCandidates } from "./cw-link-fixtures.mjs";
 import { killProcess, tailOf } from "./e2e/display.mjs";
@@ -134,6 +136,59 @@ test("cache completion handles publish positive links without a view read", asyn
   assert.ok(ticket.links.targets.worker.bindingId);
   assert.ok(ticket.links.targets.parent.bindingId);
 });
+
+test("publication drops invalid Claude identities while retaining verified ownership", async () => {
+  const input = candidate();
+  input.sessions[1].claude_session_id = "22222222-2222-0222-8222-222222222222";
+  const { run } = fakeRun({ tasks: () => input.tasks, peek: () => input.peek, sessions: () => input.sessions });
+  const feed = createFeed({ run, now: () => 100 });
+  const findTicket = (board) => board.clients.flatMap((client) => client.tickets)[0];
+  const ticket = findTicket(validatePublishedTargets((await feed.get({ wait: true })).board));
+  assert.deepEqual(ticket.links.current.parent, resolve(input).current.parent);
+  assert.equal(ticket.links.targets.parent, null);
+  assert.ok(ticket.links.targets.worker && findTicket((await feed.get()).board).links.targets.parent);
+});
+
+for (const [source, result] of /** @type {const} */ ([
+  ["peek", "removed"],
+  ["peek", "failed"],
+  ["tasks", "newer"],
+])) {
+  test(`a waited read with ${result} ${source} evidence keeps the row but rejects its previous owner`, async () => {
+    const input = candidate();
+    const gates = makeAttemptGates();
+    const first = { tasks: gates.arm("tasks"), peek: gates.arm("peek") };
+    const other = source === "peek" ? "tasks" : "peek";
+    const samples = source === "peek" ? [10, 10, 0, 0] : [0, 0, 10, 10];
+    let clock = 10;
+    const { run, calls } = fakeRun({ ...gates.overrides, sessions: () => input.sessions, status: () => ({}) });
+    const feed = createFeed({ run, now: () => samples.shift() ?? clock, intervalMs: 100 });
+    const initialRead = feed.get({ wait: true });
+    first.tasks.resolve(input.tasks);
+    first.peek.resolve(input.peek);
+    const initial = await initialRead;
+    const poll = (view) => ({
+      latest: { board: view.board, generatedAt: Date.parse(view.generatedAt), requestStartedAt: 0 },
+      outcome: { status: "success" },
+    });
+    const key = JSON.stringify(["59", "client-a"]);
+    assert.ok(verifiedRoleTarget(poll(initial), key, "parent", 0));
+
+    clock = 100;
+    const gate = gates.arm(source);
+    const waited = feed.get({ wait: true });
+    if (result === "failed") gate.reject(new Error("Peek offline"));
+    else gate.resolve(result === "removed" ? [] : input.tasks);
+    const next = await waited;
+    const otherCommand = other === "tasks" ? "dev-queue tasks --json" : "queue peek --json";
+    assert.equal(calls.filter((call) => call === otherCommand).length, 1, "the other source was not due");
+    assert.deepEqual(next.board.sources, initial.board.sources, "the committed sources are still fresh");
+    assert.deepEqual(next.board.clients, initial.board.clients, "the committed row and label remain visible");
+    assert.equal(next.board.latestSettlements[source].ok, result !== "failed");
+    assert.equal(boardRefreshProblem(poll(next), 0), "unavailable");
+    assert.equal(verifiedRoleTarget(poll(next), key, "parent", 0), null);
+  });
+}
 
 test("a waited HTTP read drains the Peek refresh started by another viewer", async (t) => {
   const { tasks, peek, sessions } = candidate();

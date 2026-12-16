@@ -12,6 +12,7 @@ import {
 } from "../lib/events.js";
 import { KIND_CLAUDE, KIND_TMUX, POLL_STATUS } from "../lib/kinds.js";
 import { leavesOf } from "../lib/layout.js";
+import { dotClass } from "../lib/sessions.js";
 import { renderBoardList } from "./board-list.js";
 import {
   currentAgentMatch,
@@ -185,7 +186,7 @@ async function openVerified(pane, token) {
     id: current.surfaceRef,
     expectedSessionId: current.expectedSessionId,
     label: current.label,
-    dot: verdict.agent.state === "working" ? "working" : "",
+    dot: dotClass(verdict.agent),
   });
   setTicketActionStatus(pane, key, "");
   const tab = pane.tab;

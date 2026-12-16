@@ -29,12 +29,13 @@ test("split placement uses caller divider width and exact minimum child width", 
 });
 
 test("role target needs fresh tasks, peek, and sessions from the same accepted board", () => {
-  const source = { ok: true, stale: false, dataAt: 90, settledAt: 90 };
+  const source = { ok: true, stale: false, dataAt: 90, attemptAt: 89, settledAt: 90 };
   const board = {
     maxAgeMs: 50,
     instanceId: "publisher-a",
     sequence: 1,
     roster: { state: "paired", stale: false, publishedAt: 100 },
+    latestSettlements: { tasks: source, peek: source },
     sources: { tasks: source, peek: source, sessions: source },
     clients: [
       {
@@ -58,15 +59,24 @@ test("role target needs fresh tasks, peek, and sessions from the same accepted b
   assert.equal(verifiedRoleTarget(poll, key, "worker", 500).bindingId, "b1");
   assert.equal(boardRefreshProblem(poll, 501), "stale");
   assert.equal(verifiedRoleTarget(poll, key, "worker", 501), null);
+  const links = board.clients[0].tickets[0].links;
+  links.targets.worker.surfaceRef = "1111111A";
+  assert.equal(verifiedRoleTarget(poll, key, "worker", 500), null);
+  links.targets.worker.surfaceRef = "11111111";
+  links.current.worker.claudeSessionId = links.targets.worker.expectedSessionId =
+    "11111111-1111-0111-8111-111111111111";
+  assert.equal(verifiedRoleTarget(poll, key, "worker", 500), null);
+  links.current.worker.claudeSessionId = links.targets.worker.expectedSessionId = uuid;
   board.sources.sessions = { ...source, stale: true };
   assert.equal(verifiedRoleTarget(poll, key, "worker", 500), null);
 });
 
 test("activation reports stale board sources separately from failed reads", () => {
-  const source = { ok: true, stale: false, dataAt: 90, settledAt: 100 };
+  const source = { ok: true, stale: false, dataAt: 90, attemptAt: 89, settledAt: 100 };
   const board = {
     maxAgeMs: 50,
     roster: { state: "paired", stale: false, publishedAt: 100 },
+    latestSettlements: { tasks: source, peek: source },
     sources: { tasks: source, peek: source, sessions: source },
   };
   const poll = { latest: { board, generatedAt: 100, requestStartedAt: 500 }, outcome: { status: "success" } };
@@ -78,10 +88,11 @@ test("activation reports stale board sources separately from failed reads", () =
 });
 
 test("the request duration counts toward expiry before a snapshot is delivered", () => {
-  const source = { ok: true, stale: false, dataAt: 90, settledAt: 100 };
+  const source = { ok: true, stale: false, dataAt: 90, attemptAt: 89, settledAt: 100 };
   const board = {
     maxAgeMs: 50,
     roster: { state: "paired", stale: false, publishedAt: 100 },
+    latestSettlements: { tasks: source, peek: source },
     sources: { tasks: source, peek: source, sessions: source },
   };
   const poll = {

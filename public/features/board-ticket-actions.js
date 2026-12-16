@@ -1,8 +1,14 @@
 import { el } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { verifiedRoleTarget } from "../lib/board/navigation.js";
-import { AGENT_MATCH, agentMatch } from "../lib/claude-agent.js";
-import { BOARD_ACTION_EVENT, BOARD_MANUAL_ACTION, PANE_DISPOSED_EVENT } from "../lib/events.js";
+import { AGENT_MATCH, agentMatch, isClaudeIdentity } from "../lib/claude-agent.js";
+import {
+  BOARD_ACTION_EVENT,
+  BOARD_MANUAL_ACTION,
+  BOARD_MANUAL_CHANGED_EVENT,
+  PANE_CONNECTION_EVENT,
+  PANE_DISPOSED_EVENT,
+} from "../lib/events.js";
 import { KIND_CLAUDE, POLL_STATUS } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { isWorkPane } from "./tabs.js";
@@ -12,9 +18,17 @@ const roles = [
   ["worker", "worker"],
 ];
 export const manualLinks = new Map();
+function clearPaneLinks(pane) {
+  const before = manualLinks.size;
+  for (const [client, linked] of manualLinks) if (linked.pane === pane) manualLinks.delete(client);
+  return before !== manualLinks.size;
+}
 window.addEventListener(PANE_DISPOSED_EVENT, (event) => {
-  if (!(event instanceof CustomEvent)) return;
-  for (const [client, linked] of manualLinks) if (linked.pane === event.detail?.pane) manualLinks.delete(client);
+  if (event instanceof CustomEvent) clearPaneLinks(event.detail?.pane);
+});
+window.addEventListener(PANE_CONNECTION_EVENT, (event) => {
+  const pane = event instanceof CustomEvent ? event.detail?.pane : null;
+  if (pane?.ended && clearPaneLinks(pane)) window.dispatchEvent(new Event(BOARD_MANUAL_CHANGED_EVENT));
 });
 
 export function currentAgentMatch(target) {
@@ -70,7 +84,8 @@ export function updateTicketActions(pane, row) {
     const identity = links?.current?.[role];
     const target = links?.targets?.[role];
     button.textContent = identity?.label ? `Open ${label}: ${identity.label}` : `Open ${label}`;
-    button.disabled = !identity || !target || links?.stale !== false;
+    button.disabled =
+      !identity || !isClaudeIdentity(target?.surfaceRef, target?.expectedSessionId) || links?.stale !== false;
     if (details.hidden) button.remove();
     else if (!button.isConnected) actions.value.insertBefore(button, actions.status);
   }

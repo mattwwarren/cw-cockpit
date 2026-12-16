@@ -68,6 +68,8 @@ export function navigationCwResponse({
   });
   const at = Date.now();
   const value = board({ sequence, tickets: [linkedTicket], at });
+  const paired = { ok: true, attemptAt: at, settledAt: at, error: null };
+  value.latestSettlements = { tasks: paired, peek: paired };
   return { ...cwResponse(value), generatedAt: new Date(at).toISOString() };
 }
 

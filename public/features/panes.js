@@ -30,6 +30,7 @@ export function setEnded(pane, ended) {
   if (ended) {
     pane.input.clear();
     showBanner(pane, endedText(ended));
+    window.dispatchEvent(new CustomEvent(PANE_CONNECTION_EVENT, { detail: { pane, connected: false } }));
   } else if (pane.mounted && !pane.closed) connect(pane);
 }
 

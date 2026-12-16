@@ -1,5 +1,20 @@
 import { execFile } from "node:child_process";
-import { AGENT_MATCH, agentMatch, UUID_RE } from "./public/lib/claude-agent.js";
+import { AGENT_MATCH, agentMatch, isClaudeIdentity, isClaudeSessionId } from "./public/lib/claude-agent.js";
+import { BOARD_ROLES } from "./public/lib/kinds.js";
+
+/** Filter actionable identities on the response's ticket copies, preserving verified labels.
+ * @param {ReturnType<ReturnType<typeof import("./cw-board.mjs").createBoard>["snapshot"]>} board
+ */
+export function validatePublishedTargets(board) {
+  for (const { tickets } of board.clients)
+    for (const ticket of tickets)
+      for (const role of BOARD_ROLES) {
+        const target = ticket.links.targets[role];
+        if (target && !isClaudeIdentity(target.surfaceRef, target.expectedSessionId))
+          ticket.links = { ...ticket.links, targets: { ...ticket.links.targets, [role]: null } };
+      }
+  return board;
+}
 
 // One claude agents query at a time. Regular reads cache for two seconds; deliberate reads bypass
 // only a completed cache value and join an already running query.
@@ -53,7 +68,7 @@ export function createAgentsReader({ run, now = Date.now, ttlMs = 2000 }) {
  */
 export async function verifyUpgradeIdentity(socket, id, expectedSessionId, list) {
   if (expectedSessionId === null) return 0;
-  if (!UUID_RE.test(expectedSessionId)) return 403;
+  if (!isClaudeSessionId(expectedSessionId)) return 403;
   let abandoned = false;
   const retire = () => {
     abandoned = true;

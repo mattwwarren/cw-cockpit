@@ -1,6 +1,13 @@
 // Strict identity and liveness rules used by verified board actions and PTY guards.
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export const SURFACE_RE = /^[0-9a-f]{8}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SURFACE_RE = /^[0-9a-f]{8}$/;
+/** @param {unknown} value @returns {value is string} */
+export const isClaudeSessionId = (value) => typeof value === "string" && UUID_RE.test(value);
+/** @param {unknown} value @returns {value is string} */
+export const isClaudeSurfaceRef = (value) => typeof value === "string" && SURFACE_RE.test(value);
+/** @param {unknown} surfaceRef @param {unknown} sessionId */
+export const isClaudeIdentity = (surfaceRef, sessionId) =>
+  isClaudeSurfaceRef(surfaceRef) && isClaudeSessionId(sessionId);
 export const PTY_IDENTITY_QUERY_KEY = "expectedSessionId";
 export const AGENT_MATCH = Object.freeze({
   LIVE: "live",
@@ -30,8 +37,7 @@ const LIVE = new Set(["working", "busy", "blocked", "needs_input"]);
  *   {agent: null, sessionId: undefined, problem: IdentityProblem}}
  */
 export function lookupAgentIdentity(agents, surfaceRef) {
-  if (typeof surfaceRef !== "string" || !SURFACE_RE.test(surfaceRef))
-    return { agent: null, sessionId: undefined, problem: AGENT_MATCH.UNAVAILABLE };
+  if (!isClaudeSurfaceRef(surfaceRef)) return { agent: null, sessionId: undefined, problem: AGENT_MATCH.UNAVAILABLE };
   const matches = Array.isArray(agents)
     ? /** @type {ClaudeAgent[]} */ (agents).filter((agent) => agent?.id === surfaceRef)
     : [];
@@ -42,15 +48,14 @@ export function lookupAgentIdentity(agents, surfaceRef) {
       problem: matches.length ? AGENT_MATCH.AMBIGUOUS : AGENT_MATCH.UNAVAILABLE,
     };
   const agent = matches[0];
-  if (typeof agent.sessionId !== "string" || !UUID_RE.test(agent.sessionId))
+  if (!isClaudeSessionId(agent.sessionId))
     return { agent: null, sessionId: undefined, problem: AGENT_MATCH.UNAVAILABLE };
   return { agent, sessionId: agent.sessionId, problem: null };
 }
 
 /** @param {unknown} agents @param {unknown} surfaceRef @param {unknown} expectedSessionId @returns {AgentMatch} */
 export function agentMatch(agents, surfaceRef, expectedSessionId) {
-  if (typeof expectedSessionId !== "string" || !UUID_RE.test(expectedSessionId))
-    return { state: AGENT_MATCH.UNAVAILABLE };
+  if (!isClaudeSessionId(expectedSessionId)) return { state: AGENT_MATCH.UNAVAILABLE };
   const { agent, sessionId, problem } = lookupAgentIdentity(agents, surfaceRef);
   if (problem) return { state: problem };
   if (sessionId !== expectedSessionId) return { state: AGENT_MATCH.CHANGED };

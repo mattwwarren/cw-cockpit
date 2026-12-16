@@ -1,4 +1,4 @@
-import { agentMatch } from "../claude-agent.js";
+import { agentMatch, isClaudeIdentity } from "../claude-agent.js";
 import { POLL_STATUS } from "../kinds.js";
 import { keyOf } from "./identity.js";
 import { isAuthoritativeBoard } from "./list.js";
@@ -15,6 +15,13 @@ export function boardRefreshProblem(boardPoll, now = performance.now()) {
   if (!board) return "unavailable";
   const sources = [board.sources?.tasks, board.sources?.peek, board.sources?.sessions];
   if (sources.some((source) => source?.ok !== true)) return "unavailable";
+  // The feed retains the previous pair until both sources settle again.
+  for (const name of ["tasks", "peek"]) {
+    const latest = board.latestSettlements?.[name];
+    const paired = board.sources[name];
+    if (latest?.ok !== true || latest.attemptAt !== paired.attemptAt || latest.settledAt !== paired.settledAt)
+      return "unavailable";
+  }
   if (board.roster?.stale === true || sources.some((source) => source?.stale === true)) return "stale";
   if (
     !isAuthoritativeBoard(board, boardPoll.outcome) ||
@@ -40,7 +47,12 @@ export function verifiedRoleTarget(boardPoll, ticketKey, role, now = performance
     .find((item) => keyOf(item.ticketId, item.client) === ticketKey);
   const target = ticket?.links?.targets?.[role];
   const identity = ticket?.links?.current?.[role];
-  if (!target || !identity || ticket.links?.stale !== false || target.expectedSessionId !== identity.claudeSessionId)
+  if (
+    !identity ||
+    ticket.links?.stale !== false ||
+    !isClaudeIdentity(target?.surfaceRef, target?.expectedSessionId) ||
+    target.expectedSessionId !== identity.claudeSessionId
+  )
     return null;
   return {
     ...target,

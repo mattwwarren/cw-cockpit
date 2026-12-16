@@ -2,6 +2,7 @@
 // native keyboard route and keep the selected row in view while the disclosure is open.
 // Verified Open waits across both feeds, rejects superseded reads, and can reveal a saved pane.
 // Leaving the board cancels Open, and a response that expires in transit cannot open a pane.
+// A newer unpaired settlement blocks Open while the last verified owner remains visible.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentsResponse, board, cwResponse, ticket } from "../board-fixtures.mjs";
@@ -49,6 +50,7 @@ test("ticket selection reveals independent session controls without attaching", 
 
 test("verified orchestrator and worker actions open their separate live targets", async () => {
   const agents = navigationAgents("11111111", "22222222");
+  agents[1].state = "needs_input";
   const c = await launchCockpit({
     stubs: { claude: claudeStub(agents) },
   });
@@ -90,6 +92,7 @@ test("verified orchestrator and worker actions open their separate live targets"
     );
     assert.equal(sockets.length, 2);
     assert.equal(new URL(sockets[1]).searchParams.get("expectedSessionId"), "22222222-2222-4222-8222-222222222222");
+    assert.equal(await c.page.getByRole("group", { name: "Worker Alpha" }).locator(".dot.blocked").count(), 1);
     await assertAccessible(c.page, "board-verified-session-actions");
     await c.shot("board-verified-session-actions");
   } finally {
@@ -190,29 +193,41 @@ test("verified Open stays pending until the waited board read settles and reject
   }
 });
 
-test("a rejected waited board read reports unavailable data without opening a pane", async () => {
-  const c = await launchCockpit();
-  const sockets = [];
-  c.page.on("websocket", (socket) => sockets.push(socket.url()));
-  await c.page.route("**/api/cw*", (route) =>
-    route.fulfill({ json: navigationCwResponse({ parentSurface: "11111111" }) }),
-  );
-  await c.page.route("**/api/agents*", (route) => route.fulfill({ json: navigationAgents("11111111") }));
-  await c.page.route(/\/api\/cw\?wait=1/, (route) => route.fulfill({ status: 502, json: { error: "offline" } }));
-  try {
-    await c.page.locator("#addtab").click();
-    await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
-    await c.page.getByRole("button", { name: /alpha.*Ticket 67/ }).click();
-    const details = c.page.locator(".board-details").filter({ has: c.page.getByText("Sessions", { exact: true }) });
-    await details.getByRole("button", { name: /Open orchestrator: Orchestrator Alpha/ }).click();
-    await details.getByText(/Squad board data is unavailable/).waitFor();
-    assert.deepEqual(sockets, []);
-    await assertAccessible(c.page, "board-read-failure-feedback");
-    await c.shot("board-read-failure-feedback");
-  } finally {
-    await c.close();
-  }
-});
+for (const unpaired of [false, true])
+  test(`a ${unpaired ? "newer unpaired Peek settlement" : "rejected waited board read"} blocks Open`, async () => {
+    const agents = navigationAgents("11111111");
+    const c = await launchCockpit({ stubs: { claude: claudeStub(agents) } });
+    const sockets = [];
+    c.page.on("websocket", (socket) => sockets.push(socket.url()));
+    const response = navigationCwResponse({ parentSurface: "11111111" });
+    await c.page.route("**/api/cw*", (route) => route.fulfill({ json: response }));
+    await c.page.route("**/api/agents*", (route) => route.fulfill({ json: agents }));
+    await c.page.route(/\/api\/cw\?wait=1/, (route) => {
+      if (!unpaired) return route.fulfill({ status: 502, json: { error: "offline" } });
+      const json = structuredClone(response);
+      const { attemptAt, settledAt } = json.board.sources.peek;
+      json.board.latestSettlements.peek = { ok: true, attemptAt: attemptAt + 1, settledAt, error: null };
+      return route.fulfill({ json });
+    });
+    try {
+      await c.page.locator("#addtab").click();
+      await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
+      await c.page.getByRole("button", { name: /alpha.*Ticket 67/ }).click();
+      const details = c.page.locator(".board-details").filter({ has: c.page.getByText("Sessions", { exact: true }) });
+      await details.getByRole("button", { name: /Open orchestrator: Orchestrator Alpha/ }).click();
+      await details.getByText(/Squad board data is unavailable/).waitFor({ timeout: 4000 });
+      assert.deepEqual(sockets, []);
+      assert.equal(
+        await details.getByRole("button", { name: /Open orchestrator: Orchestrator Alpha/ }).isVisible(),
+        true,
+      );
+      const state = unpaired ? "board-unpaired-peek-feedback" : "board-read-failure-feedback";
+      await assertAccessible(c.page, state);
+      await c.shot(state);
+    } finally {
+      await c.close();
+    }
+  });
 
 test("a newer successful poll cannot rescue a discarded deliberate agents read", async () => {
   const agents = navigationAgents("11111111");

@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import { createSystemAgentsReader, verifyUpgradeIdentity } from "./claude-agents.mjs";
+import { createSystemAgentsReader, validatePublishedTargets, verifyUpgradeIdentity } from "./claude-agents.mjs";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { cwFeedConfig } from "./cw-feed-config.mjs";
@@ -28,7 +28,7 @@ import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import { createFilesApi } from "./files-api.mjs";
 import { createTmux, DEFAULT_TMUX_SOCKET, listDir, loadConfig, RequestError, SESSION_RE } from "./launcher.mjs";
 import { createPtyInput } from "./pty-input.mjs";
-import { PTY_IDENTITY_QUERY_KEY, SURFACE_RE } from "./public/lib/claude-agent.js";
+import { isClaudeSurfaceRef, PTY_IDENTITY_QUERY_KEY } from "./public/lib/claude-agent.js";
 import { recordsFor } from "./records-config.mjs";
 import { defaultServerConfigText, SERVER_CONFIG_SCHEMA, validateServerConfigText } from "./server-config.mjs";
 import { createServersApi } from "./servers-api.mjs";
@@ -283,7 +283,7 @@ const server = createServer(async (req, res) => {
         ordinal = cwReadOrdinal;
         snapshot = await cwFeed.get({ wait });
       } while (wait && ordinal !== cwReadOrdinal);
-      return sendJson(res, 200, snapshot);
+      return sendJson(res, 200, { ...snapshot, board: validatePublishedTargets(snapshot.board) });
     } catch (e) {
       return sendJson(res, 502, { error: errMessage(e) });
     }
@@ -313,7 +313,7 @@ server.on("upgrade", async (req, socket, head) => {
   const kind = url.searchParams.get("kind") ?? "";
   // claude: an 8-hex daemon session id. tmux: a cockpit-hosted terminal, which
   // is shell access and so follows the SHELL_ACCESS rule.
-  const targetOk = kind === "claude" ? SURFACE_RE.test(id) : kind === "tmux" && SHELL_ACCESS && SESSION_RE.test(id);
+  const targetOk = kind === "claude" ? isClaudeSurfaceRef(id) : kind === "tmux" && SHELL_ACCESS && SESSION_RE.test(id);
   if (
     url.pathname !== "/pty" ||
     !ALLOWED_HOSTS.has(req.headers.host ?? "") ||

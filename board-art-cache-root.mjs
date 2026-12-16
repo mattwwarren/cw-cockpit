@@ -1,6 +1,8 @@
-import { lstat, opendir, rename } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { lstat, mkdir, opendir, rename } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { promisify } from "node:util";
 import { sha256 } from "./board-art-contract.mjs";
 import { parseArtOrigin } from "./board-art-transport.mjs";
 import { errCode } from "./errors.mjs";
@@ -14,6 +16,7 @@ export const identityOf = (stat) => ({ dev: stat.dev.toString(), ino: stat.ino.t
 /** @param {Identity|null|undefined} a @param {Identity|null|undefined} b */
 export const sameIdentity = (a, b) => !!a && !!b && a.dev === b.dev && a.ino === b.ino;
 export const INITIAL_INTENT_STAGE = ".cw-intent-building-unit";
+export const RETIRED_CLAIM_PROOF = ".cw-retire-proof-";
 
 /** @param {string} path @param {Identity} [expected] */
 export async function existingDirectory(path, expected) {
@@ -86,6 +89,81 @@ export async function moveVerifiedDirectory(from, to, entries) {
   }
 }
 
+const runPython = promisify(execFile);
+// Node's rename has no exclusive variant. Use cockpit's existing Python runtime
+// to call the native no-replace operation on names relative to a verified dirfd.
+const EXCLUSIVE_RENAME = `
+import ctypes, os, stat, sys
+directory, source, dest, dev, ino, source_dev, source_ino = sys.argv[1:]
+fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+def verify(info, dev, ino):
+    if (info.st_dev, info.st_ino, info.st_uid, stat.S_IMODE(info.st_mode)) != (
+        int(dev), int(ino), os.geteuid(), 0o700
+    ) or not stat.S_ISDIR(info.st_mode):
+        raise RuntimeError("cache directory identity changed")
+verify(os.fstat(fd), dev, ino)
+verify(os.stat(source, dir_fd=fd, follow_symlinks=False), source_dev, source_ino)
+libc = ctypes.CDLL(None, use_errno=True)
+if sys.platform == "linux":
+    move, flags = libc.renameat2, 1  # RENAME_NOREPLACE
+elif sys.platform == "darwin":
+    move, flags = libc.renameatx_np, 4  # RENAME_EXCL
+else:
+    raise RuntimeError("exclusive cache rename is unavailable")
+move.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+move.restype = ctypes.c_int
+if move(fd, os.fsencode(source), fd, os.fsencode(dest), flags) != 0:
+    error = ctypes.get_errno()
+    raise OSError(error, os.strerror(error))
+`;
+
+/** @param {string} from @param {string} to @param {Identity} parent @param {Identity} identity */
+export async function moveReplacementDirectory(from, to, parent, identity) {
+  const directory = dirname(from);
+  if (dirname(to) !== directory) throw cacheError("storage", "replacement evidence move crosses directories");
+  try {
+    await runPython(
+      "python3",
+      [
+        "-I",
+        "-S",
+        "-c",
+        EXCLUSIVE_RENAME,
+        directory,
+        basename(from),
+        basename(to),
+        parent.dev,
+        parent.ino,
+        identity.dev,
+        identity.ino,
+      ],
+      { maxBuffer: 4096 },
+    );
+  } catch (error) {
+    throw cacheError("storage", "exclusive replacement evidence move failed", error);
+  }
+  await verifyDirectory(directory, parent);
+  await verifyDirectory(to, identity);
+}
+
+/** Make an empty proof directory whose final name carries its creation identity.
+ * @param {string} parent @param {Identity} identity @param {string} prefix @param {string} [suffix]
+ */
+export async function createIdentityMarker(parent, identity, prefix, suffix = "") {
+  const building = join(parent, ".cw-marker-building");
+  await verifyDirectory(parent, identity);
+  await mkdir(building, { mode: 0o700 });
+  const marker = await existingDirectory(building);
+  await moveVerifiedDirectory(
+    building,
+    join(parent, prefix + encodeStageIdentities([marker]) + suffix),
+    new Map([
+      [parent, identity],
+      [building, marker],
+    ]),
+  );
+}
+
 /** Encode creation identities in the stage name so proof is retained until its final removal.
  * @param {Identity[]} identities
  */
@@ -123,6 +201,76 @@ export async function directoryNames(path, limit) {
   return names;
 }
 
+/** @param {string} claims */
+export async function initialIntentStages(claims) {
+  const identity = await existingDirectory(claims);
+  const paths = [];
+  for (const name of await directoryNames(claims, 4096)) {
+    if (!/^\.cw-(?:owner|retired)-/.test(name)) continue;
+    const owner = join(claims, name);
+    const ownerIdentity = await existingDirectory(owner);
+    for (const entry of await directoryNames(owner, 7))
+      if (entry.startsWith(INITIAL_INTENT_STAGE)) paths.push(join(owner, entry));
+    await verifyDirectory(owner, ownerIdentity);
+  }
+  await verifyDirectory(claims, identity);
+  return paths;
+}
+
+/** Snapshot once before compaction or check the surviving entries against that snapshot.
+ * @param {string} path @param {Identity} identity @param {string} ownerMarker @param {boolean} snapshot
+ */
+export async function readRetirementMarkers(path, identity, ownerMarker, snapshot) {
+  const roles = [ownerMarker, ".cw-released", ".cw-next", ".cw-finalizing"];
+  await verifyDirectory(path, identity);
+  const names = await directoryNames(path, roles.length + 1);
+  const proofs = names.filter((name) => name.startsWith(RETIRED_CLAIM_PROOF));
+  if (proofs.length > 1 || names.some((name) => !roles.includes(name) && !proofs.includes(name)))
+    throw cacheError("storage", "unknown claim retirement evidence");
+  const proof = proofs[0] && join(path, proofs[0]);
+  const expected = proof ? decodeStageIdentities(proofs[0].slice(RETIRED_CLAIM_PROOF.length)) : null;
+  if ((expected && expected.length !== 7) || (!proof && !snapshot && names.length))
+    throw cacheError("storage", "claim retirement has no exact identity checkpoint");
+  /** @type {Map<string, Identity>} */
+  const markers = new Map();
+  const absent = { dev: "0", ino: "0" };
+  const identities = Array.from({ length: 7 }, () => absent);
+  if (proof) {
+    markers.set(proof, await existingDirectory(proof));
+    if ((await directoryNames(proof, 1)).length) throw cacheError("storage", "nonempty claim retirement checkpoint");
+  }
+  const capture = async (/** @type {string} */ entry, /** @type {number} */ index) => {
+    const original = expected?.[index];
+    const observed = await optionalDirectory(entry, original);
+    if (observed) {
+      markers.set(entry, original ?? observed);
+      identities[index] = observed;
+    }
+    return observed;
+  };
+  for (const [index, role] of roles.entries()) {
+    if (!names.includes(role)) continue;
+    const entry = join(path, role);
+    if (!(await capture(entry, index)) || role !== ".cw-next") continue;
+    await verifyDirectory(entry, identities[index]);
+    const children = await directoryNames(entry, 1);
+    if (!children.length) continue;
+    if (children[0] !== "claim") throw cacheError("storage", "unknown claim successor entry");
+    const ref = join(entry, "claim");
+    if (!(await capture(ref, 4))) throw cacheError("storage", "claim successor disappeared");
+    const seen = new Set();
+    for (const marker of await directoryNames(ref, 2)) {
+      const match = /^\.cw-(from|ref)-[1-9]\d*\.[a-f0-9]{32}\.[0-9]{1,40}\.[0-9]{1,40}$/.exec(marker);
+      if (match?.[0] !== marker || seen.has(match[1])) throw cacheError("storage", "invalid claim successor marker");
+      seen.add(match[1]);
+      if (!(await capture(join(ref, marker), match[1] === "from" ? 5 : 6)))
+        throw cacheError("storage", "claim successor marker disappeared");
+    }
+  }
+  await verifyDirectory(path, identity);
+  return { markers, proof, identities };
+}
+
 /** @param {string} claimPath @param {Identity} expected @param {()=>Promise<void>|void} [beforeReadRelease] */
 export async function readOwner(claimPath, expected, beforeReadRelease) {
   await verifyDirectory(claimPath, expected);
@@ -131,7 +279,10 @@ export async function readOwner(claimPath, expected, beforeReadRelease) {
   if (
     owners.length !== 1 ||
     entries.some(
-      (name) => ![owners[0], ".cw-next", ".cw-released", ".cw-finalizing", INITIAL_INTENT_STAGE].includes(name),
+      (name) =>
+        ![owners[0], ".cw-next", ".cw-released", ".cw-finalizing"].includes(name) &&
+        !name.startsWith(INITIAL_INTENT_STAGE) &&
+        !name.startsWith(RETIRED_CLAIM_PROOF),
     )
   )
     throw cacheError("storage", "malformed transaction claim");

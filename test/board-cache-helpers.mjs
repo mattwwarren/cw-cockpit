@@ -13,7 +13,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { boardArtRoot } from "../board-art-cache-root.mjs";
+import { boardArtRoot, encodeStageIdentities } from "../board-art-cache-root.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
 
 export function deferred() {
@@ -381,7 +381,10 @@ export function substituteCleanupProof(marker, saved) {
   assert.ok(proof);
   renameSync(join(unit, proof), saved);
   const { dev, ino } = statSync(marker, { bigint: true });
-  mkdirSync(join(unit, `.cw-p-${dev}.${ino}.${name}`), { mode: 0o700 });
+  const staged = privateMkdir(join(unit, "staged-proof"));
+  const restored = statSync(staged, { bigint: true });
+  const identity = encodeStageIdentities([{ dev: String(restored.dev), ino: String(restored.ino) }]);
+  renameSync(staged, join(unit, `.cw-p-${identity}.${dev}.${ino}.${name}`));
 }
 
 /** @param {string} root @param {string} owner */

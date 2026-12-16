@@ -4,17 +4,28 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { openBoardArtParent, readBounded, removeDurably } from "../board-art-cache-fs.mjs";
+import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
 import { spawnBoundaryWorker, spawnTransactionWorker, useBoardCacheDirs } from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
-
 test("transaction returns the callback value after durable release", async () => {
   const { root } = dirs.fresh();
   const value = { exact: Symbol("result") };
   assert.equal(await withBoardArtTransaction(root, async () => value), value);
+  const late = (tx) => Promise.resolve().then(() => replaceBoardArtFile(tx, "late.bin", Buffer.from("late")));
+  let attempted;
+  assert.equal(
+    await withBoardArtTransaction(root, (tx) => {
+      attempted = late(tx);
+      void attempted.catch(() => {});
+      return value;
+    }),
+    value,
+  );
+  await assert.rejects(attempted, { reason: "invalid-input" });
+  assert.equal(existsSync(join(root.path, "late.bin")), false);
 });
-
 test("same-origin recursion is rejected and callback failure is preserved", async () => {
   const { root } = dirs.fresh();
   const callbackFailure = new Error("callback");
@@ -29,7 +40,6 @@ test("same-origin recursion is rejected and callback failure is preserved", asyn
     (error) => error === callbackFailure,
   );
 });
-
 test("zero timeout expires before callback entry and invalid bounds fail as input", async () => {
   const { root } = dirs.fresh();
   let entered = false;
@@ -53,7 +63,6 @@ test("zero timeout expires before callback entry and invalid bounds fail as inpu
     (/** @type {any} */ error) => error.reason === "invalid-input",
   );
 });
-
 test("an unawaited admitted rejection survives a fulfilled callback", async () => {
   const { root } = dirs.fresh();
   const failure = new Error("registered operation");
@@ -67,7 +76,6 @@ test("an unawaited admitted rejection survives a fulfilled callback", async () =
     (error) => error === failure,
   );
 });
-
 test("contenders time out without late entry and a later owner uses a successor claim", async () => {
   const { root } = dirs.fresh();
   let signalStarted;
@@ -103,7 +111,6 @@ test("contenders time out without late entry and a later owner uses a successor 
   });
   assert.equal(successorEntered, true);
 });
-
 test("a child process enters only after the exact predecessor durably releases", async () => {
   const { root } = dirs.fresh();
   let signalStarted;
@@ -136,7 +143,6 @@ test("a child process enters only after the exact predecessor durably releases",
     await worker.reap();
   }
 });
-
 test("a child can be reaped at an exact transaction boundary and its successor recovers", async () => {
   const { root } = dirs.fresh();
   const worker = spawnBoundaryWorker(root.path, {
@@ -160,7 +166,6 @@ test("a child can be reaped at an exact transaction boundary and its successor r
   });
   assert.equal(entered, true);
 });
-
 test("a contender paused at ESRCH rechecks a successor published while it was paused", async () => {
   const { root } = dirs.fresh();
   let finishFirst;
@@ -212,7 +217,6 @@ test("a contender paused at ESRCH rechecks a successor published while it was pa
     await contender.reap();
   }
 });
-
 test("durable anchors compact claim history across 280 transactions", async () => {
   const { root } = dirs.fresh();
   for (let index = 0; index < 280; index++) {
@@ -240,7 +244,6 @@ async function requireDirectoryNames(root) {
   const { readdir } = await import("node:fs/promises");
   return readdir(`${root}/.cw-claims`);
 }
-
 test("a visible release needs a successful predecessor sync before takeover", async () => {
   const { root } = dirs.fresh();
   const predecessor = spawnTransactionWorker(root.path);
@@ -273,7 +276,6 @@ test("a visible release needs a successful predecessor sync before takeover", as
     await predecessor.reap();
   }
 });
-
 test("slot sync failure settles the installed successor under a live predecessor", async () => {
   const { root } = dirs.fresh();
   const predecessor = spawnTransactionWorker(root.path);

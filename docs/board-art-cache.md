@@ -87,8 +87,11 @@ removal, so a crash during compaction resumes from the newest durable anchor.
 The release proof of the anchored predecessor remains intact until the next
 transaction has durably retired its dependent evidence. While the releasing
 owner confirms its marker, compaction keeps the same claim and release proof
-at the identity-bound retirement name. The owner can confirm release at that
-location even if the claim moves during confirmation. Pin cleanup has its own
+at the identity-bound retirement name. A synced checkpoint inside the claim
+records its original release and other marker identities before the move.
+Cleanup checks the surviving directories against this checkpoint on each
+retry. The owner can confirm release at that location even if the claim moves
+during confirmation. Pin cleanup has its own
 retry and cannot invalidate a confirmed release. A failed release retains
 proof that work drained for the exact origin and claim. A later same-process
 call uses that proof to acquire the predecessor's regular successor slot and
@@ -100,8 +103,9 @@ wrapper preserves both failures through `callbackError` and
 `finalizationError.cause`.
 
 openBoardArtParent(tx, …), readBounded and removeDurably on a transaction
-parent, and replaceBoardArtFile register their work synchronously. The wrapper closes
-admission when the callback settles and drains every registered operation.
+parent, and replaceBoardArtFile register their work synchronously. The wrapper
+closes admission immediately on a synchronous return or when a returned
+promise settles, then drains every registered operation.
 When the callback fulfilled, the first rejected operation in registration
 order becomes the primary error, even if the callback caught it. A rejected
 callback takes precedence. Every owned parent close is attempted in
@@ -116,10 +120,11 @@ replaceBoardArtFile(tx, path, bytes, { guard }) validates and snapshots its
 input synchronously before suspension. The guard receives only the numeric
 coexisting-byte peak (oldBytes + newBytes); false declines before intent
 publication. The initial empty intent stage lives in the verified claim
-directory. It moves to an origin entry that records the exact originating
-claim and stage identity before marker creation. The initial name carries no
-stage identity, so recovery preserves any occupant there and blocks callback
-admission. Intent is published before exclusive scratch creation. Scratch
+directory. The writer checkpoints the exact claim and stage identities and
+syncs the claim before moving the stage to the origin for marker creation.
+A successor can authenticate and remove the exact empty stage after an
+interruption. An unproved or substituted occupant blocks callback admission.
+Intent is published before exclusive scratch creation. Scratch
 identity is bound before writing, and the staged file is synced and verified
 against its recorded identity, length, and digest before same-parent rename.
 The target parent is synced before evidence retirement. A failure
@@ -135,14 +140,18 @@ Intent publication seals the original chunk names and directory identities.
 Scratch binding seals its marker separately before any write. The writer and
 recoverer verify those original identities before changing the target or
 removing scratch. Retirement moves the intact unit to `replacement-retiring`
-and syncs the verified origin directory. The writer or successor rechecks
-the marker set, target-parent identity, settled target, and scratch absence
+with an exclusive filesystem rename and syncs the verified origin directory.
+The writer or successor rechecks the marker set, target-parent identity,
+settled target, and scratch absence
 before moving the unit to the identity-bound `.cw-replacement-cleanup.*`
-entry. The cleanup name records whether the replacement applied. After the
+entry. This move also uses an exclusive rename and preserves any occupant.
+The cleanup name records whether the replacement applied. After the
 move and origin sync, cleanup checks that exact outcome again before removing
 any payload marker. The sealed proofs retain the full intent and binding
-across interrupted marker removal. Cleanup rechecks the outcome before
-durably moving to the `.done` suffix, where only proof teardown remains.
+across interrupted marker removal. Cleanup rechecks the settled outcome
+before the exclusive move to `.done`. Each proof and seal carries its original
+directory identity into this checkpoint. Cleanup validates those identities
+before removing any surviving proof or seal.
 Success requires syncing the original origin directory and rescanning all
 evidence locations, including unpublished intents. Compaction repeats this
 check before advancing the anchor and before

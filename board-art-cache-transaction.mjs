@@ -330,7 +330,24 @@ export async function withBoardArtTransaction(root, callback, options = {}) {
       await compactClaimHistory(origin, claim, options.testHooks);
       await checkRoot();
       checkAcquisitionDeadline(deadline);
-      callbackValue = await contexts.run(new Set([...(contexts.getStore() ?? []), root.path]), () => callback(tx));
+      const result = contexts.run(new Set([...(contexts.getStore() ?? []), root.path]), () => {
+        const value = callback(tx);
+        const then = value?.then;
+        if (value instanceof Promise) return { pending: value };
+        if (typeof then === "function") {
+          const pending = new Promise((resolve, reject) => {
+            void Promise.resolve()
+              .then(() => {
+                Reflect.apply(then, value, [resolve, reject]);
+              })
+              .catch(reject);
+          });
+          return { pending };
+        }
+        tx.active = false;
+        return { value };
+      });
+      callbackValue = "pending" in result ? await result.pending : result.value;
     } catch (error) {
       callbackFailed = true;
       callbackError = error;

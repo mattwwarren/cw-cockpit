@@ -1,32 +1,48 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
 import { sha256 } from "../board-art-contract.mjs";
-import { assertRetainedRelease, useBoardCacheDirs } from "./board-cache-helpers.mjs";
+import {
+  assertRetainedRelease,
+  scopedBoundaryHooks,
+  seedCacheFile,
+  substituteDirectory,
+  useBoardCacheDirs,
+} from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
-
 test("durable release proof remains through dependent evidence recovery and compaction", async () => {
   const { root } = dirs.fresh();
   const claims = join(root.path, ".cw-claims");
+  const writeFault = scopedBoundaryHooks([
+    { phase: "partial-write", boundary: "before", occurrence: 1, throwCode: "EIO" },
+  ]);
   await assert.rejects(
     withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "dependent.bin", Buffer.from("payload")), {
-      testHooks: {
-        onBoundary(event) {
-          if (event.phase === "partial-write" && event.boundary === "before") throw new Error("writer stopped");
-        },
-      },
+      testHooks: writeFault,
     }),
-    (/** @type {any} */ error) => error.reason === "storage",
+    { reason: "storage" },
   );
   assert.equal(readdirSync(root.path).includes("replacement-active"), true);
-  const releasedOwner = readdirSync(claims).find((name) => /^\.cw-owner-\d+\.[a-f0-9]{32}$/.test(name));
-  assert.ok(releasedOwner);
-  assert.equal(readdirSync(join(claims, releasedOwner)).includes(".cw-released"), true);
-
+  const saved = join(root.path, "original-release");
+  let proof, foreign;
+  const unexpected = () => assert.fail("substituted release admitted a callback");
+  const testHooks = scopedBoundaryHooks(
+    [{ phase: "release-retirement", boundary: "before-remove", occurrence: 1 }],
+    ({ target }) => {
+      proof = target;
+      foreign = substituteDirectory(proof, saved);
+    },
+  );
+  for (const options of [{ testHooks }, {}]) {
+    await assert.rejects(withBoardArtTransaction(root, unexpected, options), { reason: "storage" });
+    assert.equal(statSync(proof, { bigint: true }).ino, foreign);
+  }
+  renameSync(proof, join(root.path, "foreign-release"));
+  renameSync(saved, proof);
   await withBoardArtTransaction(root, () => "reconciled");
   assert.equal(readdirSync(root.path).includes("replacement-active"), false);
   assert.equal(readdirSync(root.path).includes("dependent.bin"), false);
@@ -34,11 +50,9 @@ test("durable release proof remains through dependent evidence recovery and comp
   assert.equal(names.filter((name) => /^\.cw-owner-\d+\.[a-f0-9]{32}$/.test(name)).length, 1);
   assert.equal(names.filter((name) => /^\.cw-anchor-\d{20}$/.test(name)).length, 1);
 });
-
 test("durable removal requires and uses original parent and file evidence", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
-  writeFileSync(join(root.path, "owned.bin"), Buffer.from("owned"), { mode: 0o600 });
+  seedCacheFile(root.path, "owned.bin", "owned");
   const result = await withBoardArtTransaction(root, async (tx) => {
     const parent = await tx.openParent("");
     const file = await tx.read(parent, "owned.bin", 5);
@@ -52,11 +66,9 @@ test("durable removal requires and uses original parent and file evidence", asyn
   });
   assert.deepEqual(result, { status: "removed" });
 });
-
 test("post-unlink failure retries against the same parent and file evidence", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
-  writeFileSync(join(root.path, "retry.bin"), Buffer.from("retry"), { mode: 0o600 });
+  seedCacheFile(root.path, "retry.bin", "retry");
   const evidence = await withBoardArtTransaction(root, async (tx) => {
     const parent = await tx.openParent("");
     const file = await tx.read(parent, "retry.bin", 5);
@@ -92,11 +104,9 @@ test("post-unlink failure retries against the same parent and file evidence", as
   );
   assert.deepEqual(retried, { status: "already-absent" });
 });
-
 test("durable removal rejects a substituted parent after unlink", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(join(root.path, "nested"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(root.path, "nested", "owned.bin"), Buffer.from("owned"), { mode: 0o600 });
+  seedCacheFile(join(root.path, "nested"), "owned.bin", "owned");
   const evidence = await withBoardArtTransaction(root, async (tx) => {
     const parent = await tx.openParent("nested");
     const file = await tx.read(parent, "owned.bin", 5);
@@ -126,7 +136,6 @@ test("durable removal rejects a substituted parent after unlink", async () => {
   assert.equal(existsSync(join(root.path, "original-parent", "owned.bin")), false);
   assert.equal(existsSync(join(root.path, "nested", "owned.bin")), false);
 });
-
 test("transaction drains registered operation and releases before returning", async () => {
   const { root } = dirs.fresh();
   let released = false;
@@ -140,7 +149,6 @@ test("transaction drains registered operation and releases before returning", as
   released = true;
   assert.equal(released, true);
 });
-
 test("all parent closes precede release and aggregate original failures in order", async () => {
   const { root } = dirs.fresh();
   const firstFailure = new Error("first close");
@@ -183,7 +191,6 @@ test("all parent closes precede release and aggregate original failures in order
   );
   assert.deepEqual(order, ["close-1", "close-2", "release"]);
 });
-
 test("close and release failures retain callback identity and finalization order", async () => {
   const { root } = dirs.fresh();
   const callbackFailure = { callback: "failed" };
@@ -293,7 +300,6 @@ test("an unpublished intent-shaped directory without ownership proof is preserve
     rmSync(stage, { recursive: true });
   }
 });
-
 test("a reconciliation failure releases its published claim before returning", async () => {
   const { root } = dirs.fresh();
   const active = join(root.path, "replacement-active");
@@ -312,13 +318,10 @@ test("a reconciliation failure releases its published claim before returning", a
   });
   assert.equal(entered, true);
 });
-
 test("a failed reconciliation release retains the exact claim for same-process retry", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
   const active = join(root.path, "replacement-active");
-  mkdirSync(active, { mode: 0o700 });
-  mkdirSync(join(active, "unexpected"), { mode: 0o700 });
+  mkdirSync(join(active, "unexpected"), { recursive: true, mode: 0o700 });
   const releaseFailure = new Error("release marker sync failed");
   let failRelease = true;
   const options = {
@@ -331,7 +334,6 @@ test("a failed reconciliation release retains the exact claim for same-process r
       },
     },
   };
-
   await assert.rejects(
     withBoardArtTransaction(root, () => assert.fail("reconciliation must block callback"), options),
     (/** @type {any} */ error) =>
@@ -351,7 +353,6 @@ test("a failed reconciliation release retains the exact claim for same-process r
   );
   assert.equal(entered, true);
 });
-
 test("a failed release retains drained local proof for the same-process retry", async () => {
   const { root } = dirs.fresh();
   let failRelease = true;

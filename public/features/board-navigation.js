@@ -1,5 +1,5 @@
 import { state } from "../core/state.js";
-import { boardRefreshProblem, boardRoleTarget, splitPlacement } from "../lib/board/navigation.js";
+import { BOARD_REFRESH, boardRefreshProblem, boardRoleTarget, splitPlacement } from "../lib/board/navigation.js";
 import { AGENT_MATCH, agentMatch } from "../lib/claude-agent.js";
 import {
   BOARD_ACTION_EVENT,
@@ -61,9 +61,10 @@ const selectedClient = (pane) => pane.rowNodes.get(pane.selected)?.ticket?.clien
 const isCurrentSelection = (pane, key) =>
   isWorkPane(pane) && state.activeTab === pane.tab && pane.selected === key && state.boardSelection === key;
 const boardRefreshMessages = {
-  stale: "Squad board data is stale. Wait for it to update, then try again.",
-  unavailable: "Squad board data is unavailable. Wait for it to recover, then try again.",
+  [BOARD_REFRESH.STALE]: "Squad board data is stale. Wait for it to update, then try again.",
+  [BOARD_REFRESH.UNAVAILABLE]: "Squad board data is unavailable. Wait for it to recover, then try again.",
 };
+const blocksBoardOpen = (problem) => problem && problem !== BOARD_REFRESH.UNPAIRED;
 
 function linkPicker(pane, key, client, invoking) {
   const epoch = pane.selectionEpoch;
@@ -104,11 +105,11 @@ function linkPicker(pane, key, client, invoking) {
   });
 }
 
-function boardVerdict(poll, initial, now) {
+function boardVerdict(poll, initial, now = performance.now()) {
   const problem = boardRefreshProblem(poll, now);
-  if (problem && problem !== "unpaired") return { problem };
+  if (blocksBoardOpen(problem)) return { problem };
   const target = boardRoleTarget(poll.latest.board, initial.key, initial.role);
-  if (!sameBinding(initial, target)) return { problem: problem ? "unavailable" : "changed" };
+  if (!sameBinding(initial, target)) return { problem: problem ? BOARD_REFRESH.UNAVAILABLE : BOARD_REFRESH.CHANGED };
   return { target, problem };
 }
 
@@ -117,7 +118,7 @@ async function openVerified(pane, token) {
   const roleLabel = role === "parent" ? "orchestrator" : "worker";
   const startedAt = performance.now();
   const initialProblem = boardRefreshProblem(state.boardPoll, startedAt);
-  if (!initial || (initialProblem && initialProblem !== "unpaired"))
+  if (!initial || blocksBoardOpen(initialProblem))
     return setTicketActionStatus(
       pane,
       key,
@@ -139,9 +140,8 @@ async function openVerified(pane, token) {
     const latest = boardVerdict(state.boardPoll, initial, now);
     const deliberate = boardVerdict(boardRead.accepted ? boardRead.poll : null, initial, now);
     const rejoined = waited && boardVerdict(waited.accepted ? waited.poll : null, initial, now);
-    refreshProblem = [latest, deliberate, rejoined].find(
-      (read) => read?.problem && read.problem !== "unpaired",
-    )?.problem;
+    refreshProblem =
+      token.boardProblem ?? [latest, deliberate, rejoined].find((read) => blocksBoardOpen(read?.problem))?.problem;
     // Rejoin the shared feed after the daemon settles, and after any overlapping ordinary board read.
     if (!refreshProblem && (!waited || needsWaitedBoardRead(waited))) {
       waited = await refreshBoardNow();
@@ -159,20 +159,25 @@ async function openVerified(pane, token) {
     return setTicketActionStatus(
       pane,
       key,
-      refreshProblem === "changed"
+      refreshProblem === BOARD_REFRESH.CHANGED
         ? changed
-        : (boardRefreshMessages[refreshProblem] ?? boardRefreshMessages.unavailable),
+        : (boardRefreshMessages[refreshProblem] ?? boardRefreshMessages[BOARD_REFRESH.UNAVAILABLE]),
     );
   const verdict = currentAgentMatch(current);
-  if (!agentsRead.accepted || agentsRead.outcome.status !== POLL_STATUS.SUCCESS || !verdict)
+  if (
+    !agentsRead.accepted ||
+    agentsRead.outcome.status !== POLL_STATUS.SUCCESS ||
+    !verdict ||
+    token.agentsProblem === POLL_STATUS.FAILURE
+  )
     return setTicketActionStatus(
       pane,
       key,
       "The Claude session list is unavailable. Wait for it to recover, then try again.",
     );
   const deliberate = agentMatch(agentsRead.agents, current.surfaceRef, current.expectedSessionId);
-  if (verdict.state !== AGENT_MATCH.LIVE || deliberate.state !== AGENT_MATCH.LIVE) {
-    const problem = verdict.state !== AGENT_MATCH.LIVE ? verdict.state : deliberate.state;
+  if (verdict.state !== AGENT_MATCH.LIVE || deliberate.state !== AGENT_MATCH.LIVE || token.agentsProblem) {
+    const problem = token.agentsProblem ?? (verdict.state !== AGENT_MATCH.LIVE ? verdict.state : deliberate.state);
     const message =
       problem === AGENT_MATCH.CHANGED
         ? changed
@@ -240,7 +245,7 @@ export function initBoardNavigation(pane) {
       return;
     }
     if (pane.actionToken?.key === key && pane.actionToken.role === role) return;
-    const token = { key, role, selectionEpoch: pane.selectionEpoch, binding };
+    const token = { key, role, selectionEpoch: pane.selectionEpoch, binding, boardProblem: null, agentsProblem: null };
     pane.actionToken = token;
     void openVerified(pane, token).finally(() => {
       if (pane.actionToken === token) pane.actionToken = null;
@@ -269,12 +274,28 @@ export function initBoardNavigation(pane) {
   window.addEventListener(PANE_CONNECTION_EVENT, connectionChanged);
   window.addEventListener(BOARD_MANUAL_CHANGED_EVENT, manualChanged);
   window.addEventListener(WORK_TAB_DEACTIVATED_EVENT, deactivate);
-  return () => {
-    window.removeEventListener(BOARD_SELECT_EVENT, select);
-    window.removeEventListener(BOARD_ACTION_EVENT, action);
-    window.removeEventListener(PANE_DISPOSED_EVENT, manualChanged);
-    window.removeEventListener(PANE_CONNECTION_EVENT, connectionChanged);
-    window.removeEventListener(BOARD_MANUAL_CHANGED_EVENT, manualChanged);
-    window.removeEventListener(WORK_TAB_DEACTIVATED_EVENT, deactivate);
+  return {
+    // Keep accepted contradictions for the whole attempt, even if a later poll recovers.
+    observeBoard() {
+      const token = pane.actionToken;
+      if (!token?.binding) return;
+      const { problem } = boardVerdict(state.boardPoll, token.binding);
+      if (blocksBoardOpen(problem)) token.boardProblem ??= problem;
+    },
+    observeAgents() {
+      const token = pane.actionToken;
+      if (!token?.binding) return;
+      const verdict = currentAgentMatch(token.binding);
+      if (!verdict) token.agentsProblem = POLL_STATUS.FAILURE;
+      else if (verdict.state !== AGENT_MATCH.LIVE) token.agentsProblem ??= verdict.state;
+    },
+    dispose() {
+      window.removeEventListener(BOARD_SELECT_EVENT, select);
+      window.removeEventListener(BOARD_ACTION_EVENT, action);
+      window.removeEventListener(PANE_DISPOSED_EVENT, manualChanged);
+      window.removeEventListener(PANE_CONNECTION_EVENT, connectionChanged);
+      window.removeEventListener(BOARD_MANUAL_CHANGED_EVENT, manualChanged);
+      window.removeEventListener(WORK_TAB_DEACTIVATED_EVENT, deactivate);
+    },
   };
 }

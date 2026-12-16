@@ -159,13 +159,13 @@ function createReservation() {
       root.removeEventListener("focusin", ownFocus, true);
       root.removeEventListener("pointerdown", ownFocus, true);
       result.rowNodes.clear();
-      result.stopNavigation?.();
+      navigation.dispose();
       boardStep = null;
       boardFrame = null;
     },
   };
   result.node.pane = result;
-  result.stopNavigation = initBoardNavigation(result);
+  const navigation = initBoardNavigation(result);
   const ownFocus = () => {
     if (!result.closed && result.tab) focusPane(result, false);
   };
@@ -177,11 +177,15 @@ function createReservation() {
   };
   const update = () => {
     if (result.closed) return;
+    navigation.observeBoard();
     acceptBoardPoll();
     updateNotice();
     renderBoardList(result);
   };
-  const updateAgents = () => renderBoardList(result);
+  const updateAgents = () => {
+    navigation.observeAgents();
+    renderBoardList(result);
+  };
   wireSplitButton(splitRight, result, "row");
   wireSplitButton(splitDown, result, "col");
   close.addEventListener("click", () => removePane(result));

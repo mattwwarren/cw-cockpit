@@ -12,6 +12,7 @@ import {
   claudeStub,
   exerciseContradictorySurfaces,
   exerciseOpenInterruption,
+  exerciseRevertedBoardRead,
   exerciseSettlingRoster,
   navigationAgents,
   navigationCwResponse,
@@ -358,6 +359,7 @@ test("a failed overlapping board poll prevents any automatic recheck or pane foc
   exerciseOverlappingBoardRead("failed"));
 test("Open rechecks the shared feed after Claude settles even without an ordinary board poll", () =>
   exerciseOverlappingBoardRead("shared"));
+test("an accepted binding change prevents focus even if the original binding returns", exerciseRevertedBoardRead);
 
 test("verified Open reveals the matching saved pane and guards its first attachment", async () => {
   const agents = navigationAgents("11111111");

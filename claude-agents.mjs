@@ -1,19 +1,21 @@
 import { execFile } from "node:child_process";
-import { AGENT_MATCH, agentMatch, isClaudeIdentity, isClaudeSessionId } from "./public/lib/claude-agent.js";
-import { BOARD_ROLES } from "./public/lib/kinds.js";
+import { isJsonObject } from "./errors.mjs";
+import { AGENT_MATCH, agentMatch, isClaudeSessionId } from "./public/lib/claude-agent.js";
 
-/** Filter actionable identities on the response's ticket copies, preserving verified labels.
- * @param {ReturnType<ReturnType<typeof import("./cw-board.mjs").createBoard>["snapshot"]>} board
- */
-export function validatePublishedTargets(board) {
-  for (const { tickets } of board.clients)
-    for (const ticket of tickets)
-      for (const role of BOARD_ROLES) {
-        const target = ticket.links.targets[role];
-        if (target && !isClaudeIdentity(target.surfaceRef, target.expectedSessionId))
-          ticket.links = { ...ticket.links, targets: { ...ticket.links.targets, [role]: null } };
-      }
-  return board;
+/** Validate full Claude IDs before the feed joins sessions and allocates bindings.
+ * The resolver checks short refs and counts duplicates from the original surfaces.
+ * @param {typeof import("./cw-run.mjs").runCw} run
+ * @returns {typeof run} */
+export function withValidatedCwSessionIds(run) {
+  return async (args) => {
+    const data = await run(args);
+    if (args[0] !== "session" || args[1] !== "list" || !Array.isArray(data)) return data;
+    return data.map((row) =>
+      isJsonObject(row) && row.claude_session_id != null && !isClaudeSessionId(row.claude_session_id)
+        ? { ...row, claude_session_id: null }
+        : row,
+    );
+  };
 }
 
 // One claude agents query at a time. Regular reads cache for two seconds; deliberate reads bypass

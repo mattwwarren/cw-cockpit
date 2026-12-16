@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import { createSystemAgentsReader, validatePublishedTargets, verifyUpgradeIdentity } from "./claude-agents.mjs";
+import { createSystemAgentsReader, verifyUpgradeIdentity, withValidatedCwSessionIds } from "./claude-agents.mjs";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { cwFeedConfig } from "./cw-feed-config.mjs";
@@ -29,6 +29,7 @@ import { createFilesApi } from "./files-api.mjs";
 import { createTmux, DEFAULT_TMUX_SOCKET, listDir, loadConfig, RequestError, SESSION_RE } from "./launcher.mjs";
 import { createPtyInput } from "./pty-input.mjs";
 import { isClaudeSurfaceRef, PTY_IDENTITY_QUERY_KEY } from "./public/lib/claude-agent.js";
+import { KIND_CLAUDE, KIND_TMUX } from "./public/lib/kinds.js";
 import { recordsFor } from "./records-config.mjs";
 import { defaultServerConfigText, SERVER_CONFIG_SCHEMA, validateServerConfigText } from "./server-config.mjs";
 import { createServersApi } from "./servers-api.mjs";
@@ -75,7 +76,7 @@ function tokenOk(candidate) {
 const { list: listAgents } = createSystemAgentsReader();
 // All viewers share the demand-driven feed.
 const cwFeed = createFeed({
-  run: runCw,
+  run: withValidatedCwSessionIds(runCw),
   intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,
   ...cwFeedConfig(),
 });
@@ -283,7 +284,7 @@ const server = createServer(async (req, res) => {
         ordinal = cwReadOrdinal;
         snapshot = await cwFeed.get({ wait });
       } while (wait && ordinal !== cwReadOrdinal);
-      return sendJson(res, 200, { ...snapshot, board: validatePublishedTargets(snapshot.board) });
+      return sendJson(res, 200, snapshot);
     } catch (e) {
       return sendJson(res, 502, { error: errMessage(e) });
     }
@@ -311,9 +312,8 @@ server.on("upgrade", async (req, socket, head) => {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
   const id = url.searchParams.get("id") ?? "";
   const kind = url.searchParams.get("kind") ?? "";
-  // claude: an 8-hex daemon session id. tmux: a cockpit-hosted terminal, which
-  // is shell access and so follows the SHELL_ACCESS rule.
-  const targetOk = kind === "claude" ? isClaudeSurfaceRef(id) : kind === "tmux" && SHELL_ACCESS && SESSION_RE.test(id);
+  const targetOk =
+    kind === KIND_CLAUDE ? isClaudeSurfaceRef(id) : kind === KIND_TMUX && SHELL_ACCESS && SESSION_RE.test(id);
   if (
     url.pathname !== "/pty" ||
     !ALLOWED_HOSTS.has(req.headers.host ?? "") ||
@@ -326,7 +326,7 @@ server.on("upgrade", async (req, socket, head) => {
     return;
   }
   const expectedSessionId = url.searchParams.get(PTY_IDENTITY_QUERY_KEY);
-  if (kind !== "claude" && expectedSessionId !== null) {
+  if (kind !== KIND_CLAUDE && expectedSessionId !== null) {
     socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
     socket.destroy();
     return;
@@ -367,7 +367,7 @@ function attach(ws, kind, id, url) {
   };
   let stderr = "";
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-500)));
-  const attachEnded = kind === "tmux" ? terminalsApi.watchAttach(child.stdout, id) : null;
+  const attachEnded = kind === KIND_TMUX ? terminalsApi.watchAttach(child.stdout, id) : null;
   child.stdout.on("data", (d) => ws.readyState === ws.OPEN && ws.send(d, { binary: true }));
   child.on("exit", async (code) => {
     const serverGone = attachEnded && ws.readyState === ws.OPEN ? await attachEnded() : false;
@@ -378,7 +378,7 @@ function attach(ws, kind, id, url) {
   });
   // Input from the page: tmux panes leave copy-mode before a typed key (pty-input.mjs).
   const input = createPtyInput({
-    scroll: kind === "tmux" ? { socket: TMUX_SOCKET, session: id } : null,
+    scroll: kind === KIND_TMUX ? { socket: TMUX_SOCKET, session: id } : null,
     write: (data) => {
       if (child.stdin.writable) child.stdin.write(data);
     },

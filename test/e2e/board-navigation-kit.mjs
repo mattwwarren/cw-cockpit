@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { agentsResponse, board, cwResponse, ticket } from "../board-fixtures.mjs";
 import { assertAccessible } from "./axe.mjs";
-import { boardPollState } from "./board-kit.mjs";
+import { boardPollState, holdNextResponse } from "./board-kit.mjs";
 import { until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 import { paneInfo } from "./pane-kit.mjs";
@@ -241,6 +241,73 @@ export async function exerciseContradictorySurfaces() {
     await assertAccessible(c.page, "board-conflicting-surfaces");
     await c.shot("board-conflicting-surfaces");
   } finally {
+    await c.close();
+  }
+}
+
+export async function exerciseRevertedBoardRead() {
+  const agents = navigationAgents("11111111");
+  const c = await launchCockpit({ stubs: { claude: claudeStub(agents) } });
+  const sockets = [];
+  c.page.on("websocket", (socket) => sockets.push(socket.url()));
+  let sequence = 1;
+  let holdAgents = false;
+  let releaseAgents;
+  const heldAgents = new Promise((resolve) => (releaseAgents = resolve));
+  await c.page.route("**/api/cw*", (route) => {
+    const parentLabel = sequence === 2 ? "Orchestrator Beta" : "Orchestrator Alpha";
+    const response = navigationCwResponse({ sequence, parentSurface: "11111111", parentLabel });
+    if (sequence === 2) response.board.clients[0].tickets[0].links.targets.parent.bindingId = "other-owner";
+    return route.fulfill({ json: response });
+  });
+  await c.page.route("**/api/agents", async (route) => {
+    if (holdAgents) await heldAgents;
+    await route.fulfill({ json: agents });
+  });
+  let gate;
+  try {
+    await c.page.setViewportSize({ width: 700, height: 700 });
+    await c.page.keyboard.press("Control+Shift+O");
+    await c.page.getByRole("button", { name: /alpha.*Ticket 67/ }).press("Enter");
+    const open = c.page.getByRole("button", { name: "Open orchestrator: Orchestrator Alpha" });
+    const boardTab = c.page.getByRole("tab", { name: /Squad board/ });
+    const status = c.page.locator(".board-details:not([hidden]) .board-action-status");
+    await open.press("Enter");
+    await until("the original owner's pane connects", async () => (await paneInfo(c, "11111111")).wsOpen);
+    await c.page.keyboard.press("Control+Shift+O");
+
+    holdAgents = true;
+    gate = holdNextResponse(c.page, "**/api/agents?fresh=1*");
+    const { cwOrdinal } = await boardPollState(c.page);
+    await open.press("Enter");
+    await gate.arrived();
+    await until(
+      "the first board refresh publishes A",
+      async () => (await boardPollState(c.page)).cwOrdinal > cwOrdinal,
+    );
+    sequence = 2;
+    await c.page.getByRole("button", { name: "Open orchestrator: Orchestrator Beta" }).waitFor();
+    sequence = 3;
+    await open.waitFor();
+    assert.equal(await boardTab.getAttribute("aria-selected"), "true");
+    const { agentsOrdinal } = await boardPollState(c.page);
+    gate.release();
+    await until(
+      "the deliberate Claude read is accepted",
+      async () => (await boardPollState(c.page)).agentsOrdinal > agentsOrdinal,
+    );
+    releaseAgents();
+    const feedback = status.filter({ hasText: "The orchestrator session changed" });
+    await feedback.scrollIntoViewIfNeeded({ timeout: 4000 });
+    assert.equal(await boardTab.getAttribute("aria-selected"), "true");
+    assert.equal((await paneInfo(c, "11111111")).termFocused, false);
+    assert.equal(sockets.length, 1);
+    await assertAccessible(c.page, "board-reverted-binding");
+    await c.shot("board-reverted-binding");
+  } finally {
+    releaseAgents();
+    gate?.release();
+    await gate?.remove();
     await c.close();
   }
 }

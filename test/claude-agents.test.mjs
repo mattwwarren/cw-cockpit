@@ -1,7 +1,37 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { createAgentsReader, verifyUpgradeIdentity } from "../claude-agents.mjs";
+import { createAgentsReader, verifyUpgradeIdentity, withValidatedCwSessionIds } from "../claude-agents.mjs";
+import { createFeed } from "../cw_feed.mjs";
+import { fakeRun } from "./cw-captures.mjs";
+import { makeLinkCandidates } from "./cw-link-fixtures.mjs";
+
+test("the feed allocates bindings only for valid Claude identities and keeps verified labels", async () => {
+  for (const [invalidRole, field, value] of [
+    ["parent", "claude_session_id", "22222222-2222-0222-8222-222222222222"],
+    ["worker", "claude_session_id", "11111111-1111-4111-7111-111111111111"],
+    ["worker", "surface_ref", "cw-worker-0001"],
+  ]) {
+    const { tasks, peek, sessions } = makeLinkCandidates();
+    const invalid = sessions[invalidRole === "worker" ? 0 : 1];
+    const validRole = invalidRole === "worker" ? "parent" : "worker";
+    const valid = sessions[validRole === "worker" ? 0 : 1];
+    invalid[field] = value;
+    const { run } = fakeRun({ tasks: () => tasks, peek: () => peek, sessions: () => sessions, status: () => ({}) });
+    const feed = createFeed({ run: withValidatedCwSessionIds(run), now: () => 100 });
+    const { board } = await feed.get({ wait: true });
+    const { links } = board.clients[0].tickets[0];
+    assert.equal(links.state, "verified");
+    assert.equal(links.current[invalidRole].label, invalid.name);
+    assert.equal(links.current[invalidRole].cwSessionId, invalid.id);
+    assert.equal(links.targets[invalidRole], null);
+    assert.deepEqual(links.targets[validRole], {
+      bindingId: `${board.instanceId}:1`,
+      surfaceRef: valid.surface_ref,
+      expectedSessionId: valid.claude_session_id,
+    });
+  }
+});
 
 test("agents reader caches regular reads, bypasses completed cache when fresh, and shares inflight reads", async () => {
   let now = 100;

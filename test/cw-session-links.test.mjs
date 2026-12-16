@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
-import { validatePublishedTargets } from "../claude-agents.mjs";
 import { createFeed } from "../cw_feed.mjs";
 import { createBoard } from "../cw-board.mjs";
 import { resolveSessionLinks } from "../cw-session-links.mjs";
@@ -137,18 +136,6 @@ test("cache completion handles publish positive links without a view read", asyn
   assert.ok(ticket.links.targets.parent.bindingId);
 });
 
-test("publication drops invalid Claude identities while retaining verified ownership", async () => {
-  const input = candidate();
-  input.sessions[1].claude_session_id = "22222222-2222-0222-8222-222222222222";
-  const { run } = fakeRun({ tasks: () => input.tasks, peek: () => input.peek, sessions: () => input.sessions });
-  const feed = createFeed({ run, now: () => 100 });
-  const findTicket = (board) => board.clients.flatMap((client) => client.tickets)[0];
-  const ticket = findTicket(validatePublishedTargets((await feed.get({ wait: true })).board));
-  assert.deepEqual(ticket.links.current.parent, resolve(input).current.parent);
-  assert.equal(ticket.links.targets.parent, null);
-  assert.ok(ticket.links.targets.worker && findTicket((await feed.get()).board).links.targets.parent);
-});
-
 for (const [source, result] of /** @type {const} */ ([
   ["peek", "removed"],
   ["peek", "failed"],
@@ -224,6 +211,10 @@ esac
       COCKPIT_TOKEN: "test",
       COCKPIT_CONFIG: home.config,
       COCKPIT_SERVER_CONFIG: home.servers,
+      COCKPIT_TMUX_SOCKET: `cockpit-cw-feed-${port}`,
+      TMUX_TMPDIR: home.tmuxDir,
+      COCKPIT_SESSION_RECORDS: home.sessionRecords,
+      COCKPIT_CLAUDE_SESSIONS: home.claudeSessions,
       COCKPIT_CW_INTERVAL_S: "5",
       PATH: `${home.stubs}${delimiter}${process.env.PATH}`,
     },

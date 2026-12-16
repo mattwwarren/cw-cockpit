@@ -273,6 +273,7 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   overlapping refreshes before focusing or placing a pane. The previous roster remains visible
   while a new pair is pending. Open can wait for that pair and proceeds only if both sources settle
   successfully and the same cw session, short reference and full identity are still verified.
+  An accepted failure or contradictory observation blocks that Open even if a later refresh recovers.
   Switching tabs cancels a pending Open.
   A split is offered only when both sides retain
   at least 360 CSS px (`test/e2e/board-navigation.e2e.mjs`).

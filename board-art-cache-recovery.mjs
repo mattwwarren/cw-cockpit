@@ -1,5 +1,5 @@
-import { lstat, rmdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { rmdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import {
   confirmRelease,
   existingDirectory,
@@ -12,7 +12,6 @@ import {
   cacheBoundary,
   cacheError,
   directoryNames,
-  identityOf,
   openCacheParent,
   readCacheFile,
   removeCacheFile,
@@ -20,8 +19,6 @@ import {
   storageError,
   syncCacheDirectory,
   syncParent,
-  validDataPath,
-  validIdentity,
 } from "./board-art-cache-fs.mjs";
 import {
   cleanupEvidence,
@@ -32,37 +29,21 @@ import {
   readIntent,
   readMarkers,
   retireIntent,
-  scratchName,
+  verifyMarkers,
 } from "./board-art-cache-intent.mjs";
+import {
+  matchesReplacementState,
+  validateReplacementIntent,
+  verifyReplacementOutcome,
+} from "./board-art-cache-replace.mjs";
 import {
   decodeStageIdentities,
   moveVerifiedDirectory,
   optionalDirectory,
   verifyDirectoryChain,
 } from "./board-art-cache-root.mjs";
-import { isHash, MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
+import { MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
 import { errCode } from "./errors.mjs";
-
-/** @param {any} state @param {import('./board-art-cache-fs.mjs').ReadResult} file */
-export function matchesReplacementState(state, file) {
-  return state.status === "missing"
-    ? file.status === "missing"
-    : file.status === "present" &&
-        sameIdentity(file.identity, state.identity) &&
-        file.bytes.length === state.bytes &&
-        sha256(file.bytes) === state.sha256;
-}
-
-/** @param {import('./board-art-cache-fs.mjs').ParentHandle} parent @param {Identity} identity @param {string} name @param {any} settled @param {string} scratch @param {number} limit */
-export async function verifyReplacementOutcome(parent, identity, name, settled, scratch, limit) {
-  if (
-    !sameIdentity(parent.identity, identity) ||
-    !matchesReplacementState(settled, await readCacheFile(parent, name, MAX_PACK_BYTES)) ||
-    (await readCacheFile(parent, scratch, limit)).status !== "missing" ||
-    !matchesReplacementState(settled, await readCacheFile(parent, name, MAX_PACK_BYTES))
-  )
-    throw cacheError("storage", "replacement outcome changed during retirement");
-}
 
 /** @param {any} tx @param {import('./board-art-cache-intent.mjs').Owner} owner */
 async function authenticate(tx, owner) {
@@ -93,17 +74,6 @@ async function authenticate(tx, owner) {
   throw cacheError("storage", "replacement claim has no exact durable release");
 }
 
-/** @param {any} value */
-function validDigest(value) {
-  return (
-    Number.isSafeInteger(value?.bytes) &&
-    value.bytes >= 0 &&
-    value.bytes <= MAX_PACK_BYTES &&
-    isHash(value.sha256) &&
-    value.sha256.length === 64
-  );
-}
-
 /** Reconcile one interrupted replacement before callback admission. @param {any} tx */
 export async function reconcileBoardArt(tx) {
   const origin = tx.origin;
@@ -112,52 +82,51 @@ export async function reconcileBoardArt(tx) {
     const location = await discoverEvidence(origin);
     if (!location) return;
     const cleanup = cleanupEvidence(location);
+    const unit = join(origin.path, location);
+    const identity = cleanup?.identity ?? (await existingDirectory(unit));
     if (cleanup) {
       await authenticate(tx, cleanup.owner);
-      await finishCleanup(origin, location, cleanup.identity);
+      await finishCleanup(origin, location, identity, async (original) => {
+        const intent = await readIntent(unit, original);
+        const owner = validateReplacementIntent(intent, origin.identity, identity);
+        if (
+          owner.pid !== cleanup.owner.pid ||
+          owner.token !== cleanup.owner.token ||
+          !sameIdentity(owner.identity, cleanup.owner.identity)
+        )
+          throw cacheError("storage", "replacement cleanup owner changed");
+        const { parent, name } = await openIntentParent(tx, intent.target);
+        try {
+          const binding = readBinding(original);
+          if (cleanup.mode === "applied" && !binding) throw cacheError("storage", "applied replacement lacks binding");
+          const settled = cleanup.mode === "applied" ? replacementState(binding, intent.next) : intent.old;
+          await verifyReplacementOutcome(
+            parent,
+            intent.parentIdentity,
+            name,
+            settled,
+            intent.scratch,
+            intent.next.bytes,
+          );
+        } finally {
+          await parent.close();
+        }
+      });
       return;
     }
-    const unit = join(origin.path, location);
-    const identity = identityOf(await lstat(unit, { bigint: true }));
-    await verifyDirectory(unit, identity);
-    const markers = await readMarkers(unit, identity, location === "replacement-retiring");
+    const markers = await readMarkers(unit, identity);
     const intent = await readIntent(unit, markers);
-    const validOld =
-      intent.old?.status === "missing" ||
-      (intent.old?.status === "present" && validDigest(intent.old) && validIdentity(intent.old.identity));
-    if (
-      intent.version !== 1 ||
-      !validDataPath(intent.target) ||
-      typeof intent.scratch !== "string" ||
-      !scratchName(intent.scratch) ||
-      !validDigest(intent.next) ||
-      Object.keys(intent.next).length !== 2 ||
-      !validOld ||
-      !validIdentity(intent.parentIdentity) ||
-      !validIdentity(intent.claimIdentity) ||
-      !sameIdentity(origin.identity, intent.originIdentity) ||
-      !sameIdentity(identity, intent.unitIdentity) ||
-      !Number.isSafeInteger(intent.pid) ||
-      intent.pid < 1 ||
-      typeof intent.token !== "string" ||
-      /^[a-f0-9]{32}$/.exec(intent.token)?.[0] !== intent.token
-    )
-      throw cacheError("storage", "malformed replacement evidence");
-    const owner = { pid: intent.pid, token: intent.token, identity: intent.claimIdentity };
+    const owner = validateReplacementIntent(intent, origin.identity, identity);
     await authenticate(tx, owner);
     await syncCacheDirectory(unit, identity);
     const binding = readBinding(markers);
-    await verifyDirectory(unit, identity);
-    const parts = intent.target.split("/");
-    const name = parts.pop();
-    const parent = await openCacheParent(tx.root, parts.join("/"), { tx, hooks: tx.testHooks });
-    if ("status" in parent) throw cacheError("storage", "replacement parent is missing");
+    const { parent, name } = await openIntentParent(tx, intent.target);
     try {
       if (!sameIdentity(parent.identity, intent.parentIdentity))
         throw cacheError("storage", "replacement parent changed");
       const target = await readCacheFile(parent, name, MAX_PACK_BYTES);
       const scratch = await readCacheFile(parent, intent.scratch, intent.next.bytes);
-      const newState = { status: "present", identity: binding, bytes: intent.next.bytes, sha256: intent.next.sha256 };
+      const newState = replacementState(binding, intent.next);
       const applied = binding && matchesReplacementState(newState, target);
       const settled = applied ? newState : intent.old;
       if (!matchesReplacementState(settled, target))
@@ -171,24 +140,45 @@ export async function reconcileBoardArt(tx) {
       )
         throw cacheError("storage", "unbound or invalid replacement scratch");
       if (!applied && binding && location === "replacement-active") {
-        await removeCacheFile(parent, intent.scratch, {
-          parentIdentity: intent.parentIdentity,
-          identity: binding,
-          content:
-            scratch.status === "present" ? { bytes: scratch.bytes.length, sha256: sha256(scratch.bytes) } : undefined,
-        });
+        const checkEvidence = () => verifyMarkers(unit, identity, markers);
+        await checkEvidence();
+        await removeCacheFile(
+          parent,
+          intent.scratch,
+          {
+            parentIdentity: intent.parentIdentity,
+            identity: binding,
+            content:
+              scratch.status === "present" ? { bytes: scratch.bytes.length, sha256: sha256(scratch.bytes) } : undefined,
+          },
+          false,
+          checkEvidence,
+        );
       }
       await syncParent(parent, "replacement-target");
       const verifyOutcome = () =>
         verifyReplacementOutcome(parent, intent.parentIdentity, name, settled, intent.scratch, intent.next.bytes);
       await verifyOutcome();
-      await retireIntent(origin, location, identity, owner, markers, verifyOutcome);
+      await retireIntent(origin, location, identity, owner, markers, !!applied, verifyOutcome);
     } finally {
       await parent.close();
     }
   } catch (error) {
     throw storageError(error, "replacement reconciliation failed");
   }
+}
+
+/** @param {Identity|null} identity @param {{bytes:number, sha256:string}} digest */
+const replacementState = (identity, { bytes, sha256 }) => ({ status: "present", identity, bytes, sha256 });
+
+/** @param {any} tx @param {string} target */
+async function openIntentParent(tx, target) {
+  const parent = await openCacheParent(tx.root, dirname(target) === "." ? "" : dirname(target), {
+    tx,
+    hooks: tx.testHooks,
+  });
+  if ("status" in parent) throw cacheError("storage", "replacement parent is missing");
+  return { parent, name: basename(target) };
 }
 
 /** @typedef {import('./board-art-cache-fs.mjs').Identity} Identity */

@@ -117,10 +117,11 @@ input synchronously before suspension. The guard receives only the numeric
 coexisting-byte peak (oldBytes + newBytes); false declines before intent
 publication. The initial empty intent stage lives in the verified claim
 directory. It moves to an origin entry that records the exact originating
-claim and stage identity before marker creation. Recovery preserves malformed
-or unproved stages and blocks callback admission. Intent is published before
-exclusive scratch creation. Scratch identity is bound before writing, and the staged file is synced and verified
-against its recorded identity, length and digest before same-parent rename.
+claim and stage identity before marker creation. The initial name carries no
+stage identity, so recovery preserves any occupant there and blocks callback
+admission. Intent is published before exclusive scratch creation. Scratch
+identity is bound before writing, and the staged file is synced and verified
+against its recorded identity, length, and digest before same-parent rename.
 The target parent is synced before evidence retirement. A failure
 may leave evidence for the next transaction to reconcile. Do not infer that a
 failed call left the target unchanged.
@@ -130,16 +131,21 @@ uncertain, further caller mutations must wait for the next transaction.
 Reconciliation authenticates and settles replacement evidence before
 callback admission.
 
-Before retirement, a durable checkpoint binds the complete set of intent
-and binding marker names and identities. Retirement moves the intact unit to
-`replacement-retiring` and syncs the verified origin directory. The writer
-or successor rechecks the marker set, target-parent identity, settled
-target, and scratch absence before moving the unit to the identity-bound
-`.cw-replacement-cleanup.*` entry. Cleanup verifies the checkpoint and
-original marker identities and retains the proof until every
-payload marker removal has been synced. Success requires syncing the original
-origin directory and rescanning all evidence locations, including unpublished
-intents. Compaction repeats this check before advancing the anchor and before
+Intent publication seals the original chunk names and directory identities.
+Scratch binding seals its marker separately before any write. The writer and
+recoverer verify those original identities before changing the target or
+removing scratch. Retirement moves the intact unit to `replacement-retiring`
+and syncs the verified origin directory. The writer or successor rechecks
+the marker set, target-parent identity, settled target, and scratch absence
+before moving the unit to the identity-bound `.cw-replacement-cleanup.*`
+entry. The cleanup name records whether the replacement applied. After the
+move and origin sync, cleanup checks that exact outcome again before removing
+any payload marker. The sealed proofs retain the full intent and binding
+across interrupted marker removal. Cleanup rechecks the outcome before
+durably moving to the `.done` suffix, where only proof teardown remains.
+Success requires syncing the original origin directory and rescanning all
+evidence locations, including unpublished intents. Compaction repeats this
+check before advancing the anchor and before
 removing release proof. If evidence reappears after the anchor advances,
 recovery can authenticate it with the exact retained release. A mismatched or
 unexpected retirement entry blocks callback admission.

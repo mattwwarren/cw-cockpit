@@ -342,8 +342,8 @@ export function removeDurably(parent, name, expected) {
   return parent._tx.mutate(() => removeCacheFile(parent, name, snapshot, true));
 }
 
-/** @param {ParentHandle} parent @param {string} name @param {RemovalEvidence} expected @param {boolean} [callerMutation] */
-export async function removeCacheFile(parent, name, expected, callerMutation = false) {
+/** @param {ParentHandle} parent @param {string} name @param {RemovalEvidence} expected @param {boolean} [callerMutation] @param {()=>Promise<void>} [beforeUnlink] */
+export async function removeCacheFile(parent, name, expected, callerMutation = false, beforeUnlink) {
   if (!sameIdentity(parent.identity, expected.parentIdentity)) throw cacheError("storage", "removal parent changed");
   const path = join(parent.path, name);
   const verify = async () => {
@@ -362,6 +362,10 @@ export async function removeCacheFile(parent, name, expected, callerMutation = f
     if (current.status === "present") {
       await cacheBoundary(parent._hooks, "durable-removal", "before-unlink", path, current.identity);
       if ((await verify()).status !== "present") throw cacheError("storage", "removal target disappeared");
+      if (beforeUnlink) {
+        await beforeUnlink();
+        await verifyParentHandle(parent);
+      }
       const named = await lstat(path, { bigint: true });
       checkFile(named, expected.content?.bytes ?? MAX_PACK_BYTES);
       if (!sameIdentity(expected.identity, identityOf(named))) throw cacheError("storage", "removal target changed");

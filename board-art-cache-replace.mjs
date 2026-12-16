@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { verifyClaim, verifyDirectory } from "./board-art-cache-claims.mjs";
+import { verifyClaim } from "./board-art-cache-claims.mjs";
 import {
   cacheError,
   identityOf,
@@ -11,11 +11,11 @@ import {
   sameIdentity,
   syncParent,
   validDataPath,
+  validIdentity,
   verifyParentHandle,
 } from "./board-art-cache-fs.mjs";
-import { publishBinding, publishIntent, readBinding, readMarkers, retireIntent } from "./board-art-cache-intent.mjs";
-import { matchesReplacementState, verifyReplacementOutcome } from "./board-art-cache-recovery.mjs";
-import { MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
+import { publishBinding, publishIntent, retireIntent, scratchName, verifyMarkers } from "./board-art-cache-intent.mjs";
+import { isHash, MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
 import { errCode } from "./errors.mjs";
 
 /** Await one invocation-scoped boundary hook. @param {any} tx @param {string} phase @param {string} boundary @param {string} target @param {any} [identity] */
@@ -92,6 +92,7 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     const { identity: unitIdentity, markers } = await publishIntent(tx.origin, intent, { ...claim, path: claimPath });
     const unit = join(tx.root.path, "replacement-active");
     await hit(tx, "intent", "after", target);
+    await verifyMarkers(unit, unitIdentity, markers);
     const path = join(parent.path, scratch);
     await verifyParentHandle(parent);
     const handle = await open(
@@ -122,6 +123,7 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
       await publishBinding(tx.origin, unitIdentity, scratchIdentity, markers);
       await hit(tx, "scratch-binding", "after", target, scratchIdentity);
       await hit(tx, "partial-write", "before", target, scratchIdentity);
+      await verifyMarkers(unit, unitIdentity, markers);
       await verifyScratch();
       let offset = 0;
       while (offset < snapshot.length) {
@@ -141,15 +143,11 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     }
     const expected = { status: "present", identity: scratchIdentity, ...intent.next };
     await hit(tx, "target-rename", "before", target, scratchIdentity);
-    await verifyDirectory(unit, unitIdentity);
-    const marker = readBinding(await readMarkers(unit, unitIdentity));
-    if (
-      !sameIdentity(marker, scratchIdentity) ||
-      !matchesReplacementState(expected, await readCacheFile(parent, scratch, intent.next.bytes))
-    )
-      throw cacheError("storage", "scratch binding or contents changed");
+    if (!matchesReplacementState(expected, await readCacheFile(parent, scratch, intent.next.bytes)))
+      throw cacheError("storage", "scratch contents changed");
     if (!matchesReplacementState(oldState, await readCacheFile(parent, name, MAX_PACK_BYTES)))
       throw cacheError("storage", "replacement target changed");
+    await verifyMarkers(unit, unitIdentity, markers);
     await verifyParentHandle(parent);
     const staged = await lstat(path, { bigint: true });
     if (
@@ -183,7 +181,7 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     const verifyOutcome = () =>
       verifyReplacementOutcome(parent, intent.parentIdentity, name, expected, scratch, intent.next.bytes);
     await verifyOutcome();
-    await retireIntent(tx.origin, "replacement-active", unitIdentity, claim, markers, verifyOutcome);
+    await retireIntent(tx.origin, "replacement-active", unitIdentity, claim, markers, true, verifyOutcome);
     tx.mutationUncertain = false;
     return { status: "committed", peakBytes };
   } catch (error) {
@@ -191,4 +189,64 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     if (errCode(error) === "BOARD_ART_CACHE_UNAVAILABLE") throw error;
     throw cacheError("storage", "atomic replacement failed", error);
   }
+}
+
+/** @typedef {import("./board-art-cache-fs.mjs").Identity} Identity */
+
+/** @param {any} state @param {import('./board-art-cache-fs.mjs').ReadResult} file */
+export function matchesReplacementState(state, file) {
+  return state.status === "missing"
+    ? file.status === "missing"
+    : file.status === "present" &&
+        sameIdentity(file.identity, state.identity) &&
+        file.bytes.length === state.bytes &&
+        sha256(file.bytes) === state.sha256;
+}
+
+/** @param {import('./board-art-cache-fs.mjs').ParentHandle} parent @param {Identity} identity @param {string} name @param {any} settled @param {string} scratch @param {number} limit */
+export async function verifyReplacementOutcome(parent, identity, name, settled, scratch, limit) {
+  if (
+    !sameIdentity(parent.identity, identity) ||
+    !matchesReplacementState(settled, await readCacheFile(parent, name, MAX_PACK_BYTES)) ||
+    (await readCacheFile(parent, scratch, limit)).status !== "missing" ||
+    !matchesReplacementState(settled, await readCacheFile(parent, name, MAX_PACK_BYTES))
+  )
+    throw cacheError("storage", "replacement outcome changed during retirement");
+}
+
+/** @param {any} value */
+function validDigest(value) {
+  return (
+    Number.isSafeInteger(value?.bytes) &&
+    value.bytes >= 0 &&
+    value.bytes <= MAX_PACK_BYTES &&
+    isHash(value.sha256) &&
+    value.sha256.length === 64
+  );
+}
+
+/** @param {any} intent @param {Identity} originIdentity @param {Identity} identity */
+export function validateReplacementIntent(intent, originIdentity, identity) {
+  const validOld =
+    intent.old?.status === "missing" ||
+    (intent.old?.status === "present" && validDigest(intent.old) && validIdentity(intent.old.identity));
+  if (
+    intent.version !== 1 ||
+    !validDataPath(intent.target) ||
+    typeof intent.scratch !== "string" ||
+    !scratchName(intent.scratch) ||
+    !validDigest(intent.next) ||
+    Object.keys(intent.next).length !== 2 ||
+    !validOld ||
+    !validIdentity(intent.parentIdentity) ||
+    !validIdentity(intent.claimIdentity) ||
+    !sameIdentity(originIdentity, intent.originIdentity) ||
+    !sameIdentity(identity, intent.unitIdentity) ||
+    !Number.isSafeInteger(intent.pid) ||
+    intent.pid < 1 ||
+    typeof intent.token !== "string" ||
+    /^[a-f0-9]{32}$/.exec(intent.token)?.[0] !== intent.token
+  )
+    throw cacheError("storage", "malformed replacement evidence");
+  return { pid: intent.pid, token: intent.token, identity: intent.claimIdentity };
 }

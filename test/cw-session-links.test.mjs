@@ -185,7 +185,7 @@ for (const [source, result] of /** @type {const} */ ([
     assert.deepEqual(next.board.sources, initial.board.sources, "the committed sources are still fresh");
     assert.deepEqual(next.board.clients, initial.board.clients, "the committed row and label remain visible");
     assert.equal(next.board.latestSettlements[source].ok, result !== "failed");
-    assert.equal(boardRefreshProblem(poll(next), 0), "unavailable");
+    assert.equal(boardRefreshProblem(poll(next), 0), result === "failed" ? "unavailable" : "unpaired");
     assert.equal(verifiedRoleTarget(poll(next), key, "parent", 0), null);
   });
 }

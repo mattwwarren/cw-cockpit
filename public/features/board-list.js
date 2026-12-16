@@ -80,9 +80,10 @@ function setExpanded(row, selected) {
   }
 }
 
-function updateRow(pane, { key, ticket, roles, stale }, gate) {
+function updateRow(pane, { key, ticket, generation, roles, stale }, gate) {
   const refs = pane.rowNodes.get(key) ?? rowFor(pane, key);
   refs.ticket = ticket;
+  refs.generation = generation;
   const selected = pane.selected === key;
   const stage = staleValue(ticket.stage, stale);
   const status = staleValue(ticket.status, stale);

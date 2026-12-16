@@ -11,6 +11,7 @@ test("verified agent matching requires unique short and full identities and posi
   assert.equal(agentMatch([agent, { ...agent, kind: "interactive" }], "11111111", uuid).state, "ambiguous");
   assert.equal(agentMatch([agent], "11111111", "22222222-2222-4222-8222-222222222222").state, "changed");
   assert.equal(agentMatch([{ ...agent, state: "done" }], "11111111", uuid).state, "ended");
+  assert.equal(agentMatch([{ ...agent, state: undefined, status: "stopped" }], "11111111", uuid).state, "ended");
   assert.equal(agentMatch([{ ...agent, state: "unknown" }], "11111111", uuid).state, "unavailable");
   assert.equal(agentMatch([{ ...agent, state: "done", status: "working" }], "11111111", uuid).state, "ended");
 });
@@ -45,7 +46,9 @@ test("role target needs fresh tasks, peek, and sessions from the same accepted b
             client: "alpha",
             links: {
               stale: false,
-              current: { worker: { label: "Worker", cwSessionId: "cw-1", claudeSessionId: uuid } },
+              current: {
+                worker: { label: "Worker", cwSessionId: "cw-1", claudeSessionId: uuid, surfaceRef: "11111111" },
+              },
               targets: { worker: { surfaceRef: "11111111", expectedSessionId: uuid, bindingId: "b1" } },
             },
           },
@@ -60,6 +63,14 @@ test("role target needs fresh tasks, peek, and sessions from the same accepted b
   assert.equal(boardRefreshProblem(poll, 501), "stale");
   assert.equal(verifiedRoleTarget(poll, key, "worker", 501), null);
   const links = board.clients[0].tickets[0].links;
+  const { worker } = links.current;
+  delete worker.surfaceRef;
+  assert.equal(verifiedRoleTarget(poll, key, "worker", 500), null);
+  for (const surfaceRef of [null, "22222222"]) {
+    worker.surfaceRef = surfaceRef;
+    assert.equal(verifiedRoleTarget(poll, key, "worker", 500), null);
+  }
+  worker.surfaceRef = "11111111";
   links.targets.worker.surfaceRef = "1111111A";
   assert.equal(verifiedRoleTarget(poll, key, "worker", 500), null);
   links.targets.worker.surfaceRef = "11111111";

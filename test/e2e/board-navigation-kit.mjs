@@ -164,3 +164,83 @@ export async function exerciseOpenInterruption(cause) {
     await c.close();
   }
 }
+
+/** @param {boolean} sameOwner */
+export async function exerciseSettlingRoster(sameOwner) {
+  const agents = navigationAgents("11111111");
+  const c = await launchCockpit({ stubs: { claude: claudeStub(agents) } });
+  const sockets = [];
+  c.page.on("websocket", (socket) => sockets.push(socket.url()));
+  const paired = navigationCwResponse({ sequence: 2, parentSurface: "11111111" });
+  const unpaired = structuredClone(paired);
+  unpaired.board.sequence = 1;
+  unpaired.board.latestSettlements.peek.attemptAt++;
+  if (!sameOwner) paired.board.clients[0].tickets[0].links.current.parent.cwSessionId = "new-cw-parent";
+  let waited = 0;
+  let release;
+  let settled = false;
+  const held = new Promise((resolve) => (release = resolve));
+  await c.page.route("**/api/cw*", async (route) => {
+    if (new URL(route.request().url()).searchParams.has("wait") && ++waited === 2) await held;
+    await route.fulfill({ json: settled ? paired : unpaired });
+  });
+  await c.page.route("**/api/agents*", (route) => route.fulfill({ json: agents }));
+  try {
+    await c.page.setViewportSize({ width: 700, height: 700 });
+    await c.page.keyboard.press("Control+Shift+O");
+    await c.page.getByRole("button", { name: /alpha.*Ticket 67/ }).click();
+    const open = c.page.getByRole("button", { name: /Open orchestrator: Orchestrator Alpha/ });
+    await open.press("Enter");
+    await until("Open joins the settling roster", () => waited === 2, 3500);
+    await c.page.getByText("Checking the orchestrator session…", { exact: true }).first().waitFor();
+    assert.equal(sockets.length, 0);
+    const boardTab = c.page.getByRole("tab", { name: /Squad board/ });
+    assert.equal(await boardTab.getAttribute("aria-selected"), "true");
+    settled = true;
+    release();
+    if (sameOwner) {
+      await until("Open focuses the connected owner", async () => {
+        const pane = await paneInfo(c, "11111111");
+        return pane.termFocused && pane.wsOpen;
+      });
+      assert.equal(sockets.length, 1);
+    } else {
+      await c.page
+        .locator(".board-action-status")
+        .getByText(/The orchestrator session changed/)
+        .waitFor();
+      assert.equal(await boardTab.getAttribute("aria-selected"), "true");
+      assert.equal(await c.page.locator(".xterm").count(), 0);
+      assert.equal(sockets.length, 0);
+    }
+  } finally {
+    release();
+    await c.close();
+  }
+}
+
+export async function exerciseContradictorySurfaces() {
+  const c = await launchCockpit();
+  const sockets = [];
+  c.page.on("websocket", (socket) => sockets.push(socket.url()));
+  try {
+    const response = navigationCwResponse({ parentSurface: "11111111", workerSurface: "22222222" });
+    const { current } = response.board.clients[0].tickets[0].links;
+    current.parent.surfaceRef = null;
+    current.worker.surfaceRef = "33333333";
+    await c.page.route("**/api/cw*", (route) => route.fulfill({ json: response }));
+    await c.page.route("**/api/agents*", (route) => route.fulfill({ json: navigationAgents("11111111", "22222222") }));
+    await c.page.keyboard.press("Control+Shift+O");
+    await c.page.getByRole("button", { name: /alpha.*Ticket 67/ }).press("Enter");
+    for (const name of [/Open orchestrator: Orchestrator Alpha/, /Open worker: Worker Alpha/])
+      assert.ok(await c.page.getByRole("button", { name }).isDisabled());
+    assert.ok(await c.page.getByRole("button", { name: "Link orchestrator", exact: true }).isVisible());
+    assert.equal(await c.page.getByRole("tab", { name: /Squad board/ }).getAttribute("aria-selected"), "true");
+    assert.equal(await c.page.locator(".xterm").count(), 0);
+    assert.deepEqual(sockets, []);
+    await assertAccessible(c.page, "board-conflicting-surfaces");
+    await c.shot("board-conflicting-surfaces");
+  } finally {
+    await c.close();
+  }
+}

@@ -2,7 +2,7 @@
 // native keyboard route and keep the selected row in view while the disclosure is open.
 // Verified Open waits across both feeds, rejects superseded reads, and can reveal a saved pane.
 // Leaving the board cancels Open, and a response that expires in transit cannot open a pane.
-// A newer unpaired settlement blocks Open while the last verified owner remains visible.
+// While a roster pair settles, Open waits for the exact displayed owner. Contradictory surfaces stay unavailable.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentsResponse, board, cwResponse, ticket } from "../board-fixtures.mjs";
@@ -10,7 +10,9 @@ import { assertAccessible } from "./axe.mjs";
 import { holdNextResponse } from "./board-kit.mjs";
 import {
   claudeStub,
+  exerciseContradictorySurfaces,
   exerciseOpenInterruption,
+  exerciseSettlingRoster,
   navigationAgents,
   navigationCwResponse,
 } from "./board-navigation-kit.mjs";
@@ -47,6 +49,12 @@ test("ticket selection reveals independent session controls without attaching", 
     await c.close();
   }
 });
+
+test("contradictory current surfaces disable both verified actions on first disclosure", exerciseContradictorySurfaces);
+
+for (const sameOwner of [true, false])
+  test(`Open joins a settling roster with ${sameOwner ? "the same owner" : "a changed owner"}`, () =>
+    exerciseSettlingRoster(sameOwner));
 
 test("verified orchestrator and worker actions open their separate live targets", async () => {
   const agents = navigationAgents("11111111", "22222222");

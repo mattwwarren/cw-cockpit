@@ -1,6 +1,6 @@
 // Operator criteria: link a connected work pane even when it shares the board tab, reuse its
 // shortcut across tickets for one client, and clear the window-local link with Unlink and reload.
-// A terminal ending clears its shortcut even when the operator resumes the pane in place.
+// A terminal ending clears its shortcut. After resuming in place, a new shortcut reflects socket loss.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { board, ticket } from "../board-fixtures.mjs";
@@ -11,7 +11,7 @@ import { openShell, sessionOf, until, waitForPrompt } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 import { paneInfo } from "./pane-kit.mjs";
 
-test("a linked terminal ending and resuming in place clears its shortcut", async () => {
+test("a linked terminal clears its shortcut on exit and offers recovery on a resumed socket drop", async () => {
   const c = await launchCockpit({ workspaceDirs: ["alpha"] });
   await c.page.route("**/api/cw*", (route) => route.fulfill({ json: navigationCwResponse() }));
   await c.page.route("**/api/agents*", (route) => route.fulfill({ json: [] }));
@@ -30,8 +30,17 @@ test("a linked terminal ending and resuming in place clears its shortcut", async
     await c.page.getByRole("menuitem", { name: /Shell.*alpha/ }).press("Enter");
     await c.page.keyboard.press("Control+Shift+O");
     await linked.waitFor();
-    c.tmux(["kill-server"]);
+    const dropSocket = () =>
+      original.evaluate(async (element) => {
+        const base = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]')).src;
+        const { state } = await import(new URL("core/state.js", base).href);
+        [...state.panes.values()].find((pane) => pane.el === element).ws.close();
+      });
     await c.page.getByRole("tab", { name: /Shell.*alpha/ }).click();
+    await dropSocket();
+    const reattach = shell.getByRole("button", { name: /connection closed.*reattach/ });
+    await reattach.waitFor();
+    c.tmux(["kill-server"]);
     const resume = shell.getByRole("button", { name: /Start it again here/ });
     await resume.waitFor();
     await c.page.keyboard.press("Control+Shift+O");
@@ -49,8 +58,17 @@ test("a linked terminal ending and resuming in place clears its shortcut", async
     assert.equal(sessionOf(c), target);
     await c.page.keyboard.press("Control+Shift+O");
     await link.click();
-    await c.page.getByRole("menuitem", { name: /Shell.*alpha/ }).waitFor();
+    const choice = c.page.getByRole("menuitem", { name: /Shell.*alpha/ });
+    await choice.waitFor();
     assert.equal(await linked.count(), 0, "the resume did not restore the old shortcut");
+    await choice.press("Enter");
+    await dropSocket();
+    await reattach.waitFor({ timeout: 5000 });
+    await assertAccessible(c.page, "board-resumed-terminal-disconnected");
+    await c.shot("board-resumed-terminal-disconnected");
+    await c.page.keyboard.press("Control+Shift+O");
+    await linked.waitFor();
+    assert.equal(await c.page.getByRole("button", { name: /Open linked pane/ }).isDisabled(), true);
   } finally {
     await c.close();
   }

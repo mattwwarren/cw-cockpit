@@ -29,7 +29,19 @@ export const stateOf = (agent) => agent?.state ?? agent?.status ?? "unknown";
 /** @param {ClaudeAgent | null | undefined} agent */
 export const isAttachable = (agent) => agent?.kind === "background" && typeof agent.id === "string";
 
-const LIVE = new Set(["working", "busy", "blocked", "needs_input"]);
+export const AGENT_STATE = Object.freeze({
+  WORKING: "working",
+  BUSY: "busy",
+  BLOCKED: "blocked",
+  NEEDS_INPUT: "needs_input",
+  DONE: "done",
+  STOPPED: "stopped",
+});
+const { WORKING, BUSY, BLOCKED, NEEDS_INPUT, DONE, STOPPED } = AGENT_STATE;
+/** @type {ReadonlySet<string>} */
+const LIVE = new Set([WORKING, BUSY, BLOCKED, NEEDS_INPUT]);
+/** @param {string} state */
+export const isAgentEnded = (state) => state === DONE || state === STOPPED;
 
 /** Count matching short IDs before considering status, kind, or full identity.
  * @param {unknown} agents @param {unknown} surfaceRef
@@ -61,7 +73,7 @@ export function agentMatch(agents, surfaceRef, expectedSessionId) {
   if (sessionId !== expectedSessionId) return { state: AGENT_MATCH.CHANGED };
   if (!isAttachable(agent)) return { state: AGENT_MATCH.UNSUPPORTED, agent };
   const status = stateOf(agent);
-  if (status === "done" || status === "stopped") return { state: AGENT_MATCH.ENDED, agent };
+  if (isAgentEnded(status)) return { state: AGENT_MATCH.ENDED, agent };
   if (!LIVE.has(status)) return { state: AGENT_MATCH.UNAVAILABLE, agent };
   return { state: AGENT_MATCH.LIVE, agent };
 }

@@ -1,5 +1,5 @@
 import { state } from "../core/state.js";
-import { boardRefreshProblem, splitPlacement, verifiedRoleTarget } from "../lib/board/navigation.js";
+import { boardRefreshProblem, boardRoleTarget, splitPlacement } from "../lib/board/navigation.js";
 import { AGENT_MATCH, agentMatch } from "../lib/claude-agent.js";
 import {
   BOARD_ACTION_EVENT,
@@ -39,6 +39,7 @@ const sameBinding = (a, b) =>
       a.key === b.key &&
       a.role === b.role &&
       a.bindingId === b.bindingId &&
+      a.cwSessionId === b.cwSessionId &&
       a.surfaceRef === b.surfaceRef &&
       a.expectedSessionId === b.expectedSessionId &&
       a.generation === b.generation,
@@ -105,21 +106,22 @@ function linkPicker(pane, key, client, invoking) {
 
 function boardVerdict(poll, initial, now) {
   const problem = boardRefreshProblem(poll, now);
-  if (problem) return { problem };
-  const target = verifiedRoleTarget(poll, initial.key, initial.role, now);
-  return sameBinding(initial, target) ? { target } : { problem: "changed" };
+  if (problem && problem !== "unpaired") return { problem };
+  const target = boardRoleTarget(poll.latest.board, initial.key, initial.role);
+  if (!sameBinding(initial, target)) return { problem: problem ? "unavailable" : "changed" };
+  return { target, problem };
 }
 
 async function openVerified(pane, token) {
-  const { key, role, selectionEpoch } = token;
+  const { key, role, selectionEpoch, binding: initial } = token;
   const roleLabel = role === "parent" ? "orchestrator" : "worker";
   const startedAt = performance.now();
-  const initial = verifiedRoleTarget(state.boardPoll, key, role, startedAt);
-  if (!initial)
+  const initialProblem = boardRefreshProblem(state.boardPoll, startedAt);
+  if (!initial || (initialProblem && initialProblem !== "unpaired"))
     return setTicketActionStatus(
       pane,
       key,
-      boardRefreshMessages[boardRefreshProblem(state.boardPoll, startedAt)] ??
+      boardRefreshMessages[initialProblem] ??
         `A verified ${roleLabel} session is unavailable. Check again after the board updates.`,
     );
   setTicketActionStatus(pane, key, `Checking the ${roleLabel} session…`);
@@ -137,12 +139,17 @@ async function openVerified(pane, token) {
     const latest = boardVerdict(state.boardPoll, initial, now);
     const deliberate = boardVerdict(boardRead.accepted ? boardRead.poll : null, initial, now);
     const rejoined = waited && boardVerdict(waited.accepted ? waited.poll : null, initial, now);
-    refreshProblem = latest.problem ?? deliberate.problem ?? rejoined?.problem;
+    refreshProblem = [latest, deliberate, rejoined].find(
+      (read) => read?.problem && read.problem !== "unpaired",
+    )?.problem;
     // Rejoin the shared feed after the daemon settles, and after any overlapping ordinary board read.
     if (!refreshProblem && (!waited || needsWaitedBoardRead(waited))) {
       waited = await refreshBoardNow();
       continue;
     }
+    // An intermediate unpaired snapshot can corroborate the displayed binding, but the latest
+    // and final waited reads must both confirm it with a settled pair.
+    refreshProblem ??= latest.problem || rejoined?.problem;
     // Both request sets are empty. Check the published evidence and navigate in this turn.
     current = latest.target;
     break;
@@ -152,7 +159,9 @@ async function openVerified(pane, token) {
     return setTicketActionStatus(
       pane,
       key,
-      refreshProblem === "changed" ? changed : boardRefreshMessages[refreshProblem],
+      refreshProblem === "changed"
+        ? changed
+        : (boardRefreshMessages[refreshProblem] ?? boardRefreshMessages.unavailable),
     );
   const verdict = currentAgentMatch(current);
   if (!agentsRead.accepted || agentsRead.outcome.status !== POLL_STATUS.SUCCESS || !verdict)
@@ -213,7 +222,7 @@ export function initBoardNavigation(pane) {
     pane.rowNodes.get(key)?.button.focus({ preventScroll: true });
   };
   const action = (event) => {
-    const { pane: owner, key, role, button } = event.detail ?? {};
+    const { pane: owner, key, role, button, binding } = event.detail ?? {};
     if (owner !== pane || !isCurrentSelection(pane, key)) return;
     const client = selectedClient(pane);
     if (!client) return;
@@ -231,7 +240,7 @@ export function initBoardNavigation(pane) {
       return;
     }
     if (pane.actionToken?.key === key && pane.actionToken.role === role) return;
-    const token = { key, role, selectionEpoch: pane.selectionEpoch };
+    const token = { key, role, selectionEpoch: pane.selectionEpoch, binding };
     pane.actionToken = token;
     void openVerified(pane, token).finally(() => {
       if (pane.actionToken === token) pane.actionToken = null;

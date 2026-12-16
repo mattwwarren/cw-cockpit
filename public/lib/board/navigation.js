@@ -15,12 +15,14 @@ export function boardRefreshProblem(boardPoll, now = performance.now()) {
   if (!board) return "unavailable";
   const sources = [board.sources?.tasks, board.sources?.peek, board.sources?.sessions];
   if (sources.some((source) => source?.ok !== true)) return "unavailable";
-  // The feed retains the previous pair until both sources settle again.
+  // A successful newer settlement can leave the previous pair on display while its partner refreshes.
+  let unpaired = false;
   for (const name of ["tasks", "peek"]) {
     const latest = board.latestSettlements?.[name];
     const paired = board.sources[name];
-    if (latest?.ok !== true || latest.attemptAt !== paired.attemptAt || latest.settledAt !== paired.settledAt)
+    if (latest?.ok !== true || latest.attemptAt < paired.attemptAt || latest.settledAt < paired.settledAt)
       return "unavailable";
+    unpaired ||= latest.attemptAt !== paired.attemptAt || latest.settledAt !== paired.settledAt;
   }
   if (board.roster?.stale === true || sources.some((source) => source?.stale === true)) return "stale";
   if (
@@ -35,23 +37,20 @@ export function boardRefreshProblem(boardPoll, now = performance.now()) {
   // The server generated this response after the request started. Charging the
   // full elapsed time also covers delivery and parsing without using the client wall clock.
   const elapsed = Math.max(0, now - requestStartedAt);
-  return sources.some((source) => generatedAt - source.dataAt + elapsed >= board.maxAgeMs) ? "stale" : null;
+  if (sources.some((source) => generatedAt - source.dataAt + elapsed >= board.maxAgeMs)) return "stale";
+  return unpaired ? "unpaired" : null;
 }
 
-/** Return a currently published, non-expired role target for one composite board key. */
-export function verifiedRoleTarget(boardPoll, ticketKey, role, now = performance.now()) {
-  if (boardRefreshProblem(boardPoll, now)) return null;
-  const { board } = boardPoll.latest;
-  const ticket = (board.clients ?? [])
-    .flatMap((client) => client.tickets ?? [])
-    .find((item) => keyOf(item.ticketId, item.client) === ticketKey);
+/** The binding represented by a ticket's role control. Authority and freshness are checked separately. */
+export function observedRoleTarget(ticket, role, generation) {
   const target = ticket?.links?.targets?.[role];
   const identity = ticket?.links?.current?.[role];
   if (
-    !identity ||
+    !identity?.cwSessionId?.trim() ||
     ticket.links?.stale !== false ||
     !isClaudeIdentity(target?.surfaceRef, target?.expectedSessionId) ||
-    target.expectedSessionId !== identity.claudeSessionId
+    target.expectedSessionId !== identity.claudeSessionId ||
+    target.surfaceRef !== identity.surfaceRef
   )
     return null;
   return {
@@ -59,8 +58,21 @@ export function verifiedRoleTarget(boardPoll, ticketKey, role, now = performance
     label: identity.label,
     cwSessionId: identity.cwSessionId,
     role,
-    key: ticketKey,
-    generation: board.instanceId,
-    sequence: board.sequence,
+    key: keyOf(ticket.ticketId, ticket.client),
+    generation: generation.instanceId,
+    sequence: generation.sequence,
   };
+}
+
+/** Return the current role observation for one composite board key. */
+export function boardRoleTarget(board, ticketKey, role) {
+  const ticket = (board?.clients ?? [])
+    .flatMap((client) => client.tickets ?? [])
+    .find((item) => keyOf(item.ticketId, item.client) === ticketKey);
+  return observedRoleTarget(ticket, role, board);
+}
+
+/** Return a currently published, non-expired role target for one composite board key. */
+export function verifiedRoleTarget(boardPoll, ticketKey, role, now = performance.now()) {
+  return boardRefreshProblem(boardPoll, now) ? null : boardRoleTarget(boardPoll.latest.board, ticketKey, role);
 }

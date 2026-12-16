@@ -270,8 +270,9 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   (`test/e2e/board-pane.e2e.mjs`, `test/e2e/board-list.e2e.mjs`).
 - Ticket selection shows session actions without attaching. Verified Open requires its own refresh results
   and the latest board and Claude observations to confirm the same full session identity. It waits for
-  overlapping refreshes before focusing or placing a pane. Both latest roster refreshes must succeed
-  and be included in the displayed pair. The previous roster remains visible while a new pair is pending.
+  overlapping refreshes before focusing or placing a pane. The previous roster remains visible
+  while a new pair is pending. Open can wait for that pair and proceeds only if both sources settle
+  successfully and the same cw session, short reference and full identity are still verified.
   Switching tabs cancels a pending Open.
   A split is offered only when both sides retain
   at least 360 CSS px (`test/e2e/board-navigation.e2e.mjs`).

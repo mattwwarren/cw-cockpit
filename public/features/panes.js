@@ -52,6 +52,7 @@ function connect(pane) {
   const ws = new WebSocket(ptyUrl(pane));
   ws.binaryType = "arraybuffer";
   let opened = false;
+  let failed = false;
   // Swap before closing so stale socket callbacks cannot affect the replacement pane.
   const prev = pane.ws;
   pane.ws = ws;
@@ -85,16 +86,16 @@ function connect(pane) {
     }
     pane.term.write(new Uint8Array(ev.data));
   });
-  ws.addEventListener("close", () => {
-    if (pane.ws !== ws) return;
-    connectionLost(pane, ws, opened);
-  });
-  ws.addEventListener("error", () => connectionLost(pane, ws, opened));
+  const onDisconnect = () => {
+    if (pane.closed || pane.ws !== ws || failed) return;
+    failed = true;
+    connectionLost(pane, opened);
+  };
+  ws.addEventListener("close", onDisconnect);
+  ws.addEventListener("error", onDisconnect);
 }
 
-function connectionLost(pane, ws, opened) {
-  if (pane.closed || pane.ws !== ws || pane.connectionFailureShown) return;
-  pane.connectionFailureShown = true;
+function connectionLost(pane, opened) {
   pane.input.clear();
   window.dispatchEvent(new CustomEvent(PANE_CONNECTION_EVENT, { detail: { pane, connected: false } }));
   if (pane.ended || pane.serverExited || (!pane.expectedSessionId && pane.banner.classList.contains("show"))) return;
@@ -327,7 +328,6 @@ export function createPane({ kind, id, label, dot, dir, ended, expectedSessionId
         if (restarted && !pane.closed) connect(pane);
       });
     } else connect(pane);
-    pane.connectionFailureShown = false;
   });
   closeBtn.addEventListener("click", () => removePane(pane));
   wireSplitButton(splitR, pane, "row");

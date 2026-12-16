@@ -1,7 +1,7 @@
 import { el } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { verifiedRoleTarget } from "../lib/board/navigation.js";
-import { AGENT_MATCH, agentMatch, isClaudeIdentity } from "../lib/claude-agent.js";
+import { observedRoleTarget, verifiedRoleTarget } from "../lib/board/navigation.js";
+import { AGENT_MATCH, agentMatch } from "../lib/claude-agent.js";
 import {
   BOARD_ACTION_EVENT,
   BOARD_MANUAL_ACTION,
@@ -75,17 +75,15 @@ export function updateTicketActions(pane, row) {
       button.addEventListener("click", () =>
         window.dispatchEvent(
           new CustomEvent(BOARD_ACTION_EVENT, {
-            detail: { key: row.key, role, pane, button },
+            detail: { key: row.key, role, pane, binding: observedRoleTarget(row.ticket, role, row.generation) },
           }),
         ),
       );
       actions.buttons.set(role, button);
     }
     const identity = links?.current?.[role];
-    const target = links?.targets?.[role];
     button.textContent = identity?.label ? `Open ${label}: ${identity.label}` : `Open ${label}`;
-    button.disabled =
-      !identity || !isClaudeIdentity(target?.surfaceRef, target?.expectedSessionId) || links?.stale !== false;
+    button.disabled = !observedRoleTarget(ticket, role, row.generation);
     if (details.hidden) button.remove();
     else if (!button.isConnected) actions.value.insertBefore(button, actions.status);
   }

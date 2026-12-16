@@ -13,6 +13,7 @@ import {
 import { BOARD_ID, KIND_BOARD, POLL_STATUS } from "../lib/kinds.js";
 import { BOARD_KEY } from "../lib/layout.js";
 import { renderBoardList } from "./board-list.js";
+import { initBoardNavigation } from "./board-navigation.js";
 import { wireSplitButton } from "./launch.js";
 import { focusPane, removePane } from "./panes.js";
 import { activateTab, createTab } from "./tabs.js";
@@ -158,11 +159,13 @@ function createReservation() {
       root.removeEventListener("focusin", ownFocus, true);
       root.removeEventListener("pointerdown", ownFocus, true);
       result.rowNodes.clear();
+      navigation.dispose();
       boardStep = null;
       boardFrame = null;
     },
   };
   result.node.pane = result;
+  const navigation = initBoardNavigation(result);
   const ownFocus = () => {
     if (!result.closed && result.tab) focusPane(result, false);
   };
@@ -174,11 +177,15 @@ function createReservation() {
   };
   const update = () => {
     if (result.closed) return;
+    navigation.observeBoard();
     acceptBoardPoll();
     updateNotice();
     renderBoardList(result);
   };
-  const updateAgents = () => renderBoardList(result);
+  const updateAgents = () => {
+    navigation.observeAgents();
+    renderBoardList(result);
+  };
   wireSplitButton(splitRight, result, "row");
   wireSplitButton(splitDown, result, "col");
   close.addEventListener("click", () => removePane(result));

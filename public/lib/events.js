@@ -19,3 +19,15 @@ export const LAYOUT_RESTORED_EVENT = "cockpit:layout-restored";
 /** The shared /api/cw poll settled; panes read committed state from the window state object. */
 export const CW_BOARD_POLLED_EVENT = "cockpit:cw-board-polled";
 export const AGENTS_POLLED_EVENT = "cockpit:agents-polled";
+export const BOARD_SELECT_EVENT = "cockpit:board-select";
+export const BOARD_ACTION_EVENT = "cockpit:board-action";
+export const BOARD_MANUAL_ACTION = Object.freeze({
+  LINK: "link",
+  CHANGE: "link-change",
+  UNLINK: "unlink",
+  OPEN: "manual-open",
+});
+export const WORK_TAB_DEACTIVATED_EVENT = "cockpit:work-tab-deactivated";
+export const PANE_DISPOSED_EVENT = "cockpit:pane-disposed";
+export const PANE_CONNECTION_EVENT = "cockpit:pane-connection";
+export const BOARD_MANUAL_CHANGED_EVENT = "cockpit:board-manual-changed";

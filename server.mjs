@@ -11,8 +11,7 @@
 //  - session ids / names are validated before anything is spawned
 //  - launching and attaching terminals (shell access) is refused when bound to
 //    a non-loopback address unless COCKPIT_ALLOW_LAN_LAUNCH=1
-
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -20,6 +19,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { createSystemAgentsReader, verifyUpgradeIdentity, withValidatedCwSessionIds } from "./claude-agents.mjs";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { cwFeedConfig } from "./cw-feed-config.mjs";
@@ -28,6 +28,8 @@ import { errCode, errMessage, errStderr, isJsonObject } from "./errors.mjs";
 import { createFilesApi } from "./files-api.mjs";
 import { createTmux, DEFAULT_TMUX_SOCKET, listDir, loadConfig, RequestError, SESSION_RE } from "./launcher.mjs";
 import { createPtyInput } from "./pty-input.mjs";
+import { isClaudeSurfaceRef, PTY_IDENTITY_QUERY_KEY } from "./public/lib/claude-agent.js";
+import { KIND_CLAUDE, KIND_TMUX } from "./public/lib/kinds.js";
 import { recordsFor } from "./records-config.mjs";
 import { defaultServerConfigText, SERVER_CONFIG_SCHEMA, validateServerConfigText } from "./server-config.mjs";
 import { createServersApi } from "./servers-api.mjs";
@@ -44,7 +46,6 @@ const PORT = Number(process.env.PORT ?? 4777);
 // machine's specific LAN IP (never 0.0.0.0, so docker bridges etc. stay closed).
 const HOST = process.env.COCKPIT_HOST ?? "127.0.0.1";
 const TOKEN = process.env.COCKPIT_TOKEN ?? randomBytes(16).toString("hex");
-const ID_RE = /^[0-9a-f]{8}$/;
 // Host allowlist (blocks DNS rebinding) and the matching same-origin set.
 const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
@@ -72,41 +73,14 @@ function tokenOk(candidate) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-// One `claude agents --json` at a time, result shared for 2s: the cockpit
-// polls, and each call spawns a process we do not want to stack up.
-/** @type {{ at: number, value: unknown, inflight: Promise<unknown> | null }} */
-let agentsCache = { at: 0, value: null, inflight: null };
-/** @returns {Promise<unknown>} */
-function listAgents() {
-  const now = Date.now();
-  if (agentsCache.value && now - agentsCache.at < 2000) return Promise.resolve(agentsCache.value);
-  if (agentsCache.inflight) return agentsCache.inflight;
-  agentsCache.inflight = new Promise((resolve, reject) => {
-    execFile("claude", ["agents", "--json"], { timeout: 15000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
-      agentsCache.inflight = null;
-      if (err) return reject(err);
-      try {
-        /** @type {unknown} */
-        const parsed = JSON.parse(stdout);
-        agentsCache = { at: Date.now(), value: parsed, inflight: null };
-        resolve(parsed);
-      } catch (e) {
-        reject(e);
-      }
-    });
-  });
-  return agentsCache.inflight;
-}
-
-// cw enrichment. Each cw call is a ~0.5s Python process, so the feed is
-// demand-driven and shared by every viewer: one process per source per
-// interval, and none at all while nobody is looking.
+const { list: listAgents } = createSystemAgentsReader();
+// All viewers share the demand-driven feed.
 const cwFeed = createFeed({
-  run: runCw,
+  run: withValidatedCwSessionIds(runCw),
   intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,
   ...cwFeedConfig(),
 });
-
+let cwReadOrdinal = 0;
 /**
  * @param {ServerResponse} res
  * @param {number} status
@@ -293,15 +267,28 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === "/api/agents") {
     try {
-      const agents = await listAgents();
-      return sendJson(res, 200, agents);
+      return sendJson(res, 200, await listAgents({ fresh: url.searchParams.get("fresh") === "1" }));
     } catch (e) {
       return sendJson(res, 502, { error: errMessage(e) });
     }
   }
   if (await handleLauncherApi(req, res, url)) return;
   if (await filesApi(req, res, url)) return;
-  if (url.pathname === "/api/cw") return sendJson(res, 200, await cwFeed.get());
+  if (url.pathname === "/api/cw") {
+    const wait = url.searchParams.get("wait") === "1";
+    cwReadOrdinal++;
+    try {
+      let ordinal, snapshot;
+      // Another viewer can start new source refreshes while this read is waiting.
+      do {
+        ordinal = cwReadOrdinal;
+        snapshot = await cwFeed.get({ wait });
+      } while (wait && ordinal !== cwReadOrdinal);
+      return sendJson(res, 200, snapshot);
+    } catch (e) {
+      return sendJson(res, 502, { error: errMessage(e) });
+    }
+  }
   const entry = STATIC[url.pathname];
   if (!entry) {
     res.writeHead(404).end("not found");
@@ -321,13 +308,12 @@ const server = createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ noServer: true });
 
-server.on("upgrade", (req, socket, head) => {
+server.on("upgrade", async (req, socket, head) => {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
   const id = url.searchParams.get("id") ?? "";
   const kind = url.searchParams.get("kind") ?? "";
-  // claude: an 8-hex daemon session id. tmux: a cockpit-hosted terminal, which
-  // is shell access and so follows the SHELL_ACCESS rule.
-  const targetOk = kind === "claude" ? ID_RE.test(id) : kind === "tmux" ? SHELL_ACCESS && SESSION_RE.test(id) : false;
+  const targetOk =
+    kind === KIND_CLAUDE ? isClaudeSurfaceRef(id) : kind === KIND_TMUX && SHELL_ACCESS && SESSION_RE.test(id);
   if (
     url.pathname !== "/pty" ||
     !ALLOWED_HOSTS.has(req.headers.host ?? "") ||
@@ -336,6 +322,25 @@ server.on("upgrade", (req, socket, head) => {
     !targetOk
   ) {
     socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  const expectedSessionId = url.searchParams.get(PTY_IDENTITY_QUERY_KEY);
+  if (kind !== KIND_CLAUDE && expectedSessionId !== null) {
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  const identityStatus = await verifyUpgradeIdentity(
+    /** @type {Pick<import("node:events").EventEmitter, "once" | "removeListener"> & { destroyed?: boolean }} */ (
+      socket
+    ),
+    id,
+    expectedSessionId,
+    listAgents,
+  );
+  if (identityStatus !== 0) {
+    if (identityStatus > 0 && !socket.destroyed) socket.write(`HTTP/1.1 ${identityStatus} Rejected\r\n\r\n`);
     socket.destroy();
     return;
   }
@@ -362,7 +367,7 @@ function attach(ws, kind, id, url) {
   };
   let stderr = "";
   child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-500)));
-  const attachEnded = kind === "tmux" ? terminalsApi.watchAttach(child.stdout, id) : null;
+  const attachEnded = kind === KIND_TMUX ? terminalsApi.watchAttach(child.stdout, id) : null;
   child.stdout.on("data", (d) => ws.readyState === ws.OPEN && ws.send(d, { binary: true }));
   child.on("exit", async (code) => {
     const serverGone = attachEnded && ws.readyState === ws.OPEN ? await attachEnded() : false;
@@ -373,14 +378,14 @@ function attach(ws, kind, id, url) {
   });
   // Input from the page: tmux panes leave copy-mode before a typed key (pty-input.mjs).
   const input = createPtyInput({
-    scroll: kind === "tmux" ? { socket: TMUX_SOCKET, session: id } : null,
+    scroll: kind === KIND_TMUX ? { socket: TMUX_SOCKET, session: id } : null,
     write: (data) => {
       if (child.stdin.writable) child.stdin.write(data);
     },
     resize: (rows, cols) => writeControl(`R ${rows} ${cols}\n`),
   });
   ws.on("message", input.onMessage);
-  // Closing the socket detaches; the Claude daemon (or tmux) keeps the session running.
+  // Closing the socket detaches; the daemon keeps the session running.
   const stop = () => {
     input.dispose();
     child.kill("SIGTERM");

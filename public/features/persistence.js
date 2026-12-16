@@ -3,6 +3,7 @@ import { reportError } from "../core/dom.js";
 import { paneKindDef } from "../core/pane-kinds.js";
 import { state } from "../core/state.js";
 import { KEYS, store } from "../core/store.js";
+import { lookupAgentIdentity } from "../lib/claude-agent.js";
 import { LAYOUT_RESTORED_EVENT } from "../lib/events.js";
 import { isServerTerminal, KIND_BOARD, KIND_TMUX } from "../lib/kinds.js";
 import { cleanSpec, leavesOf, paneKey, pruneBoardSpecs, serializeNode, specLeaves } from "../lib/layout.js";
@@ -58,7 +59,8 @@ function liveSpec(kind, sid, savedLabel) {
     return null;
   }
   const a = state.agents.find((x) => x.id === sid);
-  return a && isAttachable(a) ? { kind, id: sid, label: savedLabel, dot: dotClass(a) } : null;
+  const { sessionId: expectedSessionId } = lookupAgentIdentity(state.agents, sid);
+  return a && isAttachable(a) ? { kind, id: sid, label: savedLabel, dot: dotClass(a), expectedSessionId } : null;
 }
 
 // Build nodes from a validated spec, skipping dead sessions and collapsing their splits.

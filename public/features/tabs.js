@@ -1,6 +1,7 @@
 // Tabs: one bordered box per layout tree, and every way of opening a session into one.
 import { addTabBtn, el, emptyEl, panesEl, serverDrawer, tabBox, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
+import { WORK_TAB_DEACTIVATED_EVENT } from "../lib/events.js";
 import { isServerTerminal, KIND_BOARD, KIND_CLAUDE, KIND_TMUX } from "../lib/kinds.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { dotClass } from "../lib/sessions.js";
@@ -76,7 +77,10 @@ export function refreshTab(tab) {
  */
 export function activateTab(tab, how = {}) {
   const { restore = false } = how;
+  const previous = state.activeTab;
   state.activeTab = tab;
+  if (previous && previous !== tab)
+    window.dispatchEvent(new CustomEvent(WORK_TAB_DEACTIVATED_EVENT, { detail: { tab: previous } }));
   if (tab && !restore) expandGroup(workspaceOf(tab));
   for (const t of state.tabList) {
     const on = t === tab;
@@ -158,8 +162,8 @@ export function closeTab(tab, keep = null) {
 
 // Every way of opening a session (rail, tree launch, + button) lands here.
 // A session already on screen gets its pane focused instead of a second attach.
-/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
-export function openSession({ kind, id, label, dot, dir }) {
+/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string, expectedSessionId?: string }} spec */
+export function openSession({ kind, id, label, dot, dir, expectedSessionId }) {
   const existing = state.panes.get(paneKey(kind, id));
   if (existing?.server) {
     serverDrawer.open = true;
@@ -175,12 +179,27 @@ export function openSession({ kind, id, label, dot, dir }) {
     focusPane(pane);
     return pane;
   }
-  if (existing?.tab) {
-    activateTab(existing.tab);
-    focusPane(existing);
-    return existing;
-  }
-  const pane = createPane({ kind, id, label, dot, dir });
+  if (focusExistingPane(existing)) return existing;
+  const pane = createPane({ kind, id, label, dot, dir, expectedSessionId });
   activateTab(createTab(pane.node, pane));
   return pane;
+}
+
+export function isWorkPane(pane) {
+  return (
+    pane &&
+    !pane.closed &&
+    !pane.server &&
+    state.panes.get(pane.key) === pane &&
+    state.tabList.includes(pane.tab) &&
+    leavesOf(pane.tab.root).includes(pane)
+  );
+}
+
+/** Focus a pane in a live work tab, including its normal first mount when revealed. */
+export function focusExistingPane(pane) {
+  if (!isWorkPane(pane)) return false;
+  focusPane(pane, false);
+  activateTab(pane.tab);
+  return true;
 }

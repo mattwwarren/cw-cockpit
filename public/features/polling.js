@@ -15,6 +15,9 @@ import { updateTreeTerminalCounts } from "./tree.js";
 
 let nextAgentsOrdinal = 0;
 let nextCwOrdinal = 0;
+let ordinaryBoardSettlements = 0;
+const pendingAgents = new Set();
+const pendingCw = new Set();
 let agentsSlice = {
   watermark: 0,
   agents: state.agents,
@@ -24,16 +27,17 @@ let agentsSlice = {
 };
 let cwSlice = { watermark: 0, cw: state.cw, boardPoll: state.boardPoll, cwPoll: state.cwPoll };
 
-async function pollAgents() {
+async function pollAgentsRead(path) {
   const requestOrdinal = ++nextAgentsOrdinal;
   let settlement;
   try {
-    settlement = { requestOrdinal, body: await getJson("/api/agents", { useResponseError: true }) };
+    settlement = { requestOrdinal, body: await getJson(path, { useResponseError: true }) };
   } catch (e) {
     settlement = { requestOrdinal, error: e.message || "agents unavailable" };
   }
   agentsSlice = settleAgentsPoll(agentsSlice, settlement);
-  if (!agentsSlice.publishAgents) return;
+  if (!agentsSlice.publishAgents) return { accepted: false };
+  const result = { accepted: true, outcome: agentsSlice.agentPoll, agents: agentsSlice.agents };
   state.agents = agentsSlice.agents;
   state.agentsOk = agentsSlice.agentsOk;
   state.agentsSettled = agentsSlice.agentsSettled;
@@ -49,18 +53,27 @@ async function pollAgents() {
     errEl.textContent = `agents poll failed: ${state.agentPoll.error}`;
   }
   if (agentsSlice.tryRestore) tryRestore();
+  return result;
 }
 
-async function pollCw() {
+async function pollCwRead(path) {
   const requestOrdinal = ++nextCwOrdinal;
+  const requestStartedAt = performance.now();
   let settlement;
   try {
-    settlement = { requestOrdinal, body: await getJson("/api/cw") };
+    settlement = { requestOrdinal, body: await getJson(path) };
   } catch (e) {
     settlement = { requestOrdinal, error: e.message || "cw unavailable" };
   }
+  const previousLatest = cwSlice.boardPoll.latest;
   cwSlice = settleCwPoll(cwSlice, settlement, state.boardSelection);
-  if (!cwSlice.renderRail) return;
+  if (!cwSlice.renderRail) return { accepted: false };
+  const { boardPoll, publishBoard } = cwSlice;
+  if (boardPoll.latest && boardPoll.latest !== previousLatest) {
+    const generatedAt = Date.parse(cwSlice.cw.generatedAt);
+    boardPoll.latest.generatedAt = Number.isFinite(generatedAt) ? generatedAt : null;
+    boardPoll.latest.requestStartedAt = requestStartedAt;
+  }
   state.cw = cwSlice.cw;
   state.cwPoll = cwSlice.cwPoll;
   state.boardPoll = cwSlice.boardPoll;
@@ -75,7 +88,43 @@ async function pollCw() {
   }
   renderCwStatus();
   renderList();
+  return publishBoard ? { accepted: true, poll: boardPoll } : { accepted: false };
 }
+
+function tracked(set, task) {
+  const request = task();
+  set.add(request);
+  return request.finally(() => set.delete(request));
+}
+
+function pollAgents(path = "/api/agents") {
+  return tracked(pendingAgents, () => pollAgentsRead(path));
+}
+function pollCw() {
+  return tracked(pendingCw, async () => {
+    try {
+      return await pollCwRead("/api/cw");
+    } finally {
+      ordinaryBoardSettlements++;
+    }
+  });
+}
+
+export async function refreshBoardNow() {
+  const ordinarySettlementsAtStart = ordinaryBoardSettlements;
+  const result = await tracked(pendingCw, () => pollCwRead("/api/cw?wait=1"));
+  return { ...result, ordinarySettlementsAtStart };
+}
+
+export function refreshAgentsNow() {
+  return pollAgents("/api/agents?fresh=1");
+}
+
+export const refreshesPending = () => pendingCw.size > 0 || pendingAgents.size > 0;
+export const waitForRefreshes = () => Promise.all([...pendingCw, ...pendingAgents]);
+
+// A regular read can return while its server-side sources are still refreshing.
+export const needsWaitedBoardRead = (read) => ordinaryBoardSettlements !== read.ordinarySettlementsAtStart;
 
 export async function pollTerminals() {
   try {

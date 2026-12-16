@@ -1,4 +1,6 @@
 // How the page talks to the server: every request carries the per-run token.
+import { PTY_IDENTITY_QUERY_KEY } from "../lib/claude-agent.js";
+
 const token = new URLSearchParams(location.search).get("t") ?? "";
 export const q = `t=${encodeURIComponent(token)}`;
 
@@ -39,5 +41,8 @@ export async function postJson(path, payload) {
 export function ptyUrl(pane) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const dims = `rows=${pane.term.rows}&cols=${pane.term.cols}`;
-  return `${proto}://${location.host}/pty?kind=${pane.kind}&id=${encodeURIComponent(pane.sid)}&${dims}&${q}`;
+  const identity = pane.expectedSessionId
+    ? `&${PTY_IDENTITY_QUERY_KEY}=${encodeURIComponent(pane.expectedSessionId)}`
+    : "";
+  return `${proto}://${location.host}/pty?kind=${pane.kind}&id=${encodeURIComponent(pane.sid)}&${dims}${identity}&${q}`;
 }

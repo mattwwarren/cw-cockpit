@@ -5,6 +5,7 @@ import { saveLayout } from "./persistence.js";
 import { refreshTab } from "./tabs.js";
 
 const DIVIDER = 8; // px: divider thickness (keep in sync with .divider in styles/panes.css)
+export const splitDividerWidth = () => DIVIDER;
 
 export function applyRatio(split) {
   // x1000 so flex-grow values always sum to >= 1 and fill the container.

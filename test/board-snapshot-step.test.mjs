@@ -33,25 +33,29 @@ test("A2 JSON tuple keys distinguish the exact client-first delimiter collision"
   );
 });
 
-test("status and sessions failures preserve a fresh ticket roster but disable targets", () => {
-  const source = board({ tickets: [ticket()] });
+test("unusable sessions disable targets independently of ticket roster freshness", () => {
+  const source = board({ at: 0, tickets: [ticket()] });
   source.sources.status.ok = false;
   source.sources.status.stale = true;
-  source.sources.sessions.ok = false;
-  source.sources.sessions.stale = true;
-  source.clients[0].tickets[0].links = {
+  const links = {
     stale: false,
     state: "verified",
     current: { worker: { cwSessionId: "cw", label: "worker", claudeSessionId: null, surfaceRef: null }, parent: null },
     historical: { worker: null, parent: null },
     targets: { worker: { surfaceRef: "s", expectedSessionId: "d", bindingId: "b" }, parent: null },
   };
-  const adapted = adaptBoard(source);
-  assert.equal(adapted.freshness, "fresh");
-  assert.equal(adapted.tickets.length, 1);
-  assert.equal(adapted.tickets[0].links.state, "verified");
-  assert.equal(adapted.tickets[0].links.current.worker.claudeSessionId, null);
-  assert.equal(adapted.tickets[0].links.targets.worker, null);
+  source.clients[0].tickets[0].links = links;
+  assert.deepEqual(adaptBoard(source).tickets[0].links.targets, links.targets);
+  for (const unusable of [{ settledAt: null }, { dataAt: null }, { ok: false, stale: true }]) {
+    const sessions = { ...source.sources.sessions, ...unusable };
+    const adapted = adaptBoard({ ...source, sources: { ...source.sources, sessions } });
+    assert.equal(adapted.freshness, "fresh");
+    assert.equal(adapted.tickets.length, 1);
+    assert.equal(adapted.tickets[0].links.stale, true);
+    assert.equal(adapted.tickets[0].links.state, "verified");
+    assert.deepEqual(adapted.tickets[0].links.current, links.current);
+    assert.deepEqual(adapted.tickets[0].links.targets, { worker: null, parent: null });
+  }
 });
 
 test("A1 feed publication adapts the shared cached board", async () => {

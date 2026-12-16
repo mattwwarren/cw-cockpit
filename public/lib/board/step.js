@@ -2,7 +2,7 @@ import { diffSnapshots } from "./diff.js";
 import { layoutFrame } from "./layout.js";
 import { createLegendRoll } from "./legend.js";
 import { createMomentBook } from "./moment-book.js";
-import { acceptGeneration, adaptBoard, copyLinks, FRESHNESS, sameGeneration } from "./snapshot.js";
+import { acceptGeneration, adaptBoard, CONNECTION, copyLinks, FRESHNESS, sameGeneration } from "./snapshot.js";
 import { createWaitLedger, validateTick, waitThreshold } from "./waiting.js";
 
 const RESULT_KIND = Object.freeze({
@@ -10,11 +10,6 @@ const RESULT_KIND = Object.freeze({
   TRANSITION: "transition",
   METADATA_ONLY: "metadata-only",
   IGNORED: "ignored",
-  DISCONNECTED: "disconnected",
-});
-const CONNECTION = Object.freeze({
-  LOADING: "loading",
-  CONNECTED: "connected",
   DISCONNECTED: "disconnected",
 });
 

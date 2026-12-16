@@ -2,6 +2,12 @@ import { ROSTER_STATE } from "../kinds.js";
 import { evolveTicket } from "./evolution.js";
 import { identityOf, ticketOrder } from "./identity.js";
 
+export const CONNECTION = Object.freeze({
+  LOADING: "loading",
+  CONNECTED: "connected",
+  DISCONNECTED: "disconnected",
+});
+
 export const FRESHNESS = Object.freeze({
   FRESH: "fresh",
   EXPIRED: "expired",
@@ -69,7 +75,7 @@ export function adaptBoard(board) {
   );
   const paired = roster.state === ROSTER_STATE.PAIRED;
   const pairedFresh = isFreshPair(board);
-  const linksFresh = pairedFresh && sources.sessions?.ok && !sources.sessions?.stale;
+  const linksFresh = pairedFresh && isFreshSource(sources.sessions);
   const freshness = pairedFresh
     ? FRESHNESS.FRESH
     : paired

@@ -28,6 +28,7 @@ import {
   syncCacheDirectory,
   verifyParentPath,
 } from "./board-art-cache-fs.mjs";
+import { discoverEvidence } from "./board-art-cache-intent.mjs";
 import {
   discardDeadClaimStages,
   finishRetiredOwner,
@@ -83,6 +84,10 @@ function admitMutation(tx, work) {
 async function compactClaimHistory(origin, claim, hooks) {
   await verifyParentPath(origin);
   const claimsRoot = `${origin.path}/.cw-claims`;
+  const requireNoEvidence = async () => {
+    if (await discoverEvidence(origin))
+      throw cacheError("storage", "replacement evidence reappeared during compaction");
+  };
   const owner = await verifyClaim(claim.path, claim);
   const prior = await readAnchor(claimsRoot);
   const sequence = (prior?.sequence ?? 0) + 1;
@@ -97,7 +102,7 @@ async function compactClaimHistory(origin, claim, hooks) {
   });
   await syncCacheDirectory(stage, anchorIdentity);
   await cacheBoundary(hooks, "anchor-publication", "before-rename", stage, anchorIdentity);
-  await verifyParentPath(origin);
+  await requireNoEvidence();
   await verifyDirectory(stage, anchorIdentity);
   await rename(stage, anchorPath);
   await syncCacheDirectory(claimsRoot);
@@ -117,7 +122,7 @@ async function compactClaimHistory(origin, claim, hooks) {
     const retired = `${claimsRoot}/.cw-retired-anchor.${name.slice(".cw-anchor-".length)}.${identity.dev}.${identity.ino}`;
     await rename(path, retired);
     await cacheBoundary(hooks, "anchor-retirement", "after-rename", retired, identity);
-    await verifyParentPath(origin);
+    await requireNoEvidence();
     await syncCacheDirectory(claimsRoot);
     await finishRetiredAnchor(claimsRoot, retired, identity);
   }
@@ -133,14 +138,14 @@ async function compactClaimHistory(origin, claim, hooks) {
     } catch (error) {
       if (errCode(error) !== "ENOENT") throw error;
     }
-    await finishRetiredOwner(claimsRoot, await retireOwner(claimsRoot, old.path, old));
+    await finishRetiredOwner(claimsRoot, await retireOwner(claimsRoot, old.path, old), requireNoEvidence, hooks);
   }
   // A crash after publishing the new anchor can leave ancestors outside the
   // current traversal. Verified releases can be compacted after recovery too.
   for (const name of names) {
     const path = `${claimsRoot}/${name}`;
     if (/^\.cw-retired-\d+\.[a-f0-9]{32}\.[0-9]{1,40}\.[0-9]{1,40}$/.test(name))
-      await finishRetiredOwner(claimsRoot, path);
+      await finishRetiredOwner(claimsRoot, path, requireNoEvidence, hooks);
     const match = /^\.cw-owner-(\d+)\.([a-f0-9]{32})$/.exec(name);
     if (!match || path === claim.path || claim.lineage.some((/** @type {any} */ old) => old.path === path)) continue;
     try {
@@ -155,8 +160,10 @@ async function compactClaimHistory(origin, claim, hooks) {
       token: match[2],
       identity: identityOf(await lstat(path, { bigint: true })),
     };
-    if (await confirmRelease(old)) await finishRetiredOwner(claimsRoot, await retireOwner(claimsRoot, path, old));
+    if (await confirmRelease(old))
+      await finishRetiredOwner(claimsRoot, await retireOwner(claimsRoot, path, old), requireNoEvidence, hooks);
   }
+  await requireNoEvidence();
 }
 
 /** @param {string} claimsRoot @param {string} path @param {import('./board-art-cache-fs.mjs').Identity} identity */

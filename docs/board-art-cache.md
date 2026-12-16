@@ -70,14 +70,13 @@ predecessor and rechecking the marker and claim identities. An exact ESRCH
 probe followed by claim and slot rechecks also authorizes acquisition. EPERM
 and uncertain probes leave the claim in place without independent proof.
 Before moving an unpublished owner into the claims directory, staging
-publishes a directory name that binds the PID, token, and creation identities
-of the stage and its markers. A later owner can reclaim verified entries after
-an exact ESRCH probe. The reference directory proves whether the unpublished
-owner can be retired. Cleanup checks the destination for an occupant and
-retains the stage's identity evidence through retries until the final stage
-removal. Staging failures in the same process retain the opened directory
-descriptor until its identity is captured. Cleanup uses that identity and
-confirms each containing-directory sync.
+checkpoints the PID, token, and creation identities of the stage and its
+markers in the stage name. A later owner can reclaim verified entries after
+an exact ESRCH probe. The sealed stage's reference directory authorizes
+in-place removal of an unpublished owner. The stage retains its identity
+evidence until the last removal is durable. Same-process cleanup uses the
+verified path identity captured before each open and confirms each
+containing-directory sync.
 
 After acquiring the owner and successfully reconciling cache evidence, the
 transaction syncs a complete staged anchor and atomically publishes it as a
@@ -134,10 +133,11 @@ Retirement moves the intact evidence unit to `replacement-retiring` and
 syncs the verified origin directory. Recovery authenticates that unit against
 the originating claim and reconfirms the settled target and scratch state
 before completing this checkpoint. A second rename and origin sync publish
-the identity-bound `.cw-replacement-cleanup.*` entry. Cleanup removes
-recognized marker directories after rechecking their captured identities and
-syncs their parent after each removal. Success requires syncing the original
-origin directory and rescanning all evidence locations, including
-identity-bound unpublished intents. A stage found on the rescan blocks
-compaction until recovery confirms its durable retirement. A mismatched or unexpected retirement
-entry blocks callback admission.
+the identity-bound `.cw-replacement-cleanup.*` entry. Cleanup uses durable
+records of the original marker identities and retains them until every
+payload marker removal has been synced. Success requires syncing the original
+origin directory and rescanning all evidence locations, including unpublished
+intents. Compaction repeats this check before advancing the anchor and before
+removing release proof. If evidence reappears after the anchor advances,
+recovery can authenticate it with the exact retained release. A mismatched or
+unexpected retirement entry blocks callback admission.

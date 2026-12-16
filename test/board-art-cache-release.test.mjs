@@ -250,7 +250,7 @@ test("a confirmed release succeeds even if pin cleanup must be retried", async (
   });
 });
 
-for (const boundary of ["before-identity-read", "before-owner-sync", "after-owner-move"]) {
+for (const boundary of ["before-open", "before-identity-read", "before-owner-sync", "after-owner-move"]) {
   test(`a live process reclaims its failed claim stage at ${boundary}`, async () => {
     const { root } = dirs.fresh();
     let stage;

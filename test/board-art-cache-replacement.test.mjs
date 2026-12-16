@@ -1,31 +1,32 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { openBoardArtParent, readBounded, removeDurably } from "../board-art-cache-fs.mjs";
 import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
 import {
+  assertRetainedRelease,
   crashAtBoundary,
+  crashDuringIntentPublication,
   scopedBoundaryHooks,
+  seedCacheFile,
   substituteDirectory,
   useBoardCacheDirs,
 } from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
 
-for (const mode of ["recover", "substitute", "reappear"]) {
+const restoreBoundaries = {
+  "evidence-absence": "after-parent-sync",
+  "anchor-publication": "before-rename",
+  "anchor-retirement": "after-rename",
+  "release-retirement": "before-remove",
+};
+for (const mode of ["recover", "substitute", ...Object.keys(restoreBoundaries)]) {
   test(`unpublished intent recovery with mode ${mode}`, async () => {
     const { root } = dirs.fresh();
-    const event = await crashAtBoundary(root.path, {
-      phase: "intent-publication",
-      boundary: "after-stage-create",
-      occurrence: 1,
-      action: { type: "replace", target: "unpublished.bin", bytesBase64: Buffer.from("payload").toString("base64") },
-    });
-    const stage = event.target;
-    const original = statSync(stage, { bigint: true }).ino;
-    assert.equal(original.toString(), event.identity.ino);
+    const { stage, original, owner } = await crashDuringIntentPublication(root.path);
     const saved = join(root.path, "saved-unit");
     const unexpected = () => assert.fail("unverified stage admitted");
     if (mode === "substitute") {
@@ -33,17 +34,13 @@ for (const mode of ["recover", "substitute", "reappear"]) {
       await assert.rejects(withBoardArtTransaction(root, unexpected), { reason: "storage" });
       assert.equal(statSync(stage, { bigint: true }).ino, foreign);
       assert.ok(existsSync(saved));
-    } else if (mode === "reappear") {
+    } else if (mode !== "recover") {
       renameSync(stage, saved);
-      const owner = stage.split(".cw-intent-stage-")[1].split(".").slice(0, 2).join(".");
-      const release = join(root.path, ".cw-claims", `.cw-owner-${owner}`, ".cw-released");
-      const testHooks = scopedBoundaryHooks(
-        [{ phase: "evidence-absence", boundary: "after-parent-sync", occurrence: 1 }],
-        () => renameSync(saved, stage),
-      );
+      const boundary = restoreBoundaries[mode];
+      const testHooks = scopedBoundaryHooks([{ phase: mode, boundary, occurrence: 1 }], () => renameSync(saved, stage));
       await assert.rejects(withBoardArtTransaction(root, unexpected, { testHooks }), { reason: "storage" });
       assert.equal(statSync(stage, { bigint: true }).ino, original);
-      assert.ok(existsSync(release));
+      assertRetainedRelease(root.path, owner);
     }
     if (mode !== "substitute") await withBoardArtTransaction(root, () => assert.equal(existsSync(stage), false));
     assert.equal(existsSync(join(root.path, "unpublished.bin")), false);
@@ -52,9 +49,7 @@ for (const mode of ["recover", "substitute", "reappear"]) {
 
 test("replacement atomically installs bytes and reports the coexistence peak", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
-  const target = join(root.path, "sprite.png");
-  writeFileSync(target, Buffer.from("old"), { mode: 0o600 });
+  const target = seedCacheFile(root.path, "sprite.png", Buffer.from("old"));
   const result = await withBoardArtTransaction(root, (tx) =>
     replaceBoardArtFile(tx, "sprite.png", Buffer.from("new bytes")),
   );
@@ -64,9 +59,7 @@ test("replacement atomically installs bytes and reports the coexistence peak", a
 
 test("declined replacement leaves the original target untouched", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
-  const target = join(root.path, "asset.bin");
-  writeFileSync(target, Buffer.from("old"), { mode: 0o600 });
+  const target = seedCacheFile(root.path, "asset.bin", Buffer.from("old"));
   const result = await withBoardArtTransaction(root, (tx) =>
     replaceBoardArtFile(tx, "asset.bin", Buffer.from("next"), { guard: (peak) => peak !== 7 }),
   );
@@ -147,7 +140,10 @@ for (const substitute of [false, true]) {
           readdirSync(root.path).find((name) => name.startsWith(".cw-replacement-cleanup.")),
         );
         if (!substitute) throw new Error("stop during marker cleanup");
-        marker = join(cleanup, readdirSync(cleanup)[0]);
+        marker = join(
+          cleanup,
+          readdirSync(cleanup).find((entry) => !entry.startsWith(".cw-p-")),
+        );
         foreign = substituteDirectory(marker, join(root.path, "saved-marker"));
       },
     );
@@ -158,8 +154,13 @@ for (const substitute of [false, true]) {
       { reason: "storage" },
     );
     assert.ok(existsSync(cleanup));
-    if (substitute) assert.equal(statSync(marker, { bigint: true }).ino, foreign);
-    else await withBoardArtTransaction(root, () => assert.equal(existsSync(cleanup), false));
+    if (substitute) {
+      await assert.rejects(
+        withBoardArtTransaction(root, () => assert.fail("foreign marker admitted")),
+        { reason: "storage" },
+      );
+      assert.equal(statSync(marker, { bigint: true }).ino, foreign);
+    } else await withBoardArtTransaction(root, () => assert.equal(existsSync(cleanup), false));
     assert.deepEqual(readFileSync(join(root.path, "retired.bin")), expected);
   });
 }
@@ -208,25 +209,25 @@ test("a bound partial scratch is reconciled and blocks another mutation in its t
   );
 });
 
-test("invalid paths and input types fail before replacement I/O", async () => {
+test("a caught invalid replacement rejects the transaction in registration order", async () => {
   const { root } = dirs.fresh();
-  await withBoardArtTransaction(root, async (tx) => {
-    assert.throws(
-      () => replaceBoardArtFile(tx, "../escape", Buffer.from("x")),
-      (/** @type {any} */ error) => error.reason === "invalid-input",
-    );
-    assert.throws(
-      () => replaceBoardArtFile(tx, "x", /** @type {any} */ ("not bytes")),
-      (/** @type {any} */ error) => error.reason === "invalid-input",
-    );
-  });
+  let first;
+  await assert.rejects(
+    withBoardArtTransaction(root, async (tx) => {
+      const invalid = replaceBoardArtFile(tx, "../escape", Buffer.from("x"));
+      void replaceBoardArtFile(tx, "x", /** @type {any} */ ("not bytes"));
+      await assert.rejects(invalid, (error) => {
+        first = error;
+        return Reflect.get(/** @type {object} */ (error), "reason") === "invalid-input";
+      });
+    }),
+    (error) => !!first && error === first,
+  );
 });
 
 test("a corrupted bound scratch never overwrites the old target", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
-  const target = join(root.path, "asset.bin");
-  writeFileSync(target, "old", { mode: 0o600 });
+  const target = seedCacheFile(root.path, "asset.bin", "old");
   const original = statSync(target).ino;
   await assert.rejects(
     withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "asset.bin", Buffer.from("new")), {
@@ -313,9 +314,7 @@ test("the intact retiring unit is recoverable across repeated origin sync failur
 
 test("a crash after scratch unlink retries against the original target parent", async () => {
   const { root } = dirs.fresh();
-  const target = join(root.path, "asset.bin");
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
-  writeFileSync(target, "old", { mode: 0o600 });
+  const target = seedCacheFile(root.path, "asset.bin", "old");
   const original = statSync(target).ino;
   await assert.rejects(
     withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "asset.bin", Buffer.from("new")), {

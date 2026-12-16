@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
-import { chmodSync, mkdirSync, realpathSync, renameSync, statSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { boardArtRoot } from "../board-art-cache-root.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
@@ -250,4 +260,117 @@ if (process.argv[2] === "--boundary-worker" && process.send) {
     process.send?.({ type: "failed", message: String(error) });
     process.exitCode = 1;
   }
+}
+
+/** @param {ReturnType<typeof useBoardCacheDirs>} dirs */
+export function testPartialClaimStages(dirs) {
+  for (const mode of ["owned", "substituted", "unproved"]) {
+    test(`dead pre-seal claim-stage recovery with entry state ${mode}`, async () => {
+      const { withBoardArtTransaction } = await import("../board-art-cache-transaction.mjs");
+      const { root } = dirs.fresh();
+      const { target: stage, identity } = await crashAtBoundary(root.path, {
+        phase: "claim-staging",
+        boundary: mode === "unproved" ? "before-open" : "before-owner-sync",
+        occurrence: mode === "unproved" ? 4 : 1,
+      });
+      const stagePath = mode === "unproved" ? dirname(dirname(stage)) : stage;
+      assert.equal(statSync(stage, { bigint: true }).ino.toString(), identity.ino);
+      const [owner] = readdirSync(stagePath);
+      const slot = join(stagePath, owner, ".cw-next");
+      const saved = join(root.path, "saved-slot");
+      let foreign;
+      let synced = false;
+      const recover = () =>
+        withBoardArtTransaction(
+          root,
+          () => {
+            assert.equal(mode, "owned");
+            assert.equal(synced, true);
+            assert.equal(existsSync(stagePath), false);
+          },
+          {
+            testHooks: {
+              onBoundary(event) {
+                if (event.phase !== "claim-stage-retirement") return;
+                if (event.boundary === "before-remove" && event.target === slot && mode === "substituted" && !foreign)
+                  foreign = substituteDirectory(slot, saved);
+                if (event.boundary === "after-parent-sync") {
+                  assert.equal(event.target, join(root.path, ".cw-claims"));
+                  synced = true;
+                }
+              },
+            },
+          },
+        );
+      if (mode === "owned") await recover();
+      else {
+        await assert.rejects(recover(), { reason: "storage" });
+        await assert.rejects(recover(), { reason: "storage" });
+        if (mode === "substituted") assert.ok(foreign && existsSync(saved));
+        assert.equal(statSync(slot, { bigint: true }).ino, foreign ?? BigInt(identity.ino));
+      }
+    });
+  }
+}
+
+/** @param {ReturnType<typeof useBoardCacheDirs>} dirs */
+export function testPreOpenClaimIdentity(dirs) {
+  test("a pre-open claim-stage failure retains the original identity through retry", async () => {
+    const { withBoardArtTransaction } = await import("../board-art-cache-transaction.mjs");
+    const { root } = dirs.fresh();
+    const saved = join(root.path, "saved-stage");
+    const unexpected = () => assert.fail("substituted stage admitted");
+    let stage, foreign, original;
+    await assert.rejects(
+      withBoardArtTransaction(root, unexpected, {
+        testHooks: {
+          onBoundary(event) {
+            if (event.phase !== "claim-staging" || event.boundary !== "before-open") return;
+            stage = event.target;
+            original = statSync(stage, { bigint: true }).ino;
+            foreign = substituteDirectory(stage, saved);
+            throw new Error("open failed after stage substitution");
+          },
+        },
+      }),
+      { reason: "storage" },
+    );
+    await assert.rejects(withBoardArtTransaction(root, unexpected), { reason: "storage" });
+    assert.equal(statSync(stage, { bigint: true }).ino, foreign);
+    assert.equal(statSync(saved, { bigint: true }).ino, original);
+    renameSync(stage, join(root.path, "foreign-stage"));
+    renameSync(saved, stage);
+    await withBoardArtTransaction(root, () => assert.equal(existsSync(stage), false));
+  });
+}
+
+/** @param {string} rootPath */
+export async function crashDuringIntentPublication(rootPath) {
+  const { target: stage, identity } = await crashAtBoundary(rootPath, {
+    phase: "intent-publication",
+    boundary: "after-stage-create",
+    occurrence: 1,
+    action: { type: "replace", target: "unpublished.bin", bytesBase64: Buffer.from("payload").toString("base64") },
+  });
+  const original = statSync(stage, { bigint: true }).ino;
+  assert.equal(original.toString(), identity.ino);
+  const [, owner] = stage.split(".cw-intent-stage-");
+  return { stage, original, owner: owner.split(".").slice(0, 2).join(".") };
+}
+
+/** @param {string} root @param {string} name @param {Buffer|string} bytes */
+export function seedCacheFile(root, name, bytes) {
+  privateMkdir(root);
+  const target = join(root, name);
+  writeFileSync(target, bytes, { mode: 0o600 });
+  return target;
+}
+
+/** @param {string} root @param {string} owner */
+export function assertRetainedRelease(root, owner) {
+  const claims = join(root, ".cw-claims");
+  const retained = readdirSync(claims).find(
+    (name) => name === `.cw-owner-${owner}` || name.startsWith(`.cw-retired-${owner}.`),
+  );
+  assert.ok(retained && existsSync(join(claims, retained, ".cw-released")));
 }

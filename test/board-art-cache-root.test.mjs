@@ -24,10 +24,14 @@ import {
   deferred,
   spawnBoundaryWorker,
   substituteDirectory,
+  testPartialClaimStages,
+  testPreOpenClaimIdentity,
   useBoardCacheDirs,
 } from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
+testPartialClaimStages(dirs);
+testPreOpenClaimIdentity(dirs);
 
 test("the releasing process returns its callback value when the claim moves during confirmation", async () => {
   const { root } = dirs.fresh();
@@ -93,7 +97,7 @@ for (const boundary of ["before-remove", "before-owner-retirement"]) {
   test(`dead-stage cleanup preserves a foreign directory at ${boundary}`, async () => {
     const { root } = dirs.fresh();
     await crashAtBoundary(root.path, { phase: "successor-publication", boundary: "before-install", occurrence: 1 });
-    let path, foreign, source, original;
+    let path, foreign, source;
     const saved = join(root.path, "saved-marker");
     const recover = (testHooks) =>
       withBoardArtTransaction(root, () => assert.fail("foreign stage admitted"), { testHooks });
@@ -108,7 +112,6 @@ for (const boundary of ["before-remove", "before-owner-retirement"]) {
           } else {
             const { dev, ino } = event.identity;
             source = event.target;
-            original = BigInt(ino);
             path = `${source.replace("/.cw-owner-", "/.cw-retired-")}.${dev}.${ino}`;
             mkdirSync(path, { mode: 0o700 });
             foreign = statSync(path, { bigint: true }).ino;
@@ -122,10 +125,7 @@ for (const boundary of ["before-remove", "before-owner-retirement"]) {
       assert.ok(existsSync(saved));
       await assert.rejects(recover(), { reason: "storage" });
       assert.equal(statSync(path, { bigint: true }).ino, foreign);
-    } else {
-      assert.equal(statSync(source, { bigint: true }).ino, original);
-      assert.ok(readdirSync(dirname(source)).some((name) => name.startsWith(".cw-stage-")));
-    }
+    } else assert.equal(existsSync(source), false);
   });
 }
 

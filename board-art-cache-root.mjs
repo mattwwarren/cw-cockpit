@@ -29,6 +29,24 @@ export async function existingDirectory(path, expected) {
   return identity;
 }
 
+/** @param {string} path @param {Identity} identity @param {string} name */
+export async function readAnchorRecord(path, identity, name) {
+  await verifyDirectory(path, identity);
+  const entries = await directoryNames(path, 1);
+  const record = /^\.cw-anchor-record-(\d+)\.([a-f0-9]{32})\.([0-9]{1,40})\.([0-9]{1,40})$/.exec(entries[0]);
+  const sequence = Number(name.slice(".cw-anchor-".length));
+  const pid = Number(record?.[1]);
+  if (!record || !Number.isSafeInteger(sequence) || !Number.isSafeInteger(pid) || pid < 1)
+    throw cacheError("storage", "invalid transaction anchor fields");
+  const recordPath = join(path, entries[0]);
+  await verifyDirectory(recordPath, identityOf(await lstat(recordPath, { bigint: true })));
+  await verifyDirectory(path, identity);
+  return {
+    sequence,
+    entry: entries[0],
+    owner: { pid, token: record[2], identity: { dev: record[3], ino: record[4] } },
+  };
+}
 /** @param {string} path @param {Identity} expected */
 export async function verifyDirectory(path, expected) {
   await existingDirectory(path, expected);
@@ -67,7 +85,7 @@ export async function moveVerifiedDirectory(from, to, entries) {
   }
 }
 
-/** Encode creation identities in the stage name so proof is retained until its final unlink.
+/** Encode creation identities in the stage name so proof is retained until its final removal.
  * @param {Identity[]} identities
  */
 export function encodeStageIdentities(identities) {
@@ -82,7 +100,7 @@ export function encodeStageIdentities(identities) {
 /** @param {string} encoded */
 export function decodeStageIdentities(encoded) {
   const bytes = Buffer.from(encoded, "base64url");
-  if ((bytes.length !== 96 && bytes.length !== 112) || bytes.toString("base64url") !== encoded)
+  if (!bytes.length || bytes.length > 112 || bytes.length % 16 !== 0 || bytes.toString("base64url") !== encoded)
     throw cacheError("storage", "invalid claim stage identity proof");
   const identities = [];
   for (let offset = 0; offset < bytes.length; offset += 16)

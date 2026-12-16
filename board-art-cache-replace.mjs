@@ -25,16 +25,18 @@ async function hit(tx, phase, boundary, target, identity) {
 
 /** @param {any} tx @param {string} target @param {Buffer} bytes @param {{guard?:(peak:number)=>Promise<boolean>|boolean}} [options] */
 export function replaceBoardArtFile(tx, target, bytes, options = {}) {
+  if (!tx?.active || typeof tx.admit !== "function" || typeof tx.mutate !== "function")
+    throw cacheError("invalid-input", "invalid replacement transaction");
   if (
-    !tx?.active ||
-    typeof tx.mutate !== "function" ||
     !options ||
     (options.guard !== undefined && typeof options.guard !== "function") ||
     !validDataPath(target) ||
     !Buffer.isBuffer(bytes) ||
     bytes.length > MAX_PACK_BYTES
   )
-    throw cacheError("invalid-input", "invalid replacement arguments");
+    return tx.admit(async () => {
+      throw cacheError("invalid-input", "invalid replacement arguments");
+    });
   const snapshot = Buffer.from(bytes);
   return tx.mutate((/** @type {number} */ index) => replaceSnapshot(tx, target, snapshot, options, index));
 }

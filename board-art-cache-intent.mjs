@@ -5,6 +5,7 @@ import {
   cacheBoundary,
   cacheError,
   directoryNames,
+  sameIdentity,
   syncCacheDirectory,
   syncParent,
   verifyParentHandle,
@@ -23,6 +24,8 @@ const CLEANUP = ".cw-replacement-cleanup.";
 const STAGE = ".cw-intent-stage-";
 const INTENT = /^\.cw-intent-(\d{3})-([A-Za-z0-9_-]{1,150})$/;
 const BINDING = /^\.cw-binding-(0|[1-9]\d{0,39})-(0|[1-9]\d{0,39})$/;
+const CLEANUP_PROOF = /^\.cw-p-(0|[1-9]\d{0,39})\.(0|[1-9]\d{0,39})\.(.+)$/;
+const MAX_UNIT_ENTRIES = 162;
 const EVIDENCE_ID =
   /^([1-9]\d*)\.([a-f0-9]{32})\.(0|[1-9]\d{0,39})\.(0|[1-9]\d{0,39})\.(0|[1-9]\d{0,39})\.(0|[1-9]\d{0,39})$/;
 /** @typedef {import('./board-art-cache-fs.mjs').ParentHandle} Parent */
@@ -42,7 +45,14 @@ async function evidenceNames(origin, checkStages = false) {
   const entries = await directoryNames(origin.path, 4096);
   const names = entries.filter((name) => name === ACTIVE || name === RETIRING || name.startsWith(CLEANUP));
   await verifyParentHandle(origin);
-  if (checkStages && entries.some((name) => name.startsWith(STAGE) && parseEvidenceId(name.slice(STAGE.length))))
+  if (
+    checkStages &&
+    entries.some(
+      (name) =>
+        (name.startsWith(STAGE) && parseEvidenceId(name.slice(STAGE.length))) ||
+        /^\.cw-intent-building-[a-f0-9]{32}$/.exec(name)?.[0] === name,
+    )
+  )
     throw cacheError("storage", "unpublished replacement intent remains");
   if (names.length > 1) throw cacheError("storage", "ambiguous replacement evidence");
   return names[0];
@@ -92,11 +102,11 @@ export async function publishIntent(origin, value, owner) {
 
 /** @param {string} unit */
 export async function readIntent(unit) {
-  const entries = await directoryNames(unit, 81);
-  if (entries.some((name) => !INTENT.test(name) && !BINDING.test(name)))
+  const entries = await directoryNames(unit, MAX_UNIT_ENTRIES);
+  if (entries.some((name) => !isPayloadMarker(name) && !cleanupProof(name)))
     throw cacheError("storage", "malformed replacement intent");
   const chunks = entries.filter((name) => name.startsWith(".cw-intent-")).sort();
-  if (!chunks.length) throw cacheError("storage", "replacement intent is empty");
+  if (!chunks.length || chunks.length > 80) throw cacheError("storage", "replacement intent chunk count is invalid");
   const encodedParts = [];
   for (let index = 0; index < chunks.length; index++) {
     const match = INTENT.exec(chunks[index]);
@@ -128,6 +138,7 @@ export async function retireIntent(origin, name, identity, owner) {
   await syncParent(origin, "evidence-retirement");
   if ((await evidenceNames(origin)) !== RETIRING) throw cacheError("storage", "retiring replacement evidence changed");
   await verifyDirectory(retiring, identity);
+  await prepareCleanup(retiring, identity);
   const cleanupName = CLEANUP + evidenceId(owner, identity);
   await rename(retiring, join(origin.path, cleanupName));
   await cacheBoundary(origin._hooks, "evidence-retirement", "after-rename", cleanupName, identity);
@@ -153,6 +164,57 @@ function parseEvidenceId(value) {
   };
 }
 
+/** @param {string} entry */
+function isPayloadMarker(entry) {
+  return INTENT.exec(entry)?.[0] === entry || BINDING.exec(entry)?.[0] === entry;
+}
+
+/** @param {string} entry */
+function cleanupProof(entry) {
+  const match = CLEANUP_PROOF.exec(entry);
+  if (match?.[0] !== entry || !isPayloadMarker(match[3])) return null;
+  return { marker: match[3], identity: { dev: match[1], ino: match[2] } };
+}
+
+/** @param {string} unit @param {Identity} identity */
+async function scanCleanup(unit, identity) {
+  const markers = new Map();
+  const proofs = new Map();
+  await verifyDirectory(unit, identity);
+  for (const entry of await directoryNames(unit, MAX_UNIT_ENTRIES)) {
+    const path = join(unit, entry);
+    const observed = await existingDirectory(path);
+    if (isPayloadMarker(entry)) {
+      markers.set(entry, observed);
+      continue;
+    }
+    const proof = cleanupProof(entry);
+    if (!proof || proofs.has(proof.marker) || (await directoryNames(path, 1)).length)
+      throw cacheError("storage", "invalid replacement cleanup proof");
+    proofs.set(proof.marker, { ...proof, path, observed });
+  }
+  await verifyDirectory(unit, identity);
+  return { markers, proofs };
+}
+
+/** Freeze the original marker identities while the unit is intact.
+ * @param {string} unit @param {Identity} identity
+ */
+async function prepareCleanup(unit, identity) {
+  const { markers, proofs } = await scanCleanup(unit, identity);
+  for (const proof of proofs.values()) {
+    if (!sameIdentity(proof.identity, markers.get(proof.marker)))
+      throw cacheError("storage", "retiring replacement marker changed");
+  }
+  for (const [entry, marker] of markers) {
+    if (proofs.has(entry)) continue;
+    await verifyDirectory(unit, identity);
+    await verifyDirectory(join(unit, entry), marker);
+    await mkdir(join(unit, `.cw-p-${marker.dev}.${marker.ino}.${entry}`), { mode: 0o700 });
+  }
+  await syncCacheDirectory(unit, identity);
+}
+
 /** @param {Parent} origin @param {string} name @param {Identity} identity */
 export async function finishCleanup(origin, name, identity) {
   const cleanup = join(origin.path, name);
@@ -160,17 +222,28 @@ export async function finishCleanup(origin, name, identity) {
   await syncParent(origin, "evidence-cleanup");
   if ((await evidenceNames(origin)) !== name) throw cacheError("storage", "replacement cleanup changed");
   await syncCacheDirectory(cleanup, identity);
-  const markers = new Map();
-  for (const entry of await directoryNames(cleanup, 81)) {
-    if (!INTENT.test(entry) && !BINDING.test(entry)) throw cacheError("storage", "unknown replacement cleanup entry");
-    markers.set(entry, await existingDirectory(join(cleanup, entry)));
+  const { markers, proofs } = await scanCleanup(cleanup, identity);
+  for (const [entry, marker] of markers) {
+    if (!sameIdentity(marker, proofs.get(entry)?.identity))
+      throw cacheError("storage", "replacement cleanup marker has no matching proof");
   }
-  for (const [entry, markerIdentity] of markers) {
+  for (const entry of markers.keys()) {
+    const proof = proofs.get(entry);
     await verifyParentHandle(origin);
     await verifyDirectory(cleanup, identity);
-    await verifyDirectory(join(cleanup, entry), markerIdentity);
+    await verifyDirectory(join(cleanup, entry), proof.identity);
     await rmdir(join(cleanup, entry));
     await cacheBoundary(origin._hooks, "evidence-retirement", "after-marker-unlink", entry, identity);
+    await syncCacheDirectory(cleanup, identity);
+  }
+  // Proof records outlive all payload markers and their containing-directory syncs.
+  if ((await scanCleanup(cleanup, identity)).markers.size)
+    throw cacheError("storage", "replacement cleanup marker reappeared");
+  for (const { path, observed } of proofs.values()) {
+    await verifyParentHandle(origin);
+    await verifyDirectory(cleanup, identity);
+    await verifyDirectory(path, observed);
+    await rmdir(path);
     await syncCacheDirectory(cleanup, identity);
   }
   await verifyParentHandle(origin);
@@ -191,7 +264,7 @@ export async function publishBinding(origin, unitIdentity, identity) {
 
 /** @param {string} unit */
 export async function readBinding(unit) {
-  const entries = await directoryNames(unit, 81);
+  const entries = await directoryNames(unit, MAX_UNIT_ENTRIES);
   const bindings = entries.filter((name) => name.startsWith(".cw-binding-"));
   if (!bindings.length) return null;
   const match = BINDING.exec(bindings[0]);

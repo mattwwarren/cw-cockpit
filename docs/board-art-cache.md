@@ -69,30 +69,26 @@ successor confirms a visible `.cw-released` marker by syncing the verified
 predecessor and rechecking the marker and claim identities. An exact ESRCH
 probe followed by claim and slot rechecks also authorizes acquisition. EPERM
 and uncertain probes leave the claim in place without independent proof.
-Before moving an unpublished owner into the claims directory, staging
-checkpoints the PID, token, and creation identities of the stage and its
-markers in the stage name. A later owner can reclaim verified entries after
-an exact ESRCH probe. The sealed stage's reference directory authorizes
-in-place removal of an unpublished owner. The stage retains its identity
-evidence until the last removal is durable. Same-process cleanup uses the
-verified path identity captured before each open and confirms each
-containing-directory sync.
+Staging creates the owner and its private construction directory exclusively
+in the claims directory. Bounded checkpoints bind the PID, token, and
+creation identities as each slot is built. An exact ESRCH probe lets a
+successor reclaim the verified partial stage and any unpublished owner.
+Cleanup retains the original checkpoints until the last removal is durable.
+Same-process cleanup uses the path identity captured before each open and
+confirms each containing-directory sync.
 
 After acquiring the owner and successfully reconciling cache evidence, the
 transaction syncs a complete staged anchor and atomically publishes it as a
-monotonic `.cw-anchor-*` naming that exact owner identity. After publication
-is durable, the transaction moves old anchors and owner namespaces to
-identity-bound retirement names before dismantling their contents. Anchor publication precedes lineage
-removal, so a crash during compaction resumes from the newest durable anchor.
+monotonic `.cw-anchor-*` naming that exact owner identity. Durable anchor
+publication precedes in-place owner retirement, so a crash during compaction
+resumes from the newest durable anchor.
 The release proof of the anchored predecessor remains intact until the next
 transaction has durably retired its dependent evidence. While the releasing
-owner confirms its marker, compaction keeps the same claim and release proof
-at the identity-bound retirement name. A synced checkpoint inside the claim
-records its original release and other marker identities before the move.
-Cleanup checks the surviving directories against this checkpoint on each
-retry. The owner can confirm release at that location even if the claim moves
-during confirmation. Pin cleanup has its own
-retry and cannot invalidate a confirmed release. A failed release retains
+owner confirms its marker, compaction keeps the original claim and release
+proof available. The retirement record independently binds the original
+checkpoint inode, claim inode, and marker identities. Cleanup checks each
+surviving directory against those identities on retry. Pin cleanup has its
+own retry and cannot invalidate a confirmed release. A failed release retains
 proof that work drained for the exact origin and claim. A later same-process
 call uses that proof to acquire the predecessor's regular successor slot and
 makes its release durable under the new claim before recovery. The slot rename
@@ -136,25 +132,27 @@ uncertain, further caller mutations must wait for the next transaction.
 Reconciliation authenticates and settles replacement evidence before
 callback admission.
 
-Intent publication seals the original chunk names and directory identities.
-Scratch binding seals its marker separately before any write. The writer and
-recoverer verify those original identities before changing the target or
-removing scratch. Retirement moves the intact unit to `replacement-retiring`
-with an exclusive filesystem rename and syncs the verified origin directory.
-The writer or successor rechecks the marker set, target-parent identity,
-settled target, and scratch absence
-before moving the unit to the identity-bound `.cw-replacement-cleanup.*`
-entry. This move also uses an exclusive rename and preserves any occupant.
-The cleanup name records whether the replacement applied. After the
-move and origin sync, cleanup checks that exact outcome again before removing
-any payload marker. The sealed proofs retain the full intent and binding
-across interrupted marker removal. Cleanup rechecks the settled outcome
-before the exclusive move to `.done`. Each proof and seal carries its original
-directory identity into this checkpoint. Cleanup validates those identities
-before removing any surviving proof or seal.
+Intent publication starts in a private slot under the exact claim. Chunk
+construction keeps an empty staging slot until its proof binds the marker's
+original identity. Recovery can discard a verified unpublished unit and
+preserves unrecognized occupants. Scratch binding seals its marker separately
+before any write.
+
+The identity-bound unit retains its path and inode throughout retirement.
+Each phase has an exclusively created directory and a checkpoint that records
+its original identity. The `replacement-active` phase publishes the full
+intent. The `replacement-retiring` phase follows target-parent sync and a
+verified settled outcome. Cleanup records whether the rename applied, checks
+the exact target and scratch state, and syncs the unit and origin before
+removing any payload marker. Sealed proofs retain the intent and binding through
+interrupted marker removal. Cleanup rechecks the outcome before publishing the
+final `.done` checkpoint, which stays durable until the earlier checkpoints
+and payload proofs have retired.
+
 Success requires syncing the original origin directory and rescanning all
 evidence locations, including unpublished intents. Compaction repeats this
-check before advancing the anchor and before
-removing release proof. If evidence reappears after the anchor advances,
-recovery can authenticate it with the exact retained release. A mismatched or
-unexpected retirement entry blocks callback admission.
+check before advancing the anchor and immediately before removing release
+proof. An independent retirement record binds the original claim checkpoint
+and member identities before in-place claim cleanup. If evidence reappears
+after the anchor advances, recovery can authenticate it with the retained
+release. Mismatched or unexpected entries block callback admission.

@@ -15,13 +15,13 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { openBoardArtParent, openCacheParent, readBounded, validDataPath } from "../board-art-cache-fs.mjs";
-import { readIntent } from "../board-art-cache-intent.mjs";
-import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
+import { readIntent, replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { boardArtRoot } from "../board-art-cache-root.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
 import {
   crashAtBoundary,
   deferred,
+  replacementEvidence,
   spawnBoundaryWorker,
   substituteDirectory,
   testPartialClaimStages,
@@ -33,14 +33,14 @@ const dirs = useBoardCacheDirs();
 testPartialClaimStages(dirs);
 testPreOpenClaimIdentity(dirs);
 
-test("the releasing process returns its callback value when the claim moves during confirmation", async () => {
+test("the releasing process returns its callback value while a successor checkpoints claim retirement", async () => {
   const { root } = dirs.fresh();
   const worker = spawnBoundaryWorker(root.path, { phase: "claim-release", boundary: "post-sync-read", occurrence: 1 });
   try {
     const { event } = await worker.ready;
     assert.ok(existsSync(join(event.target, ".cw-released")));
     assert.equal(await withBoardArtTransaction(root, () => "successor"), "successor");
-    assert.equal(existsSync(event.target), false);
+    assert.ok(existsSync(event.target));
     await withBoardArtTransaction(root, () => undefined);
     worker.continue();
     assert.equal((await worker.finished).value, "boundary-complete");
@@ -125,7 +125,7 @@ for (const boundary of ["before-remove", "before-owner-retirement"]) {
       assert.ok(existsSync(saved));
       await assert.rejects(recover(), { reason: "storage" });
       assert.equal(statSync(path, { bigint: true }).ino, foreign);
-    } else assert.equal(existsSync(source), false);
+    } else assert.ok(existsSync(source));
   });
 }
 
@@ -172,7 +172,8 @@ test("recovery rejects an intent that tries to substitute the applied target ino
   } finally {
     await worker.reap();
   }
-  const unit = join(root.path, "replacement-active");
+  const unit = replacementEvidence(root.path, "replacement-active");
+  assert.ok(unit);
   const target = join(root.path, "asset.bin");
   const original = join(root.path, "original.bin");
   renameSync(target, original);

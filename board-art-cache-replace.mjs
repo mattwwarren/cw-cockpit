@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, rename } from "node:fs/promises";
-import { join } from "node:path";
-import { verifyClaim } from "./board-art-cache-claims.mjs";
+import { basename, dirname, join } from "node:path";
+import { existingDirectory, verifyClaim } from "./board-art-cache-claims.mjs";
 import {
   cacheError,
   identityOf,
@@ -14,7 +14,15 @@ import {
   validIdentity,
   verifyParentHandle,
 } from "./board-art-cache-fs.mjs";
-import { publishBinding, publishIntent, retireIntent, scratchName, verifyMarkers } from "./board-art-cache-intent.mjs";
+import {
+  publishBinding,
+  publishIntent,
+  readMarkers,
+  retireIntent,
+  scratchName,
+  verifyMarkers,
+} from "./board-art-cache-intent.mjs";
+import { BINDING, INTENT } from "./board-art-cache-root.mjs";
 import { isHash, MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
 import { errCode } from "./errors.mjs";
 
@@ -89,8 +97,11 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     // A failed publication can leave a durable marker even when the call
     // rejects (for example, if the containing-directory sync fails).
     tx.mutationUncertain = true;
-    const { identity: unitIdentity, markers } = await publishIntent(tx.origin, intent, { ...claim, path: claimPath });
-    const unit = join(tx.root.path, "replacement-active");
+    const {
+      identity: unitIdentity,
+      markers,
+      unit,
+    } = await publishIntent(tx.origin, intent, { ...claim, path: claimPath });
     await hit(tx, "intent", "after", target);
     await verifyMarkers(unit, unitIdentity, markers);
     const path = join(parent.path, scratch);
@@ -120,7 +131,7 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
         }
       };
       await verifyScratch();
-      await publishBinding(tx.origin, unitIdentity, scratchIdentity, markers);
+      await publishBinding(tx.origin, unit, unitIdentity, scratchIdentity, markers);
       await hit(tx, "scratch-binding", "after", target, scratchIdentity);
       await hit(tx, "partial-write", "before", target, scratchIdentity);
       await verifyMarkers(unit, unitIdentity, markers);
@@ -181,7 +192,7 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     const verifyOutcome = () =>
       verifyReplacementOutcome(parent, intent.parentIdentity, name, expected, scratch, intent.next.bytes);
     await verifyOutcome();
-    await retireIntent(tx.origin, "replacement-active", unitIdentity, claim, markers, true, verifyOutcome);
+    await retireIntent(tx.origin, unit, "replacement-active", unitIdentity, markers, true, verifyOutcome);
     tx.mutationUncertain = false;
     return { status: "committed", peakBytes };
   } catch (error) {
@@ -250,3 +261,55 @@ export function validateReplacementIntent(intent, originIdentity, identity) {
     throw cacheError("storage", "malformed replacement evidence");
   return { pid: intent.pid, token: intent.token, identity: intent.claimIdentity };
 }
+
+/** @param {string} unit @param {import('./board-art-cache-intent.mjs').Markers} [markers] */
+export async function readIntent(unit, markers) {
+  const entries = [...(markers ?? (await readMarkers(unit, await existingDirectory(unit)))).keys()];
+  const chunks = entries.filter((name) => name.startsWith(".cw-intent-")).sort();
+  if (!chunks.length || chunks.length > 80) throw cacheError("storage", "replacement intent chunk count is invalid");
+  const encodedParts = [];
+  for (let index = 0; index < chunks.length; index++) {
+    const match = INTENT.exec(chunks[index]);
+    if (!match || Number(match[1]) !== index) throw cacheError("storage", "malformed intent sequence");
+    encodedParts.push(match[2]);
+  }
+  const encoded = encodedParts.join("");
+  try {
+    const bytes = Buffer.from(encoded, "base64url");
+    if (bytes.toString("base64url") !== encoded) throw new Error("noncanonical encoding");
+    const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("shape");
+    return value;
+  } catch (error) {
+    throw cacheError("storage", "corrupt replacement intent", error);
+  }
+}
+
+/** @param {any} intent @param {Identity} origin @param {import('./board-art-cache-intent.mjs').Evidence} evidence */
+export function verifyIntentOwner(intent, origin, { owner, identity }) {
+  const observed = validateReplacementIntent(intent, origin, identity);
+  if (observed.pid !== owner.pid || observed.token !== owner.token || !sameIdentity(observed.identity, owner.identity))
+    throw cacheError("storage", "replacement evidence owner changed");
+}
+
+/** @param {any} tx @param {string} target */
+export async function openIntentParent(tx, target) {
+  const parent = await openCacheParent(tx.root, dirname(target) === "." ? "" : dirname(target), {
+    tx,
+    hooks: tx.testHooks,
+  });
+  if ("status" in parent) throw cacheError("storage", "replacement parent is missing");
+  return { parent, name: basename(target) };
+}
+
+/** @param {import('./board-art-cache-intent.mjs').Markers} markers */
+export function readBinding(markers) {
+  const bindings = [...markers.keys()].filter((name) => name.startsWith(".cw-binding-"));
+  if (!bindings.length) return null;
+  const match = BINDING.exec(bindings[0]);
+  if (bindings.length !== 1 || !match) throw cacheError("storage", "malformed scratch binding");
+  return { dev: match[1], ino: match[2] };
+}
+
+/** @param {Identity|null} identity @param {{bytes:number, sha256:string}} digest */
+export const replacementState = (identity, { bytes, sha256 }) => ({ status: "present", identity, bytes, sha256 });

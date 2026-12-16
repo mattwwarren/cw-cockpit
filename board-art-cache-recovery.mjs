@@ -1,4 +1,4 @@
-import { mkdir, rmdir } from "node:fs/promises";
+import { rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
   confirmRelease,
@@ -12,7 +12,6 @@ import {
   cacheBoundary,
   cacheError,
   directoryNames,
-  openCacheParent,
   readCacheFile,
   removeCacheFile,
   sameIdentity,
@@ -22,30 +21,31 @@ import {
   verifyParentHandle,
 } from "./board-art-cache-fs.mjs";
 import {
-  cleanupEvidence,
-  discardUnpublishedIntents,
+  discardUnpublishedIntent,
   discoverEvidence,
+  findInitialIntents,
   finishCleanup,
-  parseEvidenceId,
-  readBinding,
-  readIntent,
   readMarkers,
   retireIntent,
   verifyMarkers,
 } from "./board-art-cache-intent.mjs";
 import {
   matchesReplacementState,
-  validateReplacementIntent,
+  openIntentParent,
+  readBinding,
+  readIntent,
+  replacementState,
+  verifyIntentOwner,
   verifyReplacementOutcome,
 } from "./board-art-cache-replace.mjs";
 import {
   decodeStageIdentities,
-  encodeStageIdentities,
   INITIAL_INTENT_STAGE,
-  initialIntentStages,
-  moveVerifiedDirectory,
   optionalDirectory,
+  parseEvidenceId,
   RETIRED_CLAIM_PROOF,
+  RETIRED_CLAIM_RECORD,
+  RETIRED_CLAIM_START,
   readRetirementMarkers,
   verifyDirectoryChain,
 } from "./board-art-cache-root.mjs";
@@ -80,20 +80,24 @@ async function authenticate(tx, owner) {
   }
   throw cacheError("storage", "replacement claim has no exact durable release");
 }
-
 /** @param {any} tx */
 async function discardInitialIntents(tx) {
   const origin = tx.origin;
   const claims = join(origin.path, ".cw-claims");
   await verifyParentHandle(origin);
-  for (const stage of await initialIntentStages(claims)) {
-    const proof = parseEvidenceId(basename(stage).slice(INITIAL_INTENT_STAGE.length + 1));
-    if (!proof) throw cacheError("storage", "unproved initial replacement intent");
-    const { owner, identity } = proof;
+  for (const stage of await findInitialIntents(origin, tx.checkDeadline)) {
+    const name = basename(stage);
     const claim = dirname(stage);
-    const path = join(claims, `.cw-owner-${owner.pid}.${owner.token}`);
-    if (claim !== path && claim !== retiredOwnerPath(claims, { ...owner, path }))
-      throw cacheError("storage", "initial replacement intent claim changed");
+    const initial = name === INITIAL_INTENT_STAGE;
+    const observed = await existingDirectory(claim);
+    const fields = basename(claim).slice(".cw-owner-".length);
+    const proof = parseEvidenceId(
+      initial ? `${fields}.${observed.dev}.${observed.ino}.0.0` : name.slice(INITIAL_INTENT_STAGE.length + 1),
+    );
+    if (!proof || claim !== join(claims, `.cw-owner-${proof.owner.pid}.${proof.owner.token}`))
+      throw cacheError("storage", "unproved initial replacement intent");
+    const { owner } = proof;
+    const identity = initial ? await existingDirectory(stage) : proof.identity;
     await authenticate(tx, owner);
     await verifyParentHandle(origin);
     await verifyDirectory(claim, owner.identity);
@@ -111,28 +115,26 @@ export async function reconcileBoardArt(tx) {
   const origin = tx.origin;
   try {
     await discardInitialIntents(tx);
-    await discardUnpublishedIntents(origin, (owner) => authenticate(tx, owner));
-    const location = await discoverEvidence(origin);
-    if (!location) return;
-    const cleanup = cleanupEvidence(location);
-    const unit = join(origin.path, location);
-    const identity = cleanup?.identity ?? (await existingDirectory(unit));
-    if (cleanup) {
-      await authenticate(tx, cleanup.owner);
-      await finishCleanup(origin, location, identity, async (original) => {
+    const evidence = await discoverEvidence(origin, tx.checkDeadline);
+    if (!evidence) return;
+    const { unit, owner, identity, phase } = evidence;
+    await authenticate(tx, owner);
+    if (!phase) {
+      await discardUnpublishedIntent(origin, evidence);
+      if (await discoverEvidence(origin, tx.checkDeadline))
+        throw cacheError("storage", "unpublished replacement evidence remains");
+      return;
+    }
+    const mode = phase.startsWith(".cw-replacement-cleanup.") && phase.slice(phase.lastIndexOf(".") + 1);
+    if (mode) {
+      await finishCleanup(origin, unit, phase, identity, async (original) => {
         const intent = await readIntent(unit, original);
-        const owner = validateReplacementIntent(intent, origin.identity, identity);
-        if (
-          owner.pid !== cleanup.owner.pid ||
-          owner.token !== cleanup.owner.token ||
-          !sameIdentity(owner.identity, cleanup.owner.identity)
-        )
-          throw cacheError("storage", "replacement cleanup owner changed");
+        verifyIntentOwner(intent, origin.identity, evidence);
         const { parent, name } = await openIntentParent(tx, intent.target);
         try {
           const binding = readBinding(original);
-          if (cleanup.mode === "applied" && !binding) throw cacheError("storage", "applied replacement lacks binding");
-          const settled = cleanup.mode === "applied" ? replacementState(binding, intent.next) : intent.old;
+          if (mode === "applied" && !binding) throw cacheError("storage", "applied replacement lacks binding");
+          const settled = mode === "applied" ? replacementState(binding, intent.next) : intent.old;
           await verifyReplacementOutcome(
             parent,
             intent.parentIdentity,
@@ -149,8 +151,7 @@ export async function reconcileBoardArt(tx) {
     }
     const markers = await readMarkers(unit, identity);
     const intent = await readIntent(unit, markers);
-    const owner = validateReplacementIntent(intent, origin.identity, identity);
-    await authenticate(tx, owner);
+    verifyIntentOwner(intent, origin.identity, evidence);
     await syncCacheDirectory(unit, identity);
     const binding = readBinding(markers);
     const { parent, name } = await openIntentParent(tx, intent.target);
@@ -167,12 +168,12 @@ export async function reconcileBoardArt(tx) {
       if (
         scratch.status === "present" &&
         (applied ||
-          location === "replacement-retiring" ||
+          phase === "replacement-retiring" ||
           !sameIdentity(scratch.identity, binding) ||
           (scratch.bytes.length === intent.next.bytes && sha256(scratch.bytes) !== intent.next.sha256))
       )
         throw cacheError("storage", "unbound or invalid replacement scratch");
-      if (!applied && binding && location === "replacement-active") {
+      if (!applied && binding && phase === "replacement-active") {
         const checkEvidence = () => verifyMarkers(unit, identity, markers);
         await checkEvidence();
         await removeCacheFile(
@@ -192,7 +193,7 @@ export async function reconcileBoardArt(tx) {
       const verifyOutcome = () =>
         verifyReplacementOutcome(parent, intent.parentIdentity, name, settled, intent.scratch, intent.next.bytes);
       await verifyOutcome();
-      await retireIntent(origin, location, identity, owner, markers, !!applied, verifyOutcome);
+      await retireIntent(origin, unit, phase, identity, markers, !!applied, verifyOutcome);
     } finally {
       await parent.close();
     }
@@ -200,60 +201,61 @@ export async function reconcileBoardArt(tx) {
     throw storageError(error, "replacement reconciliation failed");
   }
 }
-
-/** @param {Identity|null} identity @param {{bytes:number, sha256:string}} digest */
-const replacementState = (identity, { bytes, sha256 }) => ({ status: "present", identity, bytes, sha256 });
-
-/** @param {any} tx @param {string} target */
-async function openIntentParent(tx, target) {
-  const parent = await openCacheParent(tx.root, dirname(target) === "." ? "" : dirname(target), {
-    tx,
-    hooks: tx.testHooks,
-  });
-  if ("status" in parent) throw cacheError("storage", "replacement parent is missing");
-  return { parent, name: basename(target) };
-}
-
 /** @typedef {import('./board-art-cache-fs.mjs').Identity} Identity */
 /** @typedef {import('./board-art-cache-fs.mjs').Hooks} Hooks */
-
-/** @param {string} claimsRoot @param {string} retired @param {()=>Promise<void>} requireNoEvidence @param {Hooks} [hooks] */
-export async function finishRetiredOwner(claimsRoot, retired, requireNoEvidence, hooks) {
-  const name = retired.slice(retired.lastIndexOf("/") + 1);
-  const match = /^\.cw-retired-([1-9]\d*)\.([a-f0-9]{32})\.([0-9]{1,40})\.([0-9]{1,40})$/.exec(name);
+/** @param {string} claimsRoot @param {string} proof @param {()=>Promise<void>} requireNoEvidence @param {Hooks} [hooks] */
+export async function finishRetiredOwner(claimsRoot, proof, requireNoEvidence, hooks) {
+  const match = /^([1-9]\d*)\.([a-f0-9]{32})\.([A-Za-z0-9_-]{192})$/.exec(
+    basename(proof).slice(RETIRED_CLAIM_RECORD.length),
+  );
   const pid = Number(match?.[1]);
-  if (match?.[0] !== name || !Number.isSafeInteger(pid)) throw cacheError("storage", "malformed retired claim name");
-  const identity = { dev: match[3], ino: match[4] };
-  const claimsIdentity = await existingDirectory(claimsRoot);
-  await syncCacheDirectory(claimsRoot, claimsIdentity);
-  await syncCacheDirectory(retired, identity);
-  const known = new Map([
-    [claimsRoot, claimsIdentity],
-    [retired, identity],
-  ]);
+  if (!match || !Number.isSafeInteger(pid)) throw cacheError("storage", "malformed claim retirement checkpoint");
+  const [identity, checkpointIdentity, ...original] = decodeStageIdentities(match[3]);
   const ownerMarker = `.cw-owner-${pid}.${match[2]}`;
-  const { markers, proof } = await readRetirementMarkers(retired, identity, ownerMarker, false);
-  if (markers.has(join(retired, ".cw-finalizing")) && !pidDead(pid)) return;
-  for (const [path, marker] of markers) known.set(path, marker);
-  await removeDirectories(known, undefined, async (path, markerIdentity) => {
-    if (path === join(retired, ".cw-released")) {
-      await cacheBoundary(hooks, "release-retirement", "before-remove", path, markerIdentity);
-      await requireNoEvidence();
-      await verifyDirectory(
-        join(retired, ownerMarker),
-        /** @type {Identity} */ (known.get(join(retired, ownerMarker))),
-      );
-    }
-    if (path === proof) {
-      await syncCacheDirectory(retired, identity);
-      if ((await directoryNames(retired, 1))[0] !== basename(proof))
-        throw cacheError("storage", "claim retirement evidence changed");
-    }
-    const checkpointIdentity = proof && markers.get(proof);
-    if (checkpointIdentity && path !== retired) await verifyDirectory(proof, checkpointIdentity);
-  });
+  const path = join(claimsRoot, ownerMarker);
+  const checkpoint = join(claimsRoot, `${RETIRED_CLAIM_PROOF}${pid}.${match[2]}`);
+  const record = await existingDirectory(proof);
+  const parent = await existingDirectory(claimsRoot);
+  const checkProof = async () => {
+    await verifyDirectory(claimsRoot, parent);
+    await verifyDirectory(proof, record);
+    await directoryNames(proof, 0);
+    await verifyDirectory(checkpoint, checkpointIdentity);
+  };
+  await syncCacheDirectory(claimsRoot, parent);
+  if (await optionalDirectory(path, identity)) {
+    await checkProof();
+    await syncCacheDirectory(path, identity);
+    const { markers } = await readRetirementMarkers(path, identity, ownerMarker, original);
+    if (markers.has(join(path, ".cw-finalizing")) && !pidDead(pid)) return;
+    const known = new Map([[claimsRoot, parent], [path, identity], ...markers]);
+    await removeDirectories(known, hooks, async (entry, marker) => {
+      if (entry === join(path, ".cw-released")) {
+        await cacheBoundary(hooks, "release-retirement", "before-remove", entry, marker);
+        await requireNoEvidence();
+      }
+      await checkProof();
+    });
+  }
+  await syncCacheDirectory(claimsRoot, parent);
+  if (await optionalDirectory(path)) throw cacheError("storage", "retired claim reappeared");
+  if (await optionalDirectory(checkpoint, checkpointIdentity)) {
+    await checkProof();
+    await rmdir(checkpoint);
+    await syncCacheDirectory(claimsRoot, parent);
+  }
+  const start = join(claimsRoot, `${RETIRED_CLAIM_START}${pid}.${match[2]}.${identity.dev}.${identity.ino}`);
+  const begun = await optionalDirectory(start);
+  if (begun) {
+    await directoryNames(start, 0);
+    await verifyDirectory(start, begun);
+    await rmdir(start);
+    await syncCacheDirectory(claimsRoot, parent);
+  }
+  await verifyDirectory(proof, record);
+  await rmdir(proof);
+  await syncCacheDirectory(claimsRoot, parent);
 }
-
 /** @param {Map<string,Identity>} known @param {Hooks} [hooks] @param {(path:string,identity:Identity)=>Promise<void>} [beforeRemove] */
 async function removeDirectories(known, hooks, beforeRemove) {
   for (const [path, identity] of [...known].reverse()) {
@@ -267,125 +269,132 @@ async function removeDirectories(known, hooks, beforeRemove) {
     await syncCacheDirectory(parent, parentIdentity);
   }
 }
-
 /** Under the acquired successor, reclaim only exact stages whose process is gone.
  * @param {string} claimsRoot @param {string[]} names @param {Hooks} [hooks]
  */
 export async function discardDeadClaimStages(claimsRoot, names, hooks) {
   const claimsIdentity = await existingDirectory(claimsRoot);
-  for (const stageName of names) {
-    const match = /^\.cw-stage-(building-)?([1-9]\d*)\.([a-f0-9]{32})(?:\.([A-Za-z0-9_-]{22,150}))?$/.exec(stageName);
-    if (match?.[0] !== stageName) continue;
+  /** @type {Map<string, Array<{name:string,building:boolean,proof:Identity[]}>>} */
+  const stages = new Map();
+  for (const name of names) {
+    const match = /^\.cw-stage-(building-)?([1-9]\d*)\.([a-f0-9]{32})(?:\.([A-Za-z0-9_-]{22,150}))?$/.exec(name);
+    if (match?.[0] !== name) continue;
     const [, building, rawPid, token, encoded] = match;
     const pid = Number(rawPid);
-    if (!Number.isSafeInteger(pid)) throw cacheError("storage", "invalid staged claim PID");
+    if (!Number.isSafeInteger(pid) || (!building && !encoded)) throw cacheError("storage", "invalid staged claim");
     if (!pidDead(pid)) continue;
-    if (!encoded) throw cacheError("storage", "dead claim stage has no identity checkpoint");
-    const proof = decodeStageIdentities(encoded);
-    if (building ? proof.length > 6 : proof.length < 6) throw cacheError("storage", "invalid claim stage checkpoint");
-    const [identity, ownerIdentity, markerIdentity, slotIdentity, refIdentity, refMarker, fromMarker] = proof;
-    const stage = join(claimsRoot, stageName);
-    if (!(await optionalDirectory(stage, identity))) continue;
-    const known = new Map([
-      [claimsRoot, claimsIdentity],
-      [stage, identity],
-    ]);
-    await verifyDirectoryChain(stage, known);
-    await syncCacheDirectory(claimsRoot, claimsIdentity);
-    await syncCacheDirectory(stage, identity);
-    const namespace = `.cw-owner-${pid}.${token}`;
-    const owner = { path: join(claimsRoot, namespace), pid, token, identity: ownerIdentity };
-    const exact = ownerIdentity && `.cw-ref-${pid}.${token}.${ownerIdentity.dev}.${ownerIdentity.ino}`;
-    const ownerMarkers = new Map([
-      [namespace, markerIdentity],
-      [".cw-next", slotIdentity],
-    ]);
-    for (const entry of await directoryNames(stage, 2)) {
-      if (entry !== namespace && entry !== ".cw-ref") throw cacheError("storage", "unexpected claim staging entry");
-      const directory = join(stage, entry);
-      const expected = entry === namespace ? ownerIdentity : refIdentity;
-      if (!expected) throw cacheError("storage", "unproved claim staging entry");
-      await verifyDirectory(directory, expected);
-      known.set(directory, expected);
-      for (const marker of await directoryNames(directory, 2)) {
-        const from = /^\.cw-from-[1-9]\d*\.[a-f0-9]{32}\.[0-9]{1,40}\.[0-9]{1,40}$/.exec(marker)?.[0] === marker;
-        const refProof = from ? fromMarker : marker === exact ? refMarker : undefined;
-        const markerProof = entry === namespace ? ownerMarkers.get(marker) : refProof;
-        if (!markerProof) throw cacheError("storage", "unexpected claim staging marker");
-        const path = join(directory, marker);
-        await verifyDirectory(path, markerProof);
-        if ((await directoryNames(path, 1)).length) throw cacheError("storage", "nonempty claim staging marker");
-        known.set(path, markerProof);
-      }
+    const key = `${pid}.${token}`;
+    const records = stages.get(key) ?? [];
+    if (encoded) records.push({ name, building: !!building, proof: decodeStageIdentities(encoded) });
+    stages.set(key, records);
+  }
+  for (const [key, records] of stages) {
+    const paths = new Map([[claimsRoot, claimsIdentity]]);
+    const checkpoints = new Map(paths);
+    const latest = records.sort((a, b) => a.proof.length - b.proof.length).at(-1);
+    const proof = latest?.proof ?? [];
+    for (const [index, entry] of records.entries()) {
+      const length = entry.proof.length;
+      if (
+        (entry.building ? length > 6 : length < 6) ||
+        records[index - 1]?.proof.length === length ||
+        !entry.proof.every((/** @type {Identity} */ identity, /** @type {number} */ step) =>
+          sameIdentity(identity, proof[step]),
+        )
+      )
+        throw cacheError("storage", "contradictory claim stage checkpoints");
+      const path = join(claimsRoot, entry.name);
+      const identity = await existingDirectory(path);
+      await directoryNames(path, 0);
+      checkpoints.set(path, identity);
     }
-    const ref = join(stage, ".cw-ref");
-    if (!building && known.has(ref)) await retireUnpublishedOwner(claimsRoot, owner, ownerMarkers, known, hooks);
-    await removeDirectories(known, hooks);
+    const checkProofs = async () => {
+      for (const directory of checkpoints.keys()) await verifyDirectoryChain(directory, checkpoints);
+    };
+    const stage = join(claimsRoot, `.cw-stage-building-${key}`);
+    const identity = await optionalDirectory(stage, proof[0]);
+    await syncCacheDirectory(claimsRoot, claimsIdentity);
+    if (identity) {
+      if (records.length !== proof.length) throw cacheError("storage", "claim stage checkpoint is missing");
+      paths.set(stage, identity);
+      await syncCacheDirectory(stage, identity);
+      await discardStageEntries(key, stage, paths, proof, !!latest && !latest.building, checkProofs, hooks);
+    } else if (await optionalDirectory(stage)) throw cacheError("storage", "claim stage reappeared");
+    await removeDirectories(checkpoints, hooks);
     await cacheBoundary(hooks, "claim-stage-retirement", "after-parent-sync", claimsRoot, claimsIdentity);
     await verifyDirectory(claimsRoot, claimsIdentity);
   }
 }
-
-/** @param {string} claimsRoot @param {import('./board-art-cache-claims.mjs').ClaimOwner} owner
- * @param {Map<string,Identity>} markers @param {Map<string,Identity>} stage @param {Hooks} [hooks]
+/** @param {string} key @param {string} stage @param {Map<string,Identity>} known
+ * @param {Identity[]} proof @param {boolean} sealed @param {()=>Promise<void>} checkProofs @param {Hooks} [hooks] */
+async function discardStageEntries(key, stage, known, proof, sealed, checkProofs, hooks) {
+  const claimsRoot = dirname(stage);
+  const [, ownerIdentity, markerIdentity, slotIdentity, refIdentity, refMarker, fromMarker] = proof;
+  const namespace = `.cw-owner-${key}`;
+  const path = join(claimsRoot, namespace);
+  const ref = join(stage, ".cw-ref");
+  const names = await directoryNames(stage, proof.length ? 1 : 0);
+  if (names.length) {
+    if (names[0] !== ".cw-ref" || (!refIdentity && proof.length !== 4))
+      throw cacheError("storage", "unexpected claim staging entry");
+    const observed = await existingDirectory(ref, refIdentity);
+    known.set(ref, observed);
+    const exact = ownerIdentity && `.cw-ref-${key}.${ownerIdentity.dev}.${ownerIdentity.ino}`;
+    for (const marker of await directoryNames(ref, refIdentity ? 2 : 0)) {
+      const from = /^\.cw-from-[1-9]\d*\.[a-f0-9]{32}\.[0-9]{1,40}\.[0-9]{1,40}$/.exec(marker)?.[0] === marker;
+      const expected = from ? fromMarker : marker === exact ? refMarker : null;
+      if (!expected && (sealed || ((marker !== exact || proof.length !== 5) && (!from || proof.length !== 6))))
+        throw cacheError("storage", "unexpected claim reference marker");
+      const child = join(ref, marker);
+      const identity = await existingDirectory(child, expected ?? undefined);
+      await directoryNames(child, 0);
+      known.set(child, identity);
+    }
+  }
+  if (proof.length && (!sealed || known.has(ref))) {
+    const identity = await optionalDirectory(path, ownerIdentity);
+    if (identity) {
+      const [pid, token] = key.split(".");
+      const owner = { path, pid: Number(pid), token, identity };
+      const markers = new Map([
+        [namespace, markerIdentity],
+        [".cw-next", slotIdentity],
+      ]);
+      await retireUnpublishedOwner(owner, markers, known, proof.length, checkProofs, hooks);
+    }
+  }
+  await removeDirectories(known, hooks, checkProofs);
+}
+/** @param {import('./board-art-cache-claims.mjs').ClaimOwner} owner
+ * @param {Map<string,Identity>} markers @param {Map<string,Identity>} stage @param {number} step @param {()=>Promise<void>} checkProofs @param {Hooks} [hooks]
  */
-async function retireUnpublishedOwner(claimsRoot, owner, markers, stage, hooks) {
-  const { path, identity } = owner;
+async function retireUnpublishedOwner({ path, identity, pid, token }, markers, stage, step, checkProofs, hooks) {
+  const claimsRoot = dirname(path);
   const claimsIdentity = /** @type {Identity} */ (stage.get(claimsRoot));
-  const retired = retiredOwnerPath(claimsRoot, owner);
-  const location = (await optionalDirectory(path, identity)) ? path : retired;
+  const retired = retiredOwnerPath(claimsRoot, { path, identity, pid, token });
+  if (await optionalDirectory(retired))
+    throw cacheError("storage", "unpublished owner retirement destination is occupied");
   await syncCacheDirectory(claimsRoot, claimsIdentity);
-  if (!(await optionalDirectory(location, identity))) return;
   const known = new Map([
     [claimsRoot, claimsIdentity],
-    [location, identity],
+    [path, identity],
   ]);
-  for (const entry of await directoryNames(location, 2)) {
+  for (const entry of await directoryNames(path, step === 1 ? 0 : 2)) {
     const proof = markers.get(entry);
-    if (!proof) throw cacheError("storage", "unexpected unpublished owner marker");
-    const marker = join(location, entry);
-    await verifyDirectory(marker, proof);
+    if (!proof && entry !== (step === 2 ? basename(path) : step === 3 ? ".cw-next" : ""))
+      throw cacheError("storage", "unexpected unpublished owner marker");
+    const marker = join(path, entry);
+    const observed = await existingDirectory(marker, proof);
     if ((await directoryNames(marker, 1)).length) throw cacheError("storage", "ambiguous unpublished claim");
-    known.set(marker, proof);
+    known.set(marker, observed);
   }
-  // The sealed stage keeps the original identities throughout in-place
-  // removal. Its reference could not be published while still in the stage.
-  await cacheBoundary(hooks, "claim-stage-retirement", "before-owner-retirement", location, identity);
+  await cacheBoundary(hooks, "claim-stage-retirement", "before-owner-retirement", path, identity);
   const checkStage = async () => {
+    await checkProofs();
+    if (await optionalDirectory(retired))
+      throw cacheError("storage", "unpublished owner retirement destination is occupied");
     for (const directory of stage.keys()) await verifyDirectoryChain(directory, stage);
   };
-  await syncCacheDirectory(location, identity);
+  await syncCacheDirectory(path, identity);
   await removeDirectories(known, hooks, checkStage);
-}
-
-/** @param {string} claimsRoot @param {string} path @param {import("./board-art-cache-claims.mjs").ClaimOwner} owner */
-export async function retireOwner(claimsRoot, path, owner) {
-  const retired = retiredOwnerPath(claimsRoot, owner);
-  const claimsIdentity = await existingDirectory(claimsRoot);
-  const { releaseIdentity } = await verifyClaim(path, owner);
-  const ownerMarker = `.cw-owner-${owner.pid}.${owner.token}`;
-  const checkpoint = await readRetirementMarkers(path, owner.identity, ownerMarker, true);
-  const release = join(path, ".cw-released");
-  if (!sameIdentity(checkpoint.markers.get(release), releaseIdentity))
-    throw cacheError("storage", "claim release changed before compaction");
-  const proof = checkpoint.proof || join(path, RETIRED_CLAIM_PROOF + encodeStageIdentities(checkpoint.identities));
-  if (!checkpoint.proof) await mkdir(proof, { mode: 0o700 });
-  const proofIdentity = checkpoint.markers.get(proof) ?? (await existingDirectory(proof));
-  await syncCacheDirectory(path, owner.identity);
-  const confirmed = await readRetirementMarkers(path, owner.identity, ownerMarker, false);
-  if (
-    !sameIdentity(confirmed.markers.get(proof), proofIdentity) ||
-    !sameIdentity(confirmed.markers.get(release), releaseIdentity)
-  )
-    throw cacheError("storage", "claim retirement evidence changed during checkpoint sync");
-  await moveVerifiedDirectory(
-    path,
-    retired,
-    new Map([
-      [claimsRoot, claimsIdentity],
-      [path, owner.identity],
-    ]),
-  );
-  await syncCacheDirectory(claimsRoot, claimsIdentity);
-  return retired;
 }

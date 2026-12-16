@@ -6,9 +6,17 @@ import { setTimeout as delay } from "node:timers/promises";
 import { openBoardArtParent, readBounded, removeDurably } from "../board-art-cache-fs.mjs";
 import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
-import { spawnBoundaryWorker, spawnTransactionWorker, useBoardCacheDirs } from "./board-cache-helpers.mjs";
+import {
+  spawnBoundaryWorker,
+  spawnTransactionWorker,
+  testDisappearingContender,
+  testNativeCallbackPromise,
+  useBoardCacheDirs,
+} from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
+testNativeCallbackPromise(dirs);
+testDisappearingContender(dirs);
 test("transaction returns the callback value after durable release", async () => {
   const { root } = dirs.fresh();
   const value = { exact: Symbol("result") };
@@ -222,13 +230,10 @@ test("durable anchors compact claim history across 280 transactions", async () =
   for (let index = 0; index < 280; index++) {
     await withBoardArtTransaction(root, () => index);
   }
-  let entries;
-  await withBoardArtTransaction(root, () => {
-    entries = requireDirectoryNames(root.path);
-  });
-  const names = await entries;
+  const names = await withBoardArtTransaction(root, () => readdirSync(join(root.path, ".cw-claims")));
   assert.equal(names.filter((name) => /^\.cw-anchor-\d{20}$/.test(name)).length, 1);
   assert.equal(names.filter((name) => /^\.cw-owner-\d+\.[a-f0-9]{32}$/.test(name)).length, 1);
+  assert.ok(names.every((name) => !name.startsWith(".cw-retire-") && !name.startsWith(".cw-stage-")));
   const worker = spawnTransactionWorker(root.path);
   try {
     await worker.ready;
@@ -239,11 +244,6 @@ test("durable anchors compact claim history across 280 transactions", async () =
   }
 });
 
-/** @param {string} root */
-async function requireDirectoryNames(root) {
-  const { readdir } = await import("node:fs/promises");
-  return readdir(`${root}/.cw-claims`);
-}
 test("a visible release needs a successful predecessor sync before takeover", async () => {
   const { root } = dirs.fresh();
   const predecessor = spawnTransactionWorker(root.path);

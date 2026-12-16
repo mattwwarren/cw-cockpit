@@ -7,6 +7,8 @@ import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
 import { sha256 } from "../board-art-contract.mjs";
 import {
   assertRetainedRelease,
+  findCacheEntry,
+  replacementEvidence,
   scopedBoundaryHooks,
   seedCacheFile,
   substituteDirectory,
@@ -14,42 +16,43 @@ import {
 } from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
-test("durable release proof remains through dependent evidence recovery and compaction", async () => {
-  const { root } = dirs.fresh();
-  const claims = join(root.path, ".cw-claims");
-  const writeFault = scopedBoundaryHooks([
-    { phase: "partial-write", boundary: "before", occurrence: 1, throwCode: "EIO" },
-  ]);
-  await assert.rejects(
-    withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "dependent.bin", Buffer.from("payload")), {
-      testHooks: writeFault,
-    }),
-    { reason: "storage" },
-  );
-  assert.equal(readdirSync(root.path).includes("replacement-active"), true);
-  const saved = join(root.path, "original-release");
-  let proof, foreign;
-  const unexpected = () => assert.fail("substituted release admitted a callback");
-  const testHooks = scopedBoundaryHooks(
-    [{ phase: "release-retirement", boundary: "before-remove", occurrence: 1 }],
-    ({ target }) => {
-      proof = target;
-      foreign = substituteDirectory(proof, saved);
-    },
-  );
-  for (const options of [{ testHooks }, {}]) {
-    await assert.rejects(withBoardArtTransaction(root, unexpected, options), { reason: "storage" });
-    assert.equal(statSync(proof, { bigint: true }).ino, foreign);
-  }
-  renameSync(proof, join(root.path, "foreign-release"));
-  renameSync(saved, proof);
-  await withBoardArtTransaction(root, () => "reconciled");
-  assert.equal(readdirSync(root.path).includes("replacement-active"), false);
-  assert.equal(readdirSync(root.path).includes("dependent.bin"), false);
-  const names = readdirSync(claims);
-  assert.equal(names.filter((name) => /^\.cw-owner-\d+\.[a-f0-9]{32}$/.test(name)).length, 1);
-  assert.equal(names.filter((name) => /^\.cw-anchor-\d{20}$/.test(name)).length, 1);
-});
+for (const role of ["release", "checkpoint", "rival-checkpoint"])
+  test(`original ${role} proof survives dependent replacement and compaction`, async () => {
+    const { root } = dirs.fresh();
+    const claims = join(root.path, ".cw-claims");
+    const writeFault = scopedBoundaryHooks([
+      { phase: "partial-write", boundary: "before", occurrence: 1, throwCode: "EIO" },
+    ]);
+    await assert.rejects(
+      withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "dependent.bin", Buffer.from("payload")), {
+        testHooks: writeFault,
+      }),
+      { reason: "storage" },
+    );
+    assert.ok(replacementEvidence(root.path, "replacement-active"));
+    const saved = join(root.path, "original-release");
+    let proof, foreign;
+    const unexpected = () => assert.fail("substituted release admitted a callback");
+    const rival = role === "rival-checkpoint";
+    const selector = rival
+      ? { phase: "claim-retirement", boundary: "before-checkpoint" }
+      : { phase: "release-retirement", boundary: "before-remove" };
+    const testHooks = scopedBoundaryHooks([{ ...selector, occurrence: 1 }], ({ target }) => {
+      proof = role === "checkpoint" ? findCacheEntry(claims, /^\.cw-retire-proof-/) : target;
+      if (rival) mkdirSync(proof, { mode: 0o700 });
+      foreign = rival ? statSync(proof, { bigint: true }).ino : substituteDirectory(proof, saved);
+    });
+    for (const options of [{ testHooks }, {}]) {
+      await assert.rejects(withBoardArtTransaction(root, unexpected, options), { reason: "storage" });
+      assert.equal(statSync(proof, { bigint: true }).ino, foreign);
+    }
+    renameSync(proof, join(root.path, "foreign-release"));
+    if (!rival) renameSync(saved, proof);
+    await withBoardArtTransaction(root, () => "reconciled");
+    assert.equal(replacementEvidence(root.path, "replacement-active"), undefined);
+    assert.equal(readdirSync(root.path).includes("dependent.bin"), false);
+    assert.equal(readdirSync(claims).filter((name) => name.startsWith(".cw-owner-")).length, 1);
+  });
 test("durable removal requires and uses original parent and file evidence", async () => {
   const { root } = dirs.fresh();
   seedCacheFile(root.path, "owned.bin", "owned");
@@ -200,7 +203,6 @@ test("close and release failures retain callback identity and finalization order
   const order = [];
   let closeNumber = 0;
   let closeFaultsArmed = false;
-
   await assert.rejects(
     withBoardArtTransaction(
       root,
@@ -237,7 +239,6 @@ test("close and release failures retain callback identity and finalization order
   );
   assert.deepEqual(order, ["close-1", "close-2", "release"]);
 });
-
 test("a confirmed release succeeds even if pin cleanup must be retried", async () => {
   const { root } = dirs.fresh();
   const value = {};
@@ -256,8 +257,7 @@ test("a confirmed release succeeds even if pin cleanup must be retried", async (
     assert.ok(readdirSync(join(root.path, ".cw-claims")).every((name) => !name.startsWith(".cw-retired-")));
   });
 });
-
-for (const boundary of ["before-open", "before-identity-read", "before-owner-sync", "after-owner-move"]) {
+for (const boundary of ["before-open", "before-identity-read", "before-owner-sync", "after-owner-build"]) {
   test(`a live process reclaims its failed claim stage at ${boundary}`, async () => {
     const { root } = dirs.fresh();
     let stage;

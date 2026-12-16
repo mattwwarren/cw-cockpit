@@ -10,6 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { watch } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -56,10 +57,9 @@ export function scopedBoundaryHooks(selectors, onMatch = () => {}) {
   };
 }
 
-/** One private fixture base per suite. @param {string} [prefix] */
-export function useBoardCacheDirs(prefix = "cw-board-cache-") {
+/** One private fixture base per suite. */
+export function useBoardCacheDirs() {
   const temp = useTempDir();
-  void prefix;
   return {
     fresh() {
       const base = realpathSync(privateMkdir(temp.fresh()));
@@ -68,94 +68,41 @@ export function useBoardCacheDirs(prefix = "cw-board-cache-") {
     },
   };
 }
-
-/** Spawn a real transaction contender that waits at callback admission. @param {string} rootPath */
+/** @param {string} rootPath */
 export function spawnTransactionWorker(rootPath) {
-  const child = fork(fileURLToPath(import.meta.url), ["--transaction-worker", rootPath], {
-    stdio: ["ignore", "ignore", "ignore", "ipc"],
-  });
-  const waitFor = (type, ms = 5000) =>
-    new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`transaction worker timed out: ${type}`)), ms);
-      const onExit = (code, signal) => {
-        clearTimeout(timer);
-        child.off("message", onMessage);
-        reject(new Error(`transaction worker exited before ${type}: ${code ?? signal}`));
-      };
-      const onMessage = (message) => {
-        if (message?.type === "failed") {
-          clearTimeout(timer);
-          child.off("message", onMessage);
-          child.off("exit", onExit);
-          reject(new Error(`transaction worker failed: ${message.message}`));
-          return;
-        }
-        if (message?.type !== type) return;
-        clearTimeout(timer);
-        child.off("message", onMessage);
-        child.off("exit", onExit);
-        resolve(message);
-      };
-      child.on("message", onMessage);
-      child.once("exit", onExit);
-      child.once("error", reject);
-    });
-  const ready = waitFor("entered");
-  void ready.catch(() => {});
-  const finished = waitFor("finished");
-  void finished.catch(() => {});
-  return {
-    child,
-    ready,
-    finished,
-    continue() {
-      child.send({ type: "continue" });
-    },
-    async reap() {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      await new Promise((resolve, reject) => {
-        child.once("error", reject);
-        child.once("exit", resolve);
-        if (child.exitCode === null) child.kill("SIGTERM");
-      });
-    },
-  };
+  return spawnWorker(["--transaction-worker", rootPath], "entered");
 }
-
-/** Spawn a real transaction whose invocation-scoped hook pauses at one exact boundary.
- * @param {string} rootPath @param {{phase:string,boundary:string,target?:string,identity?:object,occurrence:number,throwCode?:string,action?:{type:string,target:string,bytesBase64:string}}} selector
+/** @param {string} rootPath
+ * @param {{phase:string,boundary:string,target?:string,identity?:object,occurrence:number,throwCode?:string,action?:{type:string,target:string,bytesBase64:string}}} selector
  */
 export function spawnBoundaryWorker(rootPath, selector) {
-  const child = fork(fileURLToPath(import.meta.url), ["--boundary-worker", rootPath, JSON.stringify(selector)], {
-    stdio: ["ignore", "ignore", "ignore", "ipc"],
-  });
+  return spawnWorker(["--boundary-worker", rootPath, JSON.stringify(selector)], "ready", selector);
+}
+
+/** @param {string[]} args @param {string} readyType @param {object} [selector] */
+function spawnWorker(args, readyType, selector) {
+  const child = fork(fileURLToPath(import.meta.url), args, { stdio: ["ignore", "ignore", "ignore", "ipc"] });
   const waitFor = (type, ms = 5000) =>
     new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`boundary worker timed out: ${type}`)), ms);
-      const onExit = (code, signal) => {
+      const cleanup = () => {
         clearTimeout(timer);
-        child.off("message", onMessage);
-        reject(new Error(`boundary worker exited before ${type}: ${code ?? signal}`));
+        child.off("message", onMessage).off("exit", onExit).off("error", fail);
       };
+      const fail = (error) => {
+        cleanup();
+        reject(error);
+      };
+      const timer = setTimeout(() => fail(new Error(`boundary worker timed out: ${type}`)), ms);
+      const onExit = (code, signal) => fail(new Error(`boundary worker exited before ${type}: ${code ?? signal}`));
       const onMessage = (message) => {
-        if (message?.type === "failed") {
-          clearTimeout(timer);
-          child.off("message", onMessage);
-          child.off("exit", onExit);
-          reject(new Error(`boundary worker failed: ${message.message}`));
-          return;
-        }
+        if (message?.type === "failed") fail(new Error(`boundary worker failed: ${message.message}`));
         if (message?.type !== type) return;
-        clearTimeout(timer);
-        child.off("message", onMessage);
-        child.off("exit", onExit);
+        cleanup();
         resolve(message);
       };
-      child.on("message", onMessage);
-      child.once("exit", onExit);
-      child.once("error", reject);
+      child.on("message", onMessage).once("exit", onExit).once("error", fail);
     });
-  const ready = waitFor("ready");
+  const ready = waitFor(readyType);
   void ready.catch(() => {});
   const finished = waitFor("finished");
   void finished.catch(() => {});
@@ -175,6 +122,43 @@ export function spawnBoundaryWorker(rootPath, selector) {
       });
     },
   };
+}
+/** @param {ReturnType<typeof useBoardCacheDirs>} dirs */
+export function testDisappearingContender(dirs) {
+  test("intent discovery retries after a real losing contender removes its unpublished owner", async () => {
+    const { withBoardArtTransaction } = await import("../board-art-cache-transaction.mjs");
+    const { root } = dirs.fresh();
+    await withBoardArtTransaction(root, () => {});
+    const worker = spawnBoundaryWorker(root.path, {
+      phase: "successor-publication",
+      boundary: "before-install",
+      occurrence: 1,
+    });
+    try {
+      await worker.ready;
+      const claims = join(root.path, ".cw-claims");
+      const staged = findCacheEntry(claims, new RegExp(`^\\.cw-owner-${worker.child.pid}\\.`));
+      let interleaved = false;
+      await withBoardArtTransaction(root, () => assert.ok(interleaved), {
+        testHooks: {
+          async onBoundary(event) {
+            if (interleaved || event.phase !== "intent-discovery" || event.target !== staged) return;
+            const events = watch(claims, { signal: AbortSignal.timeout(1500) });
+            const gone = (async () => {
+              for await (const { filename } of events) if (filename === basename(staged) && !existsSync(staged)) return;
+            })();
+            worker.continue();
+            await gone;
+            assert.equal(existsSync(staged), false);
+            interleaved = true;
+          },
+        },
+      });
+      assert.equal((await worker.finished).value, "boundary-complete");
+    } finally {
+      await worker.reap();
+    }
+  });
 }
 
 /** Move the original aside and return the replacement's inode. @param {string} path @param {string} saved */
@@ -196,66 +180,35 @@ export async function crashAtBoundary(rootPath, selector) {
   }
 }
 
-if (process.argv[2] === "--transaction-worker" && process.send) {
+if (process.send && ["--transaction-worker", "--boundary-worker"].includes(process.argv[2])) {
   const { withBoardArtTransaction } = await import("../board-art-cache-transaction.mjs");
-  const rootPath = process.argv[3];
-  if (!rootPath) throw new Error("transaction worker requires a cache root");
-  const root = { canonicalOrigin: "https://example.test", path: rootPath };
-  try {
-    await withBoardArtTransaction(root, async () => {
-      process.send?.({ type: "entered" });
-      await new Promise((resolve) => {
-        process.on("message", (/** @type {any} */ message) => {
-          if (message?.type === "continue") resolve(undefined);
-        });
-      });
-    });
-    process.send?.({ type: "finished" });
-  } catch (error) {
-    process.send?.({ type: "failed", message: String(error) });
-    process.exitCode = 1;
-  }
-}
-
-if (process.argv[2] === "--boundary-worker" && process.send) {
-  const { withBoardArtTransaction } = await import("../board-art-cache-transaction.mjs");
-  const rootPath = process.argv[3];
+  const root = { canonicalOrigin: "https://example.test", path: process.argv[3] };
   const selector = JSON.parse(process.argv[4] ?? "null");
-  if (!rootPath || !selector) throw new Error("boundary worker requires a root and selector");
-  let occurrence = 0;
-  const matches = (event) =>
-    event.phase === selector.phase &&
-    event.boundary === selector.boundary &&
-    (selector.target === undefined || event.target === selector.target) &&
-    (selector.identity === undefined || JSON.stringify(event.identity) === JSON.stringify(selector.identity)) &&
-    ++occurrence === selector.occurrence;
-  const waitAtBoundary = async (event) => {
-    if (!matches(event)) return;
-    process.send?.({ type: "ready", event });
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("boundary continuation timed out")), 5000);
-      const onMessage = (/** @type {any} */ message) => {
-        if (message?.type !== "continue" || JSON.stringify(message.selector) !== JSON.stringify(selector)) return;
+  const pause = (ready) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("IPC continuation timed out")), 5000);
+      const receive = (message) => {
+        if (message?.type !== "continue" || JSON.stringify(message.selector ?? null) !== JSON.stringify(selector))
+          return;
         clearTimeout(timer);
-        process.off("message", onMessage);
+        process.off("message", receive);
         resolve(undefined);
       };
-      process.on("message", onMessage);
+      process.on("message", receive);
+      process.send?.(ready);
     });
-    if (selector.throwCode) throw Object.assign(new Error("injected boundary failure"), { code: selector.throwCode });
+  const callback = async (tx) => {
+    if (!selector) return pause({ type: "entered" });
+    if (selector.action?.type !== "replace") return "boundary-complete";
+    const { replaceBoardArtFile } = await import("../board-art-cache-replace.mjs");
+    const { target, bytesBase64 } = selector.action;
+    return replaceBoardArtFile(tx, target, Buffer.from(bytesBase64, "base64"));
   };
+  const testHooks = selector ? scopedBoundaryHooks([selector], (event) => pause({ type: "ready", event })) : undefined;
   try {
-    const callback =
-      selector.action?.type === "replace"
-        ? async (tx) => {
-            const { replaceBoardArtFile } = await import("../board-art-cache-replace.mjs");
-            return replaceBoardArtFile(tx, selector.action.target, Buffer.from(selector.action.bytesBase64, "base64"));
-          }
-        : () => "boundary-complete";
-    const value = await withBoardArtTransaction({ canonicalOrigin: "https://example.test", path: rootPath }, callback, {
-      testHooks: { onBoundary: waitAtBoundary },
-    });
+    const value = await withBoardArtTransaction(root, callback, { testHooks });
     process.send?.({ type: "finished", value });
+    if (!selector) process.on("message", () => {});
   } catch (error) {
     process.send?.({ type: "failed", message: String(error) });
     process.exitCode = 1;
@@ -264,19 +217,25 @@ if (process.argv[2] === "--boundary-worker" && process.send) {
 
 /** @param {ReturnType<typeof useBoardCacheDirs>} dirs */
 export function testPartialClaimStages(dirs) {
-  for (const mode of ["owned", "substituted", "unproved"]) {
+  for (const mode of ["empty", "pre-open", "owned", "substituted", "partial"]) {
     test(`dead pre-seal claim-stage recovery with entry state ${mode}`, async () => {
       const { withBoardArtTransaction } = await import("../board-art-cache-transaction.mjs");
       const { root } = dirs.fresh();
       const { target: stage, identity } = await crashAtBoundary(root.path, {
         phase: "claim-staging",
-        boundary: mode === "unproved" ? "before-open" : "before-owner-sync",
-        occurrence: mode === "unproved" ? 4 : 1,
+        boundary:
+          mode === "empty"
+            ? "after-mkdir"
+            : ["pre-open", "partial"].includes(mode)
+              ? "before-open"
+              : "before-owner-sync",
+        occurrence: mode === "partial" ? 4 : 1,
       });
-      const stagePath = mode === "unproved" ? dirname(dirname(stage)) : stage;
+      const claims = join(root.path, ".cw-claims");
+      const stagePath = findCacheEntry(claims, /^\.cw-stage-building-\d+\.[a-f0-9]{32}$/);
       assert.equal(statSync(stage, { bigint: true }).ino.toString(), identity.ino);
-      const [owner] = readdirSync(stagePath);
-      const slot = join(stagePath, owner, ".cw-next");
+      const owner = basename(stagePath).replace(".cw-stage-building-", ".cw-owner-");
+      const slot = join(claims, owner, ".cw-next");
       const saved = join(root.path, "saved-slot");
       let foreign;
       let synced = false;
@@ -284,7 +243,7 @@ export function testPartialClaimStages(dirs) {
         withBoardArtTransaction(
           root,
           () => {
-            assert.equal(mode, "owned");
+            assert.notEqual(mode, "substituted");
             assert.equal(synced, true);
             assert.equal(existsSync(stagePath), false);
           },
@@ -302,7 +261,7 @@ export function testPartialClaimStages(dirs) {
             },
           },
         );
-      if (mode === "owned") await recover();
+      if (mode !== "substituted") await recover();
       else {
         await assert.rejects(recover(), { reason: "storage" });
         await assert.rejects(recover(), { reason: "storage" });
@@ -344,17 +303,17 @@ export function testPreOpenClaimIdentity(dirs) {
   });
 }
 
-/** @param {string} rootPath @param {boolean} [initial] */
-export async function crashDuringIntentPublication(rootPath, initial = false) {
+/** @param {string} rootPath @param {string} boundary */
+export async function crashDuringIntentPublication(rootPath, boundary) {
   const { target: stage, identity } = await crashAtBoundary(rootPath, {
     phase: "intent-publication",
-    boundary: initial ? "after-initial-create" : "after-stage-create",
+    boundary,
     occurrence: 1,
     action: { type: "replace", target: "unpublished.bin", bytesBase64: Buffer.from("payload").toString("base64") },
   });
   const original = statSync(stage, { bigint: true }).ino;
   assert.equal(original.toString(), identity.ino);
-  const owner = initial ? dirname(stage).split(".cw-owner-").at(-1) : stage.split(".cw-intent-stage-")[1];
+  const owner = stage.split(/(?:\.cw-owner-|\.cw-intent-stage-)/).at(-1);
   return { stage, original, owner: owner.split(".").slice(0, 2).join(".") };
 }
 
@@ -394,4 +353,48 @@ export function assertRetainedRelease(root, owner) {
     (name) => name === `.cw-owner-${owner}` || name.startsWith(`.cw-retired-${owner}.`),
   );
   assert.ok(retained && existsSync(join(claims, retained, ".cw-released")));
+}
+
+/** Locate the data unit for the current phase in a disposable fixture. */
+export function replacementEvidence(root, phase) {
+  const stage = readdirSync(root).find((name) => name.startsWith(".cw-intent-stage-"));
+  if (!stage) return undefined;
+  const unit = join(root, stage);
+  if (!phase) return unit;
+  const entries = readdirSync(unit);
+  const latest = [
+    "replacement-active",
+    "replacement-retiring",
+    ".cw-replacement-cleanup.applied",
+    ".cw-replacement-cleanup.unapplied",
+    ".cw-replacement-cleanup.done",
+  ].findLast((name) => entries.some((entry) => entry.startsWith(`.cw-phase.${name}.`)));
+  return latest === phase ? unit : undefined;
+}
+
+/** @param {ReturnType<typeof useBoardCacheDirs>} dirs */
+export function testNativeCallbackPromise(dirs) {
+  test("a pending native callback promise retains the claim with an overridden then", async () => {
+    const { withBoardArtTransaction } = await import("../board-art-cache-transaction.mjs");
+    const { root } = dirs.fresh();
+    const entered = deferred();
+    const result = deferred();
+    const value = {};
+    const pending = result.promise.then(() => value);
+    Object.defineProperty(pending, Promise.prototype.then.name, { get: () => assert.fail("native await read then") });
+    const first = withBoardArtTransaction(root, () => {
+      entered.resolve();
+      return pending;
+    });
+    void first.catch(() => {});
+    await entered.promise;
+    try {
+      await assert.rejects(withBoardArtTransaction(root, assert.fail, { timeoutMs: 40 }), {
+        reason: "transaction-timeout",
+      });
+    } finally {
+      result.resolve();
+    }
+    assert.equal(await first, value);
+  });
 }

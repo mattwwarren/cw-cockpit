@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { lstat, mkdir, rename, rmdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { types } from "node:util";
 import {
   acquireClaim,
   checkAcquisitionDeadline,
@@ -11,6 +12,7 @@ import {
   readAnchorRecord,
   releaseClaim,
   retiredOwnerPath,
+  retireOwner,
   verifyClaim,
   verifyDirectory,
 } from "./board-art-cache-claims.mjs";
@@ -29,13 +31,8 @@ import {
   verifyParentPath,
 } from "./board-art-cache-fs.mjs";
 import { discoverEvidence } from "./board-art-cache-intent.mjs";
-import {
-  discardDeadClaimStages,
-  finishRetiredOwner,
-  reconcileBoardArt,
-  retireOwner,
-} from "./board-art-cache-recovery.mjs";
-import { optionalDirectory } from "./board-art-cache-root.mjs";
+import { discardDeadClaimStages, finishRetiredOwner, reconcileBoardArt } from "./board-art-cache-recovery.mjs";
+import { optionalDirectory, RETIRED_CLAIM_RECORD } from "./board-art-cache-root.mjs";
 import { errCode } from "./errors.mjs";
 
 /** @type {AsyncLocalStorage<Set<string>>} */
@@ -80,12 +77,12 @@ function admitMutation(tx, work) {
   });
 }
 
-/** Anchor the reconciled owner before retiring older claim lineage. @param {import("./board-art-cache-fs.mjs").ParentHandle} origin @param {any} claim @param {TransactionOptions['testHooks']} hooks */
-async function compactClaimHistory(origin, claim, hooks) {
+/** Anchor the reconciled owner before retiring older claim lineage. @param {import("./board-art-cache-fs.mjs").ParentHandle} origin @param {any} claim @param {TransactionOptions['testHooks']} hooks @param {()=>void} checkDeadline */
+async function compactClaimHistory(origin, claim, hooks, checkDeadline) {
   await verifyParentPath(origin);
   const claimsRoot = `${origin.path}/.cw-claims`;
   const requireNoEvidence = async () => {
-    if (await discoverEvidence(origin))
+    if (await discoverEvidence(origin, checkDeadline))
       throw cacheError("storage", "replacement evidence reappeared during compaction");
   };
   const owner = await verifyClaim(claim.path, claim);
@@ -130,38 +127,28 @@ async function compactClaimHistory(origin, claim, hooks) {
     const match = /^\.cw-retired-anchor\.\d{20}\.(0|[1-9]\d{0,39})\.(0|[1-9]\d{0,39})$/.exec(name);
     if (match) await finishRetiredAnchor(claimsRoot, `${claimsRoot}/${name}`, { dev: match[1], ino: match[2] });
   }
-  for (const old of claim.lineage) {
-    const stage = `${claimsRoot}/.cw-staged-anchor.${old.pid}.${old.token}`;
-    try {
-      const identity = identityOf(await lstat(stage, { bigint: true }));
-      await finishRetiredAnchor(claimsRoot, stage, identity);
-    } catch (error) {
-      if (errCode(error) !== "ENOENT") throw error;
-    }
-    await finishRetiredOwner(claimsRoot, await retireOwner(claimsRoot, old.path, old), requireNoEvidence, hooks);
-  }
-  // A crash after publishing the new anchor can leave ancestors outside the
-  // current traversal. Verified releases can be compacted after recovery too.
+  const records = names.filter((name) => name.startsWith(RETIRED_CLAIM_RECORD));
+  const checkpointed = new Set(
+    records.map((name) => {
+      const [pid, token] = name.slice(RETIRED_CLAIM_RECORD.length).split(".");
+      return `.cw-owner-${pid}.${token}`;
+    }),
+  );
+  if (records.length !== checkpointed.size) throw cacheError("storage", "duplicate claim retirement records");
+  for (const name of records) await finishRetiredOwner(claimsRoot, join(claimsRoot, name), requireNoEvidence, hooks);
+  // The new anchor excludes previous owners before any in-place removal.
   for (const name of names) {
-    const path = `${claimsRoot}/${name}`;
-    if (/^\.cw-retired-\d+\.[a-f0-9]{32}\.[0-9]{1,40}\.[0-9]{1,40}$/.test(name))
-      await finishRetiredOwner(claimsRoot, path, requireNoEvidence, hooks);
     const match = /^\.cw-owner-(\d+)\.([a-f0-9]{32})$/.exec(name);
-    if (!match || path === claim.path || claim.lineage.some((/** @type {any} */ old) => old.path === path)) continue;
-    try {
-      await lstat(`${path}/.cw-released`);
-    } catch (error) {
-      if (errCode(error) === "ENOENT") continue;
-      throw error;
-    }
-    const old = {
-      path,
-      pid: Number(match[1]),
-      token: match[2],
-      identity: identityOf(await lstat(path, { bigint: true })),
-    };
-    if (await confirmRelease(old))
-      await finishRetiredOwner(claimsRoot, await retireOwner(claimsRoot, path, old), requireNoEvidence, hooks);
+    const path = join(claimsRoot, name);
+    if (!match || path === claim.path || checkpointed.has(name)) continue;
+    if (!(await optionalDirectory(join(path, ".cw-released")))) continue;
+    const old = { path, pid: Number(match[1]), token: match[2], identity: await existingDirectory(path) };
+    if (!(await confirmRelease(old))) continue;
+    const stage = `${claimsRoot}/.cw-staged-anchor.${old.pid}.${old.token}`;
+    const identity = await optionalDirectory(stage);
+    if (identity) await finishRetiredAnchor(claimsRoot, stage, identity);
+    const proof = await retireOwner(claimsRoot, path, old, hooks);
+    await finishRetiredOwner(claimsRoot, proof, requireNoEvidence, hooks);
   }
   await requireNoEvidence();
 }
@@ -304,6 +291,7 @@ export async function withBoardArtTransaction(root, callback, options = {}) {
       active: true,
       claim,
       testHooks: options.testHooks,
+      checkDeadline: () => checkAcquisitionDeadline(deadline),
       operations: [],
       closes,
       admit: (/** @type {(index:number)=>Promise<any>} */ work) => admit(tx, work),
@@ -327,14 +315,16 @@ export async function withBoardArtTransaction(root, callback, options = {}) {
       await cacheBoundary(options.testHooks, "transaction", "before-reconciliation", root.path, claim.identity);
       await reconcileBoardArt(tx);
       checkAcquisitionDeadline(deadline);
-      await compactClaimHistory(origin, claim, options.testHooks);
+      await compactClaimHistory(origin, claim, options.testHooks, tx.checkDeadline);
       await checkRoot();
       checkAcquisitionDeadline(deadline);
-      const result = contexts.run(new Set([...(contexts.getStore() ?? []), root.path]), () => {
-        const value = callback(tx);
-        const then = value?.then;
-        if (value instanceof Promise) return { pending: value };
-        if (typeof then === "function") {
+      const result = await contexts.run(new Set([...(contexts.getStore() ?? []), root.path]), async () => {
+        try {
+          const value = callback(tx);
+          if (types.isPromise(value)) return { value: await value };
+          const then = value?.then;
+          if (typeof then !== "function") return { value };
+          // Capture a foreign thenable's continuation once in this async context.
           const pending = new Promise((resolve, reject) => {
             void Promise.resolve()
               .then(() => {
@@ -342,12 +332,12 @@ export async function withBoardArtTransaction(root, callback, options = {}) {
               })
               .catch(reject);
           });
-          return { pending };
+          return { value: await pending };
+        } finally {
+          tx.active = false;
         }
-        tx.active = false;
-        return { value };
       });
-      callbackValue = "pending" in result ? await result.pending : result.value;
+      callbackValue = result.value;
     } catch (error) {
       callbackFailed = true;
       callbackError = error;

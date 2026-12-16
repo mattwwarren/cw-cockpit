@@ -61,11 +61,15 @@ Binding until contradicted by code at ticket hardening. Product direction change
 
 - **D-8 — Base distribution.** Home serves GET /v1/board/index.json with schema 1, revision and sorted files [{path,bytes,sha256}]. Revision is SHA-256 of UTF-8 lines “path TAB decimalBytes TAB lowercaseDigest LF” in ASCII path order. GET /v1/board/<revision>/<path> serves immutable indexed bytes only. Allow manifest.json, background.png, and each declared family’s metadata.json and 0.png through 3.png. Export a sanitized manifest and only generator_version, render_profile, stage_gaits and size_multiplier from sidecars. Hash those exact published bytes. Exclude provenance paths, prompts, client pins and display-case assets. Snapshot at server start. On version loss refresh index once.
 
-- **D-9 — Cache only.** Configure COCKPIT_ART_URL as a server-side HTTP(S) origin on a trusted network, disabled when unset. No embedded host, credentials, query, fragments, redirects, browser-supplied destinations, local pack option or shipped sprites. Fetch in Node with timeouts, bounded concurrency and deduplication. Under the OS user cache isolate origins and revisions, stage on the same volume, verify bytes, hashes, safe paths, PNG signature, dimensions and decode before promotion. Limit each response to 15 s, four transfers in flight and cache to 256 MiB per origin with LRU eviction of unpinned generations. Cap at 64 families, 1 MiB JSON, 4 MiB per PNG, 64 MiB per pack and 256 px per sprite edge with a separate 640×360 background. Reject packs above 20 million decoded pixels total. Decode lazily into a 64 MiB per-window bitmap budget including silhouettes, close evicted handles and decline additional art before exceeding the budget. Atomically switch complete generations, retain last good on failure and bound eviction. Serve sanitized resources through exact token- and host-checked API routes with realpath containment, explicit MIME and nosniff. Never widen /m or expose arbitrary files.
+- **D-9 — Disposable art cache.** Only Node reads COCKPIT_ART_URL. An unset or invalid trusted HTTP(S) origin disables art without I/O. Keep D-8 and the existing transport and validation limits. No credentials, query, fragments, redirects, browser-selected destinations, local packs or bundled sprites. Allow four transfers at once, 15 s per response, 64 families, 1 MiB JSON, 4 MiB PNG, 64 MiB per pack, 256 px sprite edges, a 640×360 background and 20 million decoded pixels per pack.
+
+  On demand, share one refresh promise per configured cache. Store ordinary files under a private OS user cache directory keyed by canonical origin hash. Derive blob names from validated SHA-256 digests. Write temporary siblings and rename. Publish index.json last after checking every descriptor, manifest, sidecar and PNG. A failed download leaves the last good index in place. Bound and validate offline reads, reject symlinks and escapes, and treat missing or corrupt files as cache misses. Keep the queue usable with silhouettes. Serve only verified indexed bytes through exact host- and token-checked routes with explicit MIME and nosniff. Never widen /m.
+
+  Clean up obsolete files opportunistically after successful refresh. Aim for 256 MiB per origin across base and minted art. Preserve current content and allow temporary overage or failed cleanup. A racing process can cause a miss. Refetch on later demand. No database, persistent locks, journals, reader registrations, disk reservations, background sweeper or cross-process recovery protocol. The server owns the originals. This policy supersedes earlier C2 storage plans, including #74, #78 and #81–83. Keep the browser bitmap limit at 64 MiB per window including silhouettes, decode lazily and release unused handles.
 
 - **D-10 — Live art.** Only for fresh active identities while visible and configured. Node derives the 16 lowercase hex alias from the first eight bytes of SHA-256 of UTF-8 client:ticketId. Select the profile using those bytes as unsigned big-endian modulo ordered defaults, with integer precision. Send only alias and allowlisted profile. POST /mint/<alias>?profile=<profile> returns 200 already settled (check state for ready versus failed), 202 accepted, 400 invalid or 503 full. GET /family/<alias>/status reports queued, minting, ready or failed and nullable reason. GET /family/<alias>/{metadata.json,0.png…3.png} serves finished assets only. No network in draw. No regeneration of committed art or service calls in tests.
 
-- **D-11 — Swap.** A separate deterministic ArtBook is the only additional history for live art. Download completion only stages a fully decoded candidate. At the next eligible Evolved with an actual EVOLVE pose, bind outgoing and incoming families to that transition identity and destination render tier. Switch under whiteout, retain through hold and reveal. Never swap on arrival, hatch, devolution, repeat paint or an already-running flash. Reduced motion commits at that same event without a flash. Keep departure art through exit, then prune. Pin a base revision for a board lifetime to avoid background changes. Apply the same family selection to idle, static and posed draws.
+- **D-11 — Swap.** A separate deterministic ArtBook is the only additional history for live art. Download completion only stages a fully decoded candidate. At the next eligible Evolved with an actual EVOLVE pose, bind outgoing and incoming families to that transition identity and destination render tier. Switch under whiteout, retain through hold and reveal. Never swap on arrival, hatch, devolution, repeat paint or an already-running flash. Reduced motion commits at that same event without a flash. Keep departure art through exit, then prune. Keep the selected base revision stable in the open pane. Retain decoded art within budget and use silhouettes for missing bytes until reopen. This requires no disk pin. Apply the same family selection to idle, static and posed draws.
 
 - **D-12 — Ownership.** C1 is an external dependency tracked here for the milestone. Route implementation and PR exclusively to agentic-dev-squad in a separate checkout. Never enqueue C1 against cockpit. Use only the home portion of December 7 Task 6 and its server checks plus D-8. No pygame client tasks, generator redesign, committed art regeneration, cw changes, panel deletion, manifest cleanup or visualizer retirement in this sprint.
 
@@ -115,11 +119,11 @@ Binding until contradicted by code at ticket hardening. Product direction change
 - **Wave:** 0
 - **Sprint:** 1
 - **Depends on:** none
-- **Context:** Implement strict root Node modules with injected transport, private cache and a thin API adapter. Keep server.mjs within budget.
+- **Context:** Reuse #73 transport and validation. Implement the file cache in #79 and a thin API adapter in #75. Keep server.mjs within budget.
 - **Scope:** D-8, D-9
 - **Acceptance:**
-  - Test disabled and invalid origins, cold start, warm offline use, origin switch, interrupted update, corrupt content, concurrent readers and bounded cleanup with temp roots.
-  - Reject escapes, symlinks outside root, malformed lists, bad MIME, oversized content and unauthorized requests. Verify a shared digest vector with C1. Document configuration and recovery. Wire behind server.mjs host/token checks via a separate root handler (393 lines in server.mjs before this work).
+  - Test disabled and invalid origins, cold start, warm offline use, origin switch, interrupted update, concurrent demand, corrupt or missing files and best-effort cleanup with temp roots.
+  - Reject escapes, symlinks outside root, malformed lists, bad MIME, oversized content and unauthorized requests. Verify a shared digest vector with C1. Document configuration and recovery. Wire behind server.mjs host/token checks via a separate root handler.
   - Validate four ordered board forms, known gait keys and finite family scale in [0.75,1.25]. Missing legacy values mean static and 1.0. Reject incompatible current metadata.
 
 ### A2 — Port board rules, layout, waiting and legends
@@ -158,7 +162,7 @@ Binding until contradicted by code at ticket hardening. Product direction change
 - **Scope:** D-4, D-9, D-10
 - **Acceptance:**
   - Test exact alias and profile vectors, request privacy, per-alias single flight, timeouts, capped backoff on 503 and transport loss, terminal failures and no retries on invalid requests.
-  - Expire leases on hide, close or lost heartbeat. Ignore departed and wrong-origin deliveries. Publish only after all four PNGs and metadata validate. Prove offline cache reuse and eviction without removing in-use files.
+  - Expire leases on hide, close or lost heartbeat. Ignore departed and wrong-origin deliveries. Publish only after all four PNGs and metadata validate. Prove offline reuse and keep already decoded frames usable through disk cleanup.
 
 ### A3 — Port moments and replay complete transitions without a display
 
@@ -268,6 +272,12 @@ Binding until contradicted by code at ticket hardening. Product direction change
 ### Decisions
 
 D-1 through D-12 above are binding. The operator chose retirement after parity, a singleton pane, downloaded cache only, a configurable home server and useful orchestrator linkage. Selection before attach, manual links for missing ownership, environment configuration and keeping the existing panel during evaluation are technical choices.
+
+### Footprint review after #88
+
+- Ordinary terminals should pay no board rendering cost. At 3454951, public/features/board.js prepares the pane at startup and redraws on hidden updates. In B4, initialize on restore or first reveal and defer hidden DOM and canvas work. Preserve freshness and selection on resume.
+- cw-board.mjs currently projects terminal history onto every shared poll. In B5, measure the closed-board response with a large completed history. Keep the existing shared poll, omit board-only payload when unused and rebase on gaps. Preserve the rail and evidence for observed departures. Avoid another timer or cw process.
+- The unmerged #81 branch added 2,789 production lines before serving a single image. Keep C2 small enough to review as one cache module and a separate route adapter. Revisit the design if it starts to require storage infrastructure.
 
 ### Rejected approaches
 

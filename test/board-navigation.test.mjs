@@ -52,7 +52,7 @@ test("role target needs fresh tasks, peek, and sessions from the same accepted b
       },
     ],
   };
-  const poll = { latest: { board, generatedAt: 139, receivedAt: 500 }, outcome: { status: "success" } };
+  const poll = { latest: { board, generatedAt: 139, requestStartedAt: 500 }, outcome: { status: "success" } };
   const key = JSON.stringify(["67", "alpha"]);
   assert.equal(boardRefreshProblem(poll, 500), null);
   assert.equal(verifiedRoleTarget(poll, key, "worker", 500).bindingId, "b1");
@@ -69,10 +69,24 @@ test("activation reports stale board sources separately from failed reads", () =
     roster: { state: "paired", stale: false, publishedAt: 100 },
     sources: { tasks: source, peek: source, sessions: source },
   };
-  const poll = { latest: { board, generatedAt: 100, receivedAt: 500 }, outcome: { status: "success" } };
+  const poll = { latest: { board, generatedAt: 100, requestStartedAt: 500 }, outcome: { status: "success" } };
   assert.equal(boardRefreshProblem(poll, 530), null);
   assert.equal(boardRefreshProblem({ ...poll, outcome: { status: "failure" } }, 530), "unavailable");
   board.sources.sessions = { ...source, stale: true };
   assert.equal(boardRefreshProblem(poll, 530), "stale");
+  assert.equal(boardRefreshProblem(poll, 540), "stale");
+});
+
+test("the request duration counts toward expiry before a snapshot is delivered", () => {
+  const source = { ok: true, stale: false, dataAt: 90, settledAt: 100 };
+  const board = {
+    maxAgeMs: 50,
+    roster: { state: "paired", stale: false, publishedAt: 100 },
+    sources: { tasks: source, peek: source, sessions: source },
+  };
+  const poll = {
+    latest: { board, generatedAt: 100, requestStartedAt: 500 },
+    outcome: { status: "success" },
+  };
   assert.equal(boardRefreshProblem(poll, 540), "stale");
 });

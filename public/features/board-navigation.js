@@ -3,15 +3,22 @@ import { boardRefreshProblem, splitPlacement, verifiedRoleTarget } from "../lib/
 import { AGENT_MATCH, agentMatch } from "../lib/claude-agent.js";
 import {
   BOARD_ACTION_EVENT,
+  BOARD_MANUAL_ACTION,
   BOARD_MANUAL_CHANGED_EVENT,
   BOARD_SELECT_EVENT,
   PANE_CONNECTION_EVENT,
   PANE_DISPOSED_EVENT,
+  WORK_TAB_DEACTIVATED_EVENT,
 } from "../lib/events.js";
 import { KIND_CLAUDE, KIND_TMUX, POLL_STATUS } from "../lib/kinds.js";
-import { leavesOf, paneKey } from "../lib/layout.js";
+import { leavesOf } from "../lib/layout.js";
 import { renderBoardList } from "./board-list.js";
-import { manualLinks, setTicketActionStatus } from "./board-ticket-actions.js";
+import {
+  currentAgentMatch,
+  manualLinks,
+  setTicketActionStatus,
+  verifiedPaneAvailability,
+} from "./board-ticket-actions.js";
 import { showActionMenu } from "./menu.js";
 import { createPane, focusPane } from "./panes.js";
 import {
@@ -116,7 +123,7 @@ async function openVerified(pane, token) {
     );
   setTicketActionStatus(pane, key, `Checking the ${roleLabel} session…`);
   const [boardRead, agentsRead] = await Promise.all([refreshBoardNow(), refreshAgentsNow()]);
-  let waited = boardRead;
+  let waited;
   let current;
   let refreshProblem;
   for (;;) {
@@ -126,17 +133,16 @@ async function openVerified(pane, token) {
       continue;
     }
     const now = performance.now();
+    const latest = boardVerdict(state.boardPoll, initial, now);
     const deliberate = boardVerdict(boardRead.accepted ? boardRead.poll : null, initial, now);
-    const rejoined =
-      waited === boardRead ? deliberate : boardVerdict(waited.accepted ? waited.poll : null, initial, now);
-    const waitedProblem = deliberate.problem ?? rejoined.problem;
-    if (!waitedProblem && needsWaitedBoardRead(waited)) {
+    const rejoined = waited && boardVerdict(waited.accepted ? waited.poll : null, initial, now);
+    refreshProblem = latest.problem ?? deliberate.problem ?? rejoined?.problem;
+    // Rejoin the shared feed after the daemon settles, and after any overlapping ordinary board read.
+    if (!refreshProblem && (!waited || needsWaitedBoardRead(waited))) {
       waited = await refreshBoardNow();
       continue;
     }
     // Both request sets are empty. Check the published evidence and navigate in this turn.
-    const latest = boardVerdict(state.boardPoll, initial, now);
-    refreshProblem = latest.problem ?? waitedProblem;
     current = latest.target;
     break;
   }
@@ -147,18 +153,13 @@ async function openVerified(pane, token) {
       key,
       refreshProblem === "changed" ? changed : boardRefreshMessages[refreshProblem],
     );
-  if (
-    !agentsRead.accepted ||
-    agentsRead.outcome.status !== POLL_STATUS.SUCCESS ||
-    !state.agentsOk ||
-    state.agentPoll.status !== POLL_STATUS.SUCCESS
-  )
+  const verdict = currentAgentMatch(current);
+  if (!agentsRead.accepted || agentsRead.outcome.status !== POLL_STATUS.SUCCESS || !verdict)
     return setTicketActionStatus(
       pane,
       key,
       "The Claude session list is unavailable. Wait for it to recover, then try again.",
     );
-  const verdict = agentMatch(state.agents, current.surfaceRef, current.expectedSessionId);
   const deliberate = agentMatch(agentsRead.agents, current.surfaceRef, current.expectedSessionId);
   if (verdict.state !== AGENT_MATCH.LIVE || deliberate.state !== AGENT_MATCH.LIVE) {
     const problem = verdict.state !== AGENT_MATCH.LIVE ? verdict.state : deliberate.state;
@@ -172,24 +173,9 @@ async function openVerified(pane, token) {
             : `The ${roleLabel} session is unavailable to open. Check again after sessions update.`;
     return setTicketActionStatus(pane, key, message);
   }
-  const existing = state.panes.get(paneKey(KIND_CLAUDE, current.surfaceRef));
+  const { existing, message } = verifiedPaneAvailability(current);
+  if (message) return setTicketActionStatus(pane, key, message);
   if (existing) {
-    const tabLabel = existing.tab?.label.textContent;
-    const view = tabLabel && tabLabel !== existing.label ? `${tabLabel} · ${existing.label}` : existing.label;
-    if (!isWorkPane(existing) || existing.expectedSessionId !== current.expectedSessionId)
-      return setTicketActionStatus(
-        pane,
-        key,
-        `${view} is using this session reference. Close that pane, then try again.`,
-      );
-    if (existing.ws?.readyState === WebSocket.CONNECTING)
-      return setTicketActionStatus(pane, key, `${view} is connecting. Wait for it to finish, then try again.`);
-    if (existing.mounted && existing.ws?.readyState !== WebSocket.OPEN)
-      return setTicketActionStatus(
-        pane,
-        key,
-        `${view} is disconnected. Use its banner to reattach, or close that pane and try again.`,
-      );
     setTicketActionStatus(pane, key, "");
     focusExistingPane(existing);
     return;
@@ -230,13 +216,14 @@ export function initBoardNavigation(pane) {
     if (owner !== pane || !isCurrentSelection(pane, key)) return;
     const client = selectedClient(pane);
     if (!client) return;
-    if (role === "link" || role === "link-change") return linkPicker(pane, key, client, button);
-    if (role === "unlink") {
+    if (role === BOARD_MANUAL_ACTION.LINK || role === BOARD_MANUAL_ACTION.CHANGE)
+      return linkPicker(pane, key, client, button);
+    if (role === BOARD_MANUAL_ACTION.UNLINK) {
       manualLinks.delete(client);
       window.dispatchEvent(new CustomEvent(BOARD_MANUAL_CHANGED_EVENT, { detail: { pane } }));
       return pane.rowNodes.get(key)?.button.focus({ preventScroll: true });
     }
-    if (role === "manual-open") {
+    if (role === BOARD_MANUAL_ACTION.OPEN) {
       const linked = manualLinks.get(client)?.pane;
       if (canFocusManualPane(linked) && focusExistingPane(linked)) return;
       setTicketActionStatus(pane, key, "That pane is no longer available. Choose another open work pane.");
@@ -249,24 +236,35 @@ export function initBoardNavigation(pane) {
       if (pane.actionToken === token) pane.actionToken = null;
     });
   };
-  const disposed = (event) => {
-    for (const [client, linked] of manualLinks) if (linked.pane === event.detail?.pane) manualLinks.delete(client);
-    renderBoardList(pane);
+  const deactivate = (event) => {
+    if (event.detail?.tab !== pane.tab || !pane.actionToken) return;
+    const { key } = pane.actionToken;
+    pane.actionToken = null;
+    setTicketActionStatus(pane, key, "");
   };
   const manualChanged = () => renderBoardList(pane);
   const connectionChanged = (event) => {
-    if (manualLinks.get(selectedClient(pane))?.pane === event.detail?.pane) renderBoardList(pane);
+    const changed = event.detail?.pane;
+    const parent = pane.rowNodes.get(pane.selected)?.ticket?.links?.targets?.parent;
+    if (
+      changed &&
+      (manualLinks.get(selectedClient(pane))?.pane === changed ||
+        (changed.kind === KIND_CLAUDE && parent?.surfaceRef === changed.sid))
+    )
+      renderBoardList(pane);
   };
   window.addEventListener(BOARD_SELECT_EVENT, select);
   window.addEventListener(BOARD_ACTION_EVENT, action);
-  window.addEventListener(PANE_DISPOSED_EVENT, disposed);
+  window.addEventListener(PANE_DISPOSED_EVENT, manualChanged);
   window.addEventListener(PANE_CONNECTION_EVENT, connectionChanged);
   window.addEventListener(BOARD_MANUAL_CHANGED_EVENT, manualChanged);
+  window.addEventListener(WORK_TAB_DEACTIVATED_EVENT, deactivate);
   return () => {
     window.removeEventListener(BOARD_SELECT_EVENT, select);
     window.removeEventListener(BOARD_ACTION_EVENT, action);
-    window.removeEventListener(PANE_DISPOSED_EVENT, disposed);
+    window.removeEventListener(PANE_DISPOSED_EVENT, manualChanged);
     window.removeEventListener(PANE_CONNECTION_EVENT, connectionChanged);
     window.removeEventListener(BOARD_MANUAL_CHANGED_EVENT, manualChanged);
+    window.removeEventListener(WORK_TAB_DEACTIVATED_EVENT, deactivate);
   };
 }

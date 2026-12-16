@@ -270,11 +270,13 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   (`test/e2e/board-pane.e2e.mjs`, `test/e2e/board-list.e2e.mjs`).
 - Ticket selection shows session actions without attaching. Verified Open requires its own refresh results
   and the latest board and Claude observations to confirm the same full session identity. It waits for
-  overlapping refreshes before focusing or placing a pane. A split is offered only when both sides retain
+  overlapping refreshes before focusing or placing a pane. Switching tabs cancels a pending Open.
+  A split is offered only when both sides retain
   at least 360 CSS px (`test/e2e/board-navigation.e2e.mjs`).
 - Open focuses an existing matching pane across tabs, including a saved background pane whose first attach
   still needs an identity check. Unknown or changed identity under a reused short reference blocks navigation.
-  Manual orchestrator links are window-local focus shortcuts per client. They survive ticket changes and
+  Link orchestrator is available when the verified target cannot be opened. Manual orchestrator links are
+  window-local focus shortcuts per client. They survive ticket changes and
   target the same mounted, connected pane, including beside the board. Close, replacement, and reload clear them
   (`test/e2e/board-manual-link.e2e.mjs`).
 - An identity-bound pre-open rejection keeps the pane and offers reattach to the original full

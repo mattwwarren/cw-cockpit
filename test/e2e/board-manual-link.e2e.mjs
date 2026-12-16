@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { board, ticket } from "../board-fixtures.mjs";
 import { assertAccessible } from "./axe.mjs";
 import { countRequests } from "./board-kit.mjs";
-import { navigationCwResponse } from "./board-navigation-kit.mjs";
+import { claudeStub, navigationAgents, navigationCwResponse } from "./board-navigation-kit.mjs";
 import { openShell, until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 import { paneInfo } from "./pane-kit.mjs";
@@ -167,6 +167,38 @@ test("a manual link follows a moved pane and clears when that pane is replaced",
       "pane disposal clears the manual link",
       async () => (await details.locator(".board-manual-label").count()) === 0,
     );
+  } finally {
+    await c.close();
+  }
+});
+
+test("a linked pane closed while the board is closed cannot leave a shortcut or link its replacement", async () => {
+  const agents = navigationAgents("11111111");
+  const c = await launchCockpit({ stubs: { claude: claudeStub(agents) } });
+  await c.page.route("**/api/cw*", (route) => route.fulfill({ json: navigationCwResponse() }));
+  await c.page.route("**/api/agents*", (route) => route.fulfill({ json: agents }));
+  const rail = c.page.locator("#list .row[data-attach='11111111']");
+  const boardPane = c.page.locator(".squad-board");
+  const row = boardPane.getByRole("button", { name: /alpha.*Ticket 67/ });
+  const link = boardPane.getByRole("button", { name: "Link orchestrator", exact: true });
+  try {
+    await c.page.locator("#cockpit > summary").click();
+    await rail.click();
+    await until("Claude connects", async () => (await paneInfo(c, "11111111")).wsOpen);
+    await c.page.keyboard.press("Control+Shift+O");
+    await row.click();
+    await link.click();
+    await c.page.getByRole("menuitem").first().click();
+    await c.page.keyboard.press("Control+Shift+O");
+    await boardPane.getByText(/Linked by you:/).waitFor();
+    await boardPane.getByRole("button", { name: "Close Squad board" }).click();
+    await c.page.locator(".tabview.active .pane").getByRole("button", { name: "close pane" }).click();
+    await rail.click();
+    await until("the replacement connects under the same key", async () => (await paneInfo(c, "11111111")).wsOpen);
+    await c.page.keyboard.press("Control+Shift+O");
+    if ((await row.getAttribute("aria-expanded")) === "false") await row.click();
+    assert.equal(await boardPane.getByText(/Linked by you:/).count(), 0);
+    assert.equal(await link.isVisible(), true);
   } finally {
     await c.close();
   }

@@ -11,7 +11,7 @@ export const splitPlacement = (width, divider, minimum) =>
 /** Classify the last accepted board evidence before reporting an activation failure. */
 export function boardRefreshProblem(boardPoll, now = performance.now()) {
   if (boardPoll?.outcome?.status !== POLL_STATUS.SUCCESS) return "unavailable";
-  const { board, generatedAt, receivedAt } = boardPoll.latest ?? {};
+  const { board, generatedAt, requestStartedAt } = boardPoll.latest ?? {};
   if (!board) return "unavailable";
   const sources = [board.sources?.tasks, board.sources?.peek, board.sources?.sessions];
   if (sources.some((source) => source?.ok !== true)) return "unavailable";
@@ -20,12 +20,14 @@ export function boardRefreshProblem(boardPoll, now = performance.now()) {
     !isAuthoritativeBoard(board, boardPoll.outcome) ||
     !sources.every(isFreshSource) ||
     !Number.isFinite(generatedAt) ||
-    !Number.isFinite(receivedAt) ||
+    !Number.isFinite(requestStartedAt) ||
     !Number.isFinite(board.maxAgeMs) ||
     sources.some((source) => source.settledAt < source.dataAt || generatedAt < source.dataAt)
   )
     return "unavailable";
-  const elapsed = Math.max(0, now - receivedAt);
+  // The server generated this response after the request started. Charging the
+  // full elapsed time also covers delivery and parsing without using the client wall clock.
+  const elapsed = Math.max(0, now - requestStartedAt);
   return sources.some((source) => generatedAt - source.dataAt + elapsed >= board.maxAgeMs) ? "stale" : null;
 }
 

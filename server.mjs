@@ -72,21 +72,14 @@ function tokenOk(candidate) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-// One `claude agents --json` at a time, result shared for 2s: the cockpit
-// polls, and each call spawns a process we do not want to stack up.
-const agentsReader = createSystemAgentsReader();
-/** @param {{ fresh?: boolean, afterStart?: boolean }} [options] */
-const listAgents = (options) => agentsReader.list(options);
-
-// cw enrichment. Each cw call is a ~0.5s Python process, so the feed is
-// demand-driven and shared by every viewer: one process per source per
-// interval, and none at all while nobody is looking.
+const { list: listAgents } = createSystemAgentsReader();
+// All viewers share the demand-driven feed.
 const cwFeed = createFeed({
   run: runCw,
   intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,
   ...cwFeedConfig(),
 });
-
+let cwReadOrdinal = 0;
 /**
  * @param {ServerResponse} res
  * @param {number} status
@@ -273,8 +266,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === "/api/agents") {
     try {
-      const agents = await listAgents({ fresh: url.searchParams.get("fresh") === "1" });
-      return sendJson(res, 200, agents);
+      return sendJson(res, 200, await listAgents({ fresh: url.searchParams.get("fresh") === "1" }));
     } catch (e) {
       return sendJson(res, 502, { error: errMessage(e) });
     }
@@ -282,8 +274,16 @@ const server = createServer(async (req, res) => {
   if (await handleLauncherApi(req, res, url)) return;
   if (await filesApi(req, res, url)) return;
   if (url.pathname === "/api/cw") {
+    const wait = url.searchParams.get("wait") === "1";
+    cwReadOrdinal++;
     try {
-      return sendJson(res, 200, await cwFeed.get({ wait: url.searchParams.get("wait") === "1" }));
+      let ordinal, snapshot;
+      // Another viewer can start new source refreshes while this read is waiting.
+      do {
+        ordinal = cwReadOrdinal;
+        snapshot = await cwFeed.get({ wait });
+      } while (wait && ordinal !== cwReadOrdinal);
+      return sendJson(res, 200, snapshot);
     } catch (e) {
       return sendJson(res, 502, { error: errMessage(e) });
     }

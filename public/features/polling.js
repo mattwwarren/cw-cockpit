@@ -58,6 +58,7 @@ async function pollAgentsRead(path) {
 
 async function pollCwRead(path) {
   const requestOrdinal = ++nextCwOrdinal;
+  const requestStartedAt = performance.now();
   let settlement;
   try {
     settlement = { requestOrdinal, body: await getJson(path) };
@@ -71,7 +72,7 @@ async function pollCwRead(path) {
   if (boardPoll.latest && boardPoll.latest !== previousLatest) {
     const generatedAt = Date.parse(cwSlice.cw.generatedAt);
     boardPoll.latest.generatedAt = Number.isFinite(generatedAt) ? generatedAt : null;
-    boardPoll.latest.receivedAt = performance.now();
+    boardPoll.latest.requestStartedAt = requestStartedAt;
   }
   state.cw = cwSlice.cw;
   state.cwPoll = cwSlice.cwPoll;

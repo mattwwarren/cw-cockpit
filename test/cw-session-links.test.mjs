@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { createFeed } from "../cw_feed.mjs";
 import { createBoard } from "../cw-board.mjs";
 import { resolveSessionLinks } from "../cw-session-links.mjs";
+import { pickPort } from "../ports.mjs";
 import { fakeRun, makeAttemptGates } from "./cw-captures.mjs";
 import { makeLinkCandidates } from "./cw-link-fixtures.mjs";
+import { killProcess, tailOf } from "./e2e/display.mjs";
+import { sleep, until } from "./e2e/flows.mjs";
+import { makeTempHome } from "./e2e/temp-home.mjs";
 
 const candidate = () => makeLinkCandidates();
 const resolve = (input) =>
@@ -126,6 +133,73 @@ test("cache completion handles publish positive links without a view read", asyn
   assert.equal(ticket.links.state, "verified");
   assert.ok(ticket.links.targets.worker.bindingId);
   assert.ok(ticket.links.targets.parent.bindingId);
+});
+
+test("a waited HTTP read drains the Peek refresh started by another viewer", async (t) => {
+  const { tasks, peek, sessions } = candidate();
+  const cw = `#!/bin/sh
+fixture_dir="$(dirname "$0")/.."
+case "$*" in
+  "dev-queue tasks --json") echo '${JSON.stringify(tasks)}' ;;
+  "dev-queue status --json") echo '{}' ;;
+  "session list --json")
+    : > "$fixture_dir/sessions-held"
+    while [ -d "$fixture_dir" ] && [ ! -f "$fixture_dir/release-sessions" ]; do sleep 0.05; done
+    echo '${JSON.stringify(sessions)}' ;;
+  "queue peek --json")
+    if [ -f "$fixture_dir/first-peek" ]; then
+      : > "$fixture_dir/peek-held"
+      while [ -d "$fixture_dir" ] && [ ! -f "$fixture_dir/release-peek" ]; do sleep 0.05; done
+      echo '[]'
+    else
+      : > "$fixture_dir/first-peek"
+      echo '${JSON.stringify(peek)}'
+    fi ;;
+  *) exit 2 ;;
+esac
+`;
+  const home = makeTempHome({ stubs: { cw } });
+  const gate = (file) => join(home.dir, file);
+  const port = await pickPort(0);
+  const server = spawn(process.execPath, ["server.mjs"], {
+    env: {
+      ...process.env,
+      PORT: String(port),
+      COCKPIT_HOST: "127.0.0.1",
+      COCKPIT_TOKEN: "test",
+      COCKPIT_CONFIG: home.config,
+      COCKPIT_SERVER_CONFIG: home.servers,
+      COCKPIT_CW_INTERVAL_S: "5",
+      PATH: `${home.stubs}${delimiter}${process.env.PATH}`,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(async () => {
+    writeFileSync(gate("release-sessions"), "");
+    writeFileSync(gate("release-peek"), "");
+    await killProcess(server);
+    rmSync(home.dir, { recursive: true, force: true });
+  });
+  const output = tailOf(server);
+  await until("the isolated cw server starts", () => output().includes("cw-cockpit listening:"));
+  const url = `http://127.0.0.1:${port}/api/cw?t=test`;
+  const pending = fetch(`${url}&wait=1`, { signal: AbortSignal.timeout(15_000) }).then(async (response) => {
+    assert.equal(response.status, 200);
+    return response.json();
+  });
+  void pending.catch(() => {});
+  await until("the first request holds Sessions", () => existsSync(gate("sessions-held")));
+  await until("the first Peek call finishes", () => existsSync(gate("first-peek")));
+  await sleep(5050);
+  const ordinary = await fetch(url).then((response) => response.json());
+  await until("the second viewer starts a held Peek refresh", () => existsSync(gate("peek-held")));
+  writeFileSync(gate("release-sessions"), "");
+  const settledEarly = await Promise.race([pending.then(() => true), sleep(400).then(() => false)]);
+  assert.equal(settledEarly, false, "the waited read is still pending on the other viewer's Peek");
+  writeFileSync(gate("release-peek"), "");
+  const result = await pending;
+  assert.ok(result.board.sources.peek.settledAt > ordinary.board.sources.peek.settledAt);
+  assert.equal(result.board.clients[0].tickets[0].links.targets.parent, null);
 });
 
 test("roster A to B to A rotates bindings at publications without intermediate reads", async () => {

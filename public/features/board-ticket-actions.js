@@ -1,13 +1,41 @@
 import { el } from "../core/dom.js";
 import { state } from "../core/state.js";
+import { verifiedRoleTarget } from "../lib/board/navigation.js";
 import { AGENT_MATCH, agentMatch } from "../lib/claude-agent.js";
-import { BOARD_ACTION_EVENT } from "../lib/events.js";
+import { BOARD_ACTION_EVENT, BOARD_MANUAL_ACTION, PANE_DISPOSED_EVENT } from "../lib/events.js";
+import { KIND_CLAUDE, POLL_STATUS } from "../lib/kinds.js";
+import { paneKey } from "../lib/layout.js";
+import { isWorkPane } from "./tabs.js";
 
 const roles = [
   ["parent", "orchestrator"],
   ["worker", "worker"],
 ];
 export const manualLinks = new Map();
+window.addEventListener(PANE_DISPOSED_EVENT, (event) => {
+  if (!(event instanceof CustomEvent)) return;
+  for (const [client, linked] of manualLinks) if (linked.pane === event.detail?.pane) manualLinks.delete(client);
+});
+
+export function currentAgentMatch(target) {
+  return state.agentsOk && state.agentPoll.status === POLL_STATUS.SUCCESS
+    ? agentMatch(state.agents, target.surfaceRef, target.expectedSessionId)
+    : null;
+}
+
+export function verifiedPaneAvailability(target) {
+  const existing = state.panes.get(paneKey(KIND_CLAUDE, target.surfaceRef));
+  if (!existing) return {};
+  const tabLabel = existing.tab?.label.textContent;
+  const view = tabLabel && tabLabel !== existing.label ? `${tabLabel} · ${existing.label}` : existing.label;
+  if (!isWorkPane(existing) || existing.expectedSessionId !== target.expectedSessionId)
+    return { message: `${view} is using this session reference. Close that pane, then try again.` };
+  if (existing.ws?.readyState === WebSocket.CONNECTING)
+    return { message: `${view} is connecting. Wait for it to finish, then try again.` };
+  if (existing.mounted && existing.ws?.readyState !== WebSocket.OPEN)
+    return { message: `${view} is disconnected. Use its banner to reattach, or close that pane and try again.` };
+  return { existing };
+}
 
 export function updateTicketActions(pane, row) {
   const { details } = row;
@@ -46,14 +74,11 @@ export function updateTicketActions(pane, row) {
     if (details.hidden) button.remove();
     else if (!button.isConnected) actions.value.insertBefore(button, actions.status);
   }
-  const parentTarget = links?.targets?.parent;
-  const parentIdentity = links?.current?.parent;
+  const parentTarget = details.hidden ? null : verifiedRoleTarget(state.boardPoll, row.key, "parent");
   const parentAvailable =
-    state.agentsOk &&
-    links?.stale === false &&
     parentTarget &&
-    parentIdentity &&
-    agentMatch(state.agents, parentTarget.surfaceRef, parentTarget.expectedSessionId).state === AGENT_MATCH.LIVE;
+    currentAgentMatch(parentTarget)?.state === AGENT_MATCH.LIVE &&
+    !verifiedPaneAvailability(parentTarget).message;
   if (!parentAvailable) {
     if (!actions.link) {
       actions.link = el("button", "board-session-action");
@@ -62,7 +87,7 @@ export function updateTicketActions(pane, row) {
       actions.link.addEventListener("click", () =>
         window.dispatchEvent(
           new CustomEvent(BOARD_ACTION_EVENT, {
-            detail: { key: row.key, role: "link", pane, button: actions.link },
+            detail: { key: row.key, role: BOARD_MANUAL_ACTION.LINK, pane, button: actions.link },
           }),
         ),
       );
@@ -79,7 +104,7 @@ export function updateTicketActions(pane, row) {
       actions.manualOpen.addEventListener("click", () =>
         window.dispatchEvent(
           new CustomEvent(BOARD_ACTION_EVENT, {
-            detail: { key: row.key, role: "manual-open", pane, button: actions.manualOpen },
+            detail: { key: row.key, role: BOARD_MANUAL_ACTION.OPEN, pane, button: actions.manualOpen },
           }),
         ),
       );
@@ -89,7 +114,7 @@ export function updateTicketActions(pane, row) {
       actions.change.addEventListener("click", () =>
         window.dispatchEvent(
           new CustomEvent(BOARD_ACTION_EVENT, {
-            detail: { key: row.key, role: "link-change", pane, button: actions.change },
+            detail: { key: row.key, role: BOARD_MANUAL_ACTION.CHANGE, pane, button: actions.change },
           }),
         ),
       );
@@ -99,7 +124,7 @@ export function updateTicketActions(pane, row) {
       actions.unlink.addEventListener("click", () =>
         window.dispatchEvent(
           new CustomEvent(BOARD_ACTION_EVENT, {
-            detail: { key: row.key, role: "unlink", pane, button: actions.unlink },
+            detail: { key: row.key, role: BOARD_MANUAL_ACTION.UNLINK, pane, button: actions.unlink },
           }),
         ),
       );

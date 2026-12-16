@@ -5,7 +5,7 @@ import test from "node:test";
 import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
 import { sha256 } from "../board-art-contract.mjs";
-import { useBoardCacheDirs } from "./board-cache-helpers.mjs";
+import { assertRetainedRelease, useBoardCacheDirs } from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
 
@@ -282,20 +282,22 @@ for (const boundary of ["before-open", "before-identity-read", "before-owner-syn
 
 test("an unpublished intent-shaped directory without ownership proof is preserved", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
-  const stage = join(root.path, ".cw-intent-stage-abcdef0123456789abcdef0123456789");
-  mkdirSync(stage, { mode: 0o700 });
-  const marker = join(stage, ".cw-intent-000-eyJ2ZXJzaW9uIjox");
-  mkdirSync(marker, { mode: 0o700 });
-  await withBoardArtTransaction(root, () => assert.ok(existsSync(marker)));
+  const owner = await withBoardArtTransaction(root, (tx) => `${tx.claim.pid}.${tx.claim.token}`);
+  for (const prefix of [".cw-intent-stage-", ".cw-intent-building-"]) {
+    const stage = join(root.path, `${prefix}malformed`);
+    const marker = join(stage, ".cw-intent-000-eyJ2ZXJzaW9uIjox");
+    mkdirSync(marker, { recursive: true, mode: 0o700 });
+    await assert.rejects(withBoardArtTransaction(root, assert.fail), { reason: "storage" });
+    assert.ok(existsSync(marker));
+    assertRetainedRelease(root.path, owner);
+    rmSync(stage, { recursive: true });
+  }
 });
 
 test("a reconciliation failure releases its published claim before returning", async () => {
   const { root } = dirs.fresh();
-  mkdirSync(root.path, { recursive: true, mode: 0o700 });
   const active = join(root.path, "replacement-active");
-  mkdirSync(active, { mode: 0o700 });
-  mkdirSync(join(active, "unexpected"), { mode: 0o700 });
+  mkdirSync(join(active, "unexpected"), { recursive: true, mode: 0o700 });
   let entered = false;
   await assert.rejects(
     withBoardArtTransaction(root, () => {

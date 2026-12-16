@@ -13,6 +13,7 @@ import { errCode } from "./errors.mjs";
 export const identityOf = (stat) => ({ dev: stat.dev.toString(), ino: stat.ino.toString() });
 /** @param {Identity|null|undefined} a @param {Identity|null|undefined} b */
 export const sameIdentity = (a, b) => !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+export const INITIAL_INTENT_STAGE = ".cw-intent-building-unit";
 
 /** @param {string} path @param {Identity} [expected] */
 export async function existingDirectory(path, expected) {
@@ -125,11 +126,13 @@ export async function directoryNames(path, limit) {
 /** @param {string} claimPath @param {Identity} expected @param {()=>Promise<void>|void} [beforeReadRelease] */
 export async function readOwner(claimPath, expected, beforeReadRelease) {
   await verifyDirectory(claimPath, expected);
-  const entries = await directoryNames(claimPath, 4);
+  const entries = await directoryNames(claimPath, 5);
   const owners = entries.filter((name) => /^\.cw-owner-(\d+)\.([a-f0-9]{32})$/.test(name));
   if (
     owners.length !== 1 ||
-    entries.some((name) => ![owners[0], ".cw-next", ".cw-released", ".cw-finalizing"].includes(name))
+    entries.some(
+      (name) => ![owners[0], ".cw-next", ".cw-released", ".cw-finalizing", INITIAL_INTENT_STAGE].includes(name),
+    )
   )
     throw cacheError("storage", "malformed transaction claim");
   const match = /^\.cw-owner-(\d+)\.([a-f0-9]{32})$/.exec(owners[0]);

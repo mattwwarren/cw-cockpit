@@ -30,6 +30,7 @@ import {
   finishCleanup,
   readBinding,
   readIntent,
+  readMarkers,
   retireIntent,
   scratchName,
 } from "./board-art-cache-intent.mjs";
@@ -50,6 +51,17 @@ export function matchesReplacementState(state, file) {
         sameIdentity(file.identity, state.identity) &&
         file.bytes.length === state.bytes &&
         sha256(file.bytes) === state.sha256;
+}
+
+/** @param {import('./board-art-cache-fs.mjs').ParentHandle} parent @param {Identity} identity @param {string} name @param {any} settled @param {string} scratch @param {number} limit */
+export async function verifyReplacementOutcome(parent, identity, name, settled, scratch, limit) {
+  if (
+    !sameIdentity(parent.identity, identity) ||
+    !matchesReplacementState(settled, await readCacheFile(parent, name, MAX_PACK_BYTES)) ||
+    (await readCacheFile(parent, scratch, limit)).status !== "missing" ||
+    !matchesReplacementState(settled, await readCacheFile(parent, name, MAX_PACK_BYTES))
+  )
+    throw cacheError("storage", "replacement outcome changed during retirement");
 }
 
 /** @param {any} tx @param {import('./board-art-cache-intent.mjs').Owner} owner */
@@ -108,7 +120,8 @@ export async function reconcileBoardArt(tx) {
     const unit = join(origin.path, location);
     const identity = identityOf(await lstat(unit, { bigint: true }));
     await verifyDirectory(unit, identity);
-    const intent = await readIntent(unit);
+    const markers = await readMarkers(unit, identity, location === "replacement-retiring");
+    const intent = await readIntent(unit, markers);
     const validOld =
       intent.old?.status === "missing" ||
       (intent.old?.status === "present" && validDigest(intent.old) && validIdentity(intent.old.identity));
@@ -133,7 +146,7 @@ export async function reconcileBoardArt(tx) {
     const owner = { pid: intent.pid, token: intent.token, identity: intent.claimIdentity };
     await authenticate(tx, owner);
     await syncCacheDirectory(unit, identity);
-    const binding = await readBinding(unit);
+    const binding = readBinding(markers);
     await verifyDirectory(unit, identity);
     const parts = intent.target.split("/");
     const name = parts.pop();
@@ -166,13 +179,10 @@ export async function reconcileBoardArt(tx) {
         });
       }
       await syncParent(parent, "replacement-target");
-      if (
-        !matchesReplacementState(settled, await readCacheFile(parent, name, MAX_PACK_BYTES)) ||
-        (await readCacheFile(parent, intent.scratch, intent.next.bytes)).status !== "missing" ||
-        (binding ? !sameIdentity(binding, await readBinding(unit)) : (await readBinding(unit)) !== null)
-      )
-        throw cacheError("storage", "replacement outcome changed during recovery");
-      await retireIntent(origin, location, identity, owner);
+      const verifyOutcome = () =>
+        verifyReplacementOutcome(parent, intent.parentIdentity, name, settled, intent.scratch, intent.next.bytes);
+      await verifyOutcome();
+      await retireIntent(origin, location, identity, owner, markers, verifyOutcome);
     } finally {
       await parent.close();
     }

@@ -13,8 +13,8 @@ import {
   validDataPath,
   verifyParentHandle,
 } from "./board-art-cache-fs.mjs";
-import { publishBinding, publishIntent, readBinding, retireIntent } from "./board-art-cache-intent.mjs";
-import { matchesReplacementState } from "./board-art-cache-recovery.mjs";
+import { publishBinding, publishIntent, readBinding, readMarkers, retireIntent } from "./board-art-cache-intent.mjs";
+import { matchesReplacementState, verifyReplacementOutcome } from "./board-art-cache-recovery.mjs";
 import { MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
 import { errCode } from "./errors.mjs";
 
@@ -70,7 +70,8 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
       old.status === "present"
         ? { status: "present", identity: old.identity, bytes: old.bytes.length, sha256: sha256(old.bytes) }
         : { status: "missing" };
-    const claim = await verifyClaim(tx.claim.path, tx.claim);
+    const claimPath = tx.claim.path;
+    const claim = await verifyClaim(claimPath, tx.claim);
     if (!matchesReplacementState(oldState, await readCacheFile(parent, name, MAX_PACK_BYTES)))
       throw cacheError("storage", "replacement target changed before intent");
     const scratch = `.cw-scratch-${randomBytes(12).toString("hex")}`;
@@ -88,7 +89,7 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     // A failed publication can leave a durable marker even when the call
     // rejects (for example, if the containing-directory sync fails).
     tx.mutationUncertain = true;
-    const unitIdentity = await publishIntent(tx.origin, intent, claim);
+    const { identity: unitIdentity, markers } = await publishIntent(tx.origin, intent, { ...claim, path: claimPath });
     const unit = join(tx.root.path, "replacement-active");
     await hit(tx, "intent", "after", target);
     const path = join(parent.path, scratch);
@@ -118,7 +119,7 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
         }
       };
       await verifyScratch();
-      await publishBinding(tx.origin, unitIdentity, scratchIdentity);
+      await publishBinding(tx.origin, unitIdentity, scratchIdentity, markers);
       await hit(tx, "scratch-binding", "after", target, scratchIdentity);
       await hit(tx, "partial-write", "before", target, scratchIdentity);
       await verifyScratch();
@@ -141,7 +142,7 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     const expected = { status: "present", identity: scratchIdentity, ...intent.next };
     await hit(tx, "target-rename", "before", target, scratchIdentity);
     await verifyDirectory(unit, unitIdentity);
-    const marker = await readBinding(unit);
+    const marker = readBinding(await readMarkers(unit, unitIdentity));
     if (
       !sameIdentity(marker, scratchIdentity) ||
       !matchesReplacementState(expected, await readCacheFile(parent, scratch, intent.next.bytes))
@@ -179,12 +180,10 @@ async function replaceSnapshot(tx, target, snapshot, options, index) {
     if (!matchesReplacementState(expected, await readCacheFile(parent, name, MAX_PACK_BYTES)))
       throw cacheError("storage", "replacement rename did not bind target");
     await syncParent(parent, "replacement-target");
-    if (
-      !matchesReplacementState(expected, await readCacheFile(parent, name, MAX_PACK_BYTES)) ||
-      (await readCacheFile(parent, scratch, intent.next.bytes)).status !== "missing"
-    )
-      throw cacheError("storage", "replacement outcome changed during sync");
-    await retireIntent(tx.origin, "replacement-active", unitIdentity, claim);
+    const verifyOutcome = () =>
+      verifyReplacementOutcome(parent, intent.parentIdentity, name, expected, scratch, intent.next.bytes);
+    await verifyOutcome();
+    await retireIntent(tx.origin, "replacement-active", unitIdentity, claim, markers, verifyOutcome);
     tx.mutationUncertain = false;
     return { status: "committed", peakBytes };
   } catch (error) {

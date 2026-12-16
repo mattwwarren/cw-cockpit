@@ -115,10 +115,11 @@ cause === finalizationError.
 replaceBoardArtFile(tx, path, bytes, { guard }) validates and snapshots its
 input synchronously before suspension. The guard receives only the numeric
 coexisting-byte peak (oldBytes + newBytes); false declines before intent
-publication. An unpublished intent stage records its exact originating claim
-and directory identity before marker creation. Recovery preserves stages
-without that proof. Intent is published before exclusive scratch creation. Scratch
-identity is bound before writing, and the staged file is synced and verified
+publication. The initial empty intent stage lives in the verified claim
+directory. It moves to an origin entry that records the exact originating
+claim and stage identity before marker creation. Recovery preserves malformed
+or unproved stages and blocks callback admission. Intent is published before
+exclusive scratch creation. Scratch identity is bound before writing, and the staged file is synced and verified
 against its recorded identity, length and digest before same-parent rename.
 The target parent is synced before evidence retirement. A failure
 may leave evidence for the next transaction to reconcile. Do not infer that a
@@ -129,12 +130,13 @@ uncertain, further caller mutations must wait for the next transaction.
 Reconciliation authenticates and settles replacement evidence before
 callback admission.
 
-Retirement moves the intact evidence unit to `replacement-retiring` and
-syncs the verified origin directory. Recovery authenticates that unit against
-the originating claim and reconfirms the settled target and scratch state
-before completing this checkpoint. A second rename and origin sync publish
-the identity-bound `.cw-replacement-cleanup.*` entry. Cleanup uses durable
-records of the original marker identities and retains them until every
+Before retirement, a durable checkpoint binds the complete set of intent
+and binding marker names and identities. Retirement moves the intact unit to
+`replacement-retiring` and syncs the verified origin directory. The writer
+or successor rechecks the marker set, target-parent identity, settled
+target, and scratch absence before moving the unit to the identity-bound
+`.cw-replacement-cleanup.*` entry. Cleanup verifies the checkpoint and
+original marker identities and retains the proof until every
 payload marker removal has been synced. Success requires syncing the original
 origin directory and rescanning all evidence locations, including unpublished
 intents. Compaction repeats this check before advancing the anchor and before

@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { boardArtRoot } from "../board-art-cache-root.mjs";
@@ -344,17 +344,17 @@ export function testPreOpenClaimIdentity(dirs) {
   });
 }
 
-/** @param {string} rootPath */
-export async function crashDuringIntentPublication(rootPath) {
+/** @param {string} rootPath @param {boolean} [initial] */
+export async function crashDuringIntentPublication(rootPath, initial = false) {
   const { target: stage, identity } = await crashAtBoundary(rootPath, {
     phase: "intent-publication",
-    boundary: "after-stage-create",
+    boundary: initial ? "after-initial-create" : "after-stage-create",
     occurrence: 1,
     action: { type: "replace", target: "unpublished.bin", bytesBase64: Buffer.from("payload").toString("base64") },
   });
   const original = statSync(stage, { bigint: true }).ino;
   assert.equal(original.toString(), identity.ino);
-  const [, owner] = stage.split(".cw-intent-stage-");
+  const owner = initial ? dirname(stage).split(".cw-owner-").at(-1) : stage.split(".cw-intent-stage-")[1];
   return { stage, original, owner: owner.split(".").slice(0, 2).join(".") };
 }
 
@@ -364,6 +364,24 @@ export function seedCacheFile(root, name, bytes) {
   const target = join(root, name);
   writeFileSync(target, bytes, { mode: 0o600 });
   return target;
+}
+
+/** @param {string} parent @param {RegExp} pattern */
+export function findCacheEntry(parent, pattern) {
+  const name = readdirSync(parent).find((entry) => pattern.test(entry));
+  assert.ok(name, `expected cache entry matching ${pattern}`);
+  return join(parent, name);
+}
+
+/** Replace an individual proof with one that names the substituted inode. @param {string} marker @param {string} saved */
+export function substituteCleanupProof(marker, saved) {
+  const unit = dirname(marker);
+  const name = basename(marker);
+  const proof = readdirSync(unit).find((entry) => entry.startsWith(".cw-p-") && entry.endsWith(`.${name}`));
+  assert.ok(proof);
+  renameSync(join(unit, proof), saved);
+  const { dev, ino } = statSync(marker, { bigint: true });
+  mkdirSync(join(unit, `.cw-p-${dev}.${ino}.${name}`), { mode: 0o700 });
 }
 
 /** @param {string} root @param {string} owner */

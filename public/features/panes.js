@@ -4,7 +4,7 @@ import { el, focusBody, icon, paneButton, reportError, serverDrawer, serverStart
 import { onMonoFontLate } from "../core/fonts.js";
 import { state } from "../core/state.js";
 import { dirOf } from "../core/workspace.js";
-import { PREVIEW_OPEN_EVENT, RESUME_REQUEST_EVENT } from "../lib/events.js";
+import { PANE_CONNECTION_EVENT, PANE_DISPOSED_EVENT, PREVIEW_OPEN_EVENT, RESUME_REQUEST_EVENT } from "../lib/events.js";
 import { createInputBuffer } from "../lib/input-buffer.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { clipboardWrite } from "../lib/osc52.js";
@@ -50,9 +50,8 @@ export function sendInput(pane, data) {
 function connect(pane) {
   const ws = new WebSocket(ptyUrl(pane));
   ws.binaryType = "arraybuffer";
-  // A reattach replaces the socket. Swap first, then close the old one; every listener
-  // ignores a socket that is no longer pane.ws, so the old socket's "close" cannot paint
-  // "connection closed" over the live session and two sockets never write into one terminal.
+  let opened = false;
+  // Swap before closing so stale socket callbacks cannot affect the replacement pane.
   const prev = pane.ws;
   pane.ws = ws;
   prev?.close();
@@ -62,8 +61,11 @@ function connect(pane) {
   // Keystrokes typed while this socket was connecting go out, in order, the moment it opens.
   ws.addEventListener("open", () => {
     if (pane.closed || pane.ws !== ws) return;
+    opened = true;
+    window.dispatchEvent(new CustomEvent(PANE_CONNECTION_EVENT, { detail: { pane, connected: true } }));
     // A gapped stream is dropped whole; the banner already told the operator input was lost.
     if (pane.input.overflowed) return pane.input.clear();
+    pane.banner.classList.remove("show");
     for (const data of pane.input.drain()) sendInput(pane, data);
   });
   ws.addEventListener("message", (ev) => {
@@ -84,11 +86,24 @@ function connect(pane) {
   });
   ws.addEventListener("close", () => {
     if (pane.ws !== ws) return;
-    pane.input.clear(); // a session that never opened does not get replayed input; the banner says so
-    if (!pane.closed && !pane.banner.classList.contains("show")) {
-      showBanner(pane, "connection closed. Tap here to reattach.");
-    }
+    connectionLost(pane, ws, opened);
   });
+  ws.addEventListener("error", () => connectionLost(pane, ws, opened));
+}
+
+function connectionLost(pane, ws, opened) {
+  if (pane.closed || pane.ws !== ws || pane.connectionFailureShown) return;
+  pane.connectionFailureShown = true;
+  pane.input.clear();
+  window.dispatchEvent(new CustomEvent(PANE_CONNECTION_EVENT, { detail: { pane, connected: false } }));
+  if (pane.ended || pane.serverExited || (!pane.expectedSessionId && pane.banner.classList.contains("show"))) return;
+  const text = pane.expectedSessionId
+    ? opened
+      ? "Claude connection closed. Select to reattach."
+      : "Could not connect to this Claude session. Select to reattach, or close this pane and reopen the session from the Squad board or rail."
+    : "connection closed. Tap here to reattach.";
+  showBanner(pane, text);
+  if (pane.el.contains(document.activeElement)) pane.banner.focus();
 }
 
 // The bundled face arrived after boot gave up waiting for it: terminals already open measured their
@@ -155,8 +170,8 @@ function previewLinkAt(term, pane, event) {
   return findPreviewLinks(line, pane.dir).find((link) => col >= link.start && col < link.end) ?? null;
 }
 
-/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string, ended?: object }} spec */
-export function createPane({ kind, id, label, dot, dir, ended }) {
+/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string, ended?: object, expectedSessionId?: string }} spec */
+export function createPane({ kind, id, label, dot, dir, ended, expectedSessionId }) {
   const key = paneKey(kind, id);
   const labelText = label ?? id;
   const root = el("div", "pane");
@@ -270,6 +285,8 @@ export function createPane({ kind, id, label, dot, dir, ended }) {
     mounted: false,
     closed: false,
   };
+  if (expectedSessionId)
+    Object.defineProperty(pane, "expectedSessionId", { value: expectedSessionId, enumerable: true });
   pane.node = { type: "leaf", pane, el: root, parent: null };
   state.panes.set(key, pane);
   // Ctrl/Cmd-click on a printed path to a previewable file opens it beside this pane. The click is
@@ -309,6 +326,7 @@ export function createPane({ kind, id, label, dot, dir, ended }) {
         if (restarted && !pane.closed) connect(pane);
       });
     } else connect(pane);
+    pane.connectionFailureShown = false;
   });
   closeBtn.addEventListener("click", () => removePane(pane));
   wireSplitButton(splitR, pane, "row");
@@ -352,6 +370,7 @@ export function disposePane(pane) {
     pane.term.dispose();
   }
   state.panes.delete(pane.key);
+  window.dispatchEvent(new CustomEvent(PANE_DISPOSED_EVENT, { detail: { pane } }));
 }
 
 // Detach one pane: close its socket, dispose its terminal, let the sibling

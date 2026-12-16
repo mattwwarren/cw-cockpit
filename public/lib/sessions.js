@@ -1,7 +1,8 @@
 // Pure helpers over `claude agents --json` rows and cw tickets. No DOM, no state.
 
-export const isAttachable = (a) => a?.kind === "background" && typeof a.id === "string";
-export const stateOf = (a) => a.state ?? a.status ?? "unknown";
+import { isAttachable, stateOf } from "./claude-agent.js";
+
+export { isAttachable, stateOf };
 // claude agents reports background sessions as working/blocked/done and
 // interactive ones as busy/idle; fold both vocabularies into one.
 export const dotClass = (a) => {

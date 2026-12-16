@@ -39,5 +39,6 @@ export async function postJson(path, payload) {
 export function ptyUrl(pane) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const dims = `rows=${pane.term.rows}&cols=${pane.term.cols}`;
-  return `${proto}://${location.host}/pty?kind=${pane.kind}&id=${encodeURIComponent(pane.sid)}&${dims}&${q}`;
+  const identity = pane.expectedSessionId ? `&expectedSessionId=${encodeURIComponent(pane.expectedSessionId)}` : "";
+  return `${proto}://${location.host}/pty?kind=${pane.kind}&id=${encodeURIComponent(pane.sid)}&${dims}${identity}&${q}`;
 }

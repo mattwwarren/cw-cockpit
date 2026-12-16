@@ -2,7 +2,9 @@
 import { el } from "../core/dom.js";
 import { conditionOf } from "../lib/board/evolution.js";
 import { isAuthoritativeBoard } from "../lib/board/list.js";
+import { BOARD_SELECT_EVENT, BOARD_TICKET_REMOVED_EVENT } from "../lib/events.js";
 import { ATTENTION, ticketAttention } from "../lib/kinds.js";
+import { updateTicketActions } from "./board-ticket-actions.js";
 
 const gateLabels = ["Client gate", "Lane cap", "Client tag", "Client details"];
 const ticketLabels = [
@@ -54,17 +56,16 @@ function rowFor(pane, key, gateOnly = false) {
   const button = el("button", "board-row");
   button.type = "button";
   button.dataset.boardKey = key;
-  const details = el("dl", "board-details");
+  const details = el("div", "board-details");
   details.id = `board-detail-${encodeURIComponent(key)}`;
   button.setAttribute("aria-controls", details.id);
+  const factsList = el("dl", "board-facts");
   const fields = (gateOnly ? gateFields : ticketFields).map((field) => el("span", `board-${field}`));
-  const facts = (gateOnly ? gateLabels : ticketLabels).map((label) => fact(label, details));
-  const refs = { item, button, details, fields, facts };
+  const facts = (gateOnly ? gateLabels : ticketLabels).map((label) => fact(label, factsList));
+  details.append(factsList);
+  const refs = { key, item, button, details, fields, facts };
   button.addEventListener("click", () => {
-    pane.selected = pane.selected === key ? null : key;
-    pane.setSelection(pane.selected);
-    renderBoardList(pane);
-    refs.button.focus();
+    window.dispatchEvent(new CustomEvent(BOARD_SELECT_EVENT, { detail: { key, pane } }));
   });
   button.append(...fields);
   item.append(button, details);
@@ -120,6 +121,7 @@ function updateRow(pane, { key, ticket, roles, stale }, gate) {
       ...gateValues(gate),
     ]);
   }
+  updateTicketActions(pane, refs);
   return refs.item;
 }
 
@@ -190,6 +192,7 @@ export function renderBoardList(pane) {
   for (const [key, row] of pane.rowNodes) {
     if (nextKeys.has(key)) continue;
     removed.push({ key, row });
+    window.dispatchEvent(new CustomEvent(BOARD_TICKET_REMOVED_EVENT, { detail: { key, pane } }));
     row.item.remove();
     pane.rowNodes.delete(key);
   }

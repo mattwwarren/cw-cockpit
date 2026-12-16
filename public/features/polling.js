@@ -15,6 +15,8 @@ import { updateTreeTerminalCounts } from "./tree.js";
 
 let nextAgentsOrdinal = 0;
 let nextCwOrdinal = 0;
+const pendingAgents = new Set();
+const pendingCw = new Set();
 let agentsSlice = {
   watermark: 0,
   agents: state.agents,
@@ -24,11 +26,11 @@ let agentsSlice = {
 };
 let cwSlice = { watermark: 0, cw: state.cw, boardPoll: state.boardPoll, cwPoll: state.cwPoll };
 
-async function pollAgents() {
+async function pollAgentsRead(path) {
   const requestOrdinal = ++nextAgentsOrdinal;
   let settlement;
   try {
-    settlement = { requestOrdinal, body: await getJson("/api/agents", { useResponseError: true }) };
+    settlement = { requestOrdinal, body: await getJson(path, { useResponseError: true }) };
   } catch (e) {
     settlement = { requestOrdinal, error: e.message || "agents unavailable" };
   }
@@ -51,16 +53,17 @@ async function pollAgents() {
   if (agentsSlice.tryRestore) tryRestore();
 }
 
-async function pollCw() {
+async function pollCwRead(path) {
   const requestOrdinal = ++nextCwOrdinal;
   let settlement;
   try {
-    settlement = { requestOrdinal, body: await getJson("/api/cw") };
+    settlement = { requestOrdinal, body: await getJson(path) };
   } catch (e) {
     settlement = { requestOrdinal, error: e.message || "cw unavailable" };
   }
   cwSlice = settleCwPoll(cwSlice, settlement, state.boardSelection);
   if (!cwSlice.renderRail) return;
+  if (cwSlice.boardPoll.latest) cwSlice.boardPoll.latest.receivedAt = performance.now();
   state.cw = cwSlice.cw;
   state.cwPoll = cwSlice.cwPoll;
   state.boardPoll = cwSlice.boardPoll;
@@ -75,6 +78,35 @@ async function pollCw() {
   }
   renderCwStatus();
   renderList();
+}
+
+function tracked(set, task) {
+  const request = task();
+  set.add(request);
+  return request.finally(() => set.delete(request));
+}
+
+function pollAgents(path = "/api/agents") {
+  return tracked(pendingAgents, () => pollAgentsRead(path));
+}
+function pollCw(path = "/api/cw") {
+  return tracked(pendingCw, () => pollCwRead(path));
+}
+
+export function refreshBoardNow() {
+  return pollCw("/api/cw?wait=1");
+}
+
+export function refreshAgentsNow() {
+  return pollAgents("/api/agents?fresh=1");
+}
+
+export async function waitForBoardRefreshes() {
+  while (pendingCw.size) await Promise.all([...pendingCw]);
+}
+
+export async function waitForAgentsRefreshes() {
+  while (pendingAgents.size) await Promise.all([...pendingAgents]);
 }
 
 export async function pollTerminals() {

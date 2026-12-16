@@ -158,8 +158,8 @@ export function closeTab(tab, keep = null) {
 
 // Every way of opening a session (rail, tree launch, + button) lands here.
 // A session already on screen gets its pane focused instead of a second attach.
-/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string }} spec */
-export function openSession({ kind, id, label, dot, dir }) {
+/** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string, expectedSessionId?: string }} spec */
+export function openSession({ kind, id, label, dot, dir, expectedSessionId }) {
   const existing = state.panes.get(paneKey(kind, id));
   if (existing?.server) {
     serverDrawer.open = true;
@@ -180,7 +180,23 @@ export function openSession({ kind, id, label, dot, dir }) {
     focusPane(existing);
     return existing;
   }
-  const pane = createPane({ kind, id, label, dot, dir });
+  const pane = createPane({ kind, id, label, dot, dir, expectedSessionId });
   activateTab(createTab(pane.node, pane));
   return pane;
+}
+
+/** Focus a mounted pane that already belongs to a live work tab; never creates or mounts a pane. */
+export function focusExistingPane(pane) {
+  if (
+    !pane ||
+    pane.closed ||
+    !pane.mounted ||
+    !pane.tab ||
+    !state.tabList.includes(pane.tab) ||
+    !leavesOf(pane.tab.root).includes(pane)
+  )
+    return false;
+  activateTab(pane.tab);
+  focusPane(pane);
+  return true;
 }

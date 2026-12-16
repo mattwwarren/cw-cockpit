@@ -11,8 +11,7 @@
 //  - session ids / names are validated before anything is spawned
 //  - launching and attaching terminals (shell access) is refused when bound to
 //    a non-loopback address unless COCKPIT_ALLOW_LAN_LAUNCH=1
-
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -20,6 +19,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { createSystemAgentsReader, verifyUpgradeIdentity } from "./claude-agents.mjs";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { cwFeedConfig } from "./cw-feed-config.mjs";
@@ -74,29 +74,9 @@ function tokenOk(candidate) {
 
 // One `claude agents --json` at a time, result shared for 2s: the cockpit
 // polls, and each call spawns a process we do not want to stack up.
-/** @type {{ at: number, value: unknown, inflight: Promise<unknown> | null }} */
-let agentsCache = { at: 0, value: null, inflight: null };
-/** @returns {Promise<unknown>} */
-function listAgents() {
-  const now = Date.now();
-  if (agentsCache.value && now - agentsCache.at < 2000) return Promise.resolve(agentsCache.value);
-  if (agentsCache.inflight) return agentsCache.inflight;
-  agentsCache.inflight = new Promise((resolve, reject) => {
-    execFile("claude", ["agents", "--json"], { timeout: 15000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
-      agentsCache.inflight = null;
-      if (err) return reject(err);
-      try {
-        /** @type {unknown} */
-        const parsed = JSON.parse(stdout);
-        agentsCache = { at: Date.now(), value: parsed, inflight: null };
-        resolve(parsed);
-      } catch (e) {
-        reject(e);
-      }
-    });
-  });
-  return agentsCache.inflight;
-}
+const agentsReader = createSystemAgentsReader();
+/** @param {{ fresh?: boolean, afterStart?: boolean }} [options] */
+const listAgents = (options) => agentsReader.list(options);
 
 // cw enrichment. Each cw call is a ~0.5s Python process, so the feed is
 // demand-driven and shared by every viewer: one process per source per
@@ -293,7 +273,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === "/api/agents") {
     try {
-      const agents = await listAgents();
+      const agents = await listAgents({ fresh: url.searchParams.get("fresh") === "1" });
       return sendJson(res, 200, agents);
     } catch (e) {
       return sendJson(res, 502, { error: errMessage(e) });
@@ -301,7 +281,13 @@ const server = createServer(async (req, res) => {
   }
   if (await handleLauncherApi(req, res, url)) return;
   if (await filesApi(req, res, url)) return;
-  if (url.pathname === "/api/cw") return sendJson(res, 200, await cwFeed.get());
+  if (url.pathname === "/api/cw") {
+    try {
+      return sendJson(res, 200, await cwFeed.get({ wait: url.searchParams.get("wait") === "1" }));
+    } catch (e) {
+      return sendJson(res, 502, { error: errMessage(e) });
+    }
+  }
   const entry = STATIC[url.pathname];
   if (!entry) {
     res.writeHead(404).end("not found");
@@ -321,7 +307,7 @@ const server = createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ noServer: true });
 
-server.on("upgrade", (req, socket, head) => {
+server.on("upgrade", async (req, socket, head) => {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
   const id = url.searchParams.get("id") ?? "";
   const kind = url.searchParams.get("kind") ?? "";
@@ -336,6 +322,25 @@ server.on("upgrade", (req, socket, head) => {
     !targetOk
   ) {
     socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  const expectedSessionId = url.searchParams.get("expectedSessionId");
+  if (kind !== "claude" && expectedSessionId !== null) {
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  const identityStatus = await verifyUpgradeIdentity(
+    /** @type {Pick<import("node:events").EventEmitter, "once" | "removeListener"> & { destroyed?: boolean }} */ (
+      socket
+    ),
+    id,
+    expectedSessionId,
+    listAgents,
+  );
+  if (identityStatus !== 0) {
+    if (identityStatus > 0 && !socket.destroyed) socket.write(`HTTP/1.1 ${identityStatus} Rejected\r\n\r\n`);
     socket.destroy();
     return;
   }
@@ -380,7 +385,7 @@ function attach(ws, kind, id, url) {
     resize: (rows, cols) => writeControl(`R ${rows} ${cols}\n`),
   });
   ws.on("message", input.onMessage);
-  // Closing the socket detaches; the Claude daemon (or tmux) keeps the session running.
+  // Closing the socket detaches; the daemon keeps the session running.
   const stop = () => {
     input.dispose();
     child.kill("SIGTERM");

@@ -2,7 +2,7 @@ import { diffSnapshots } from "./diff.js";
 import { layoutFrame } from "./layout.js";
 import { createLegendRoll } from "./legend.js";
 import { createMomentBook } from "./moment-book.js";
-import { adaptBoard, copyLinks, FRESHNESS } from "./snapshot.js";
+import { acceptGeneration, adaptBoard, CONNECTION, copyLinks, FRESHNESS, sameGeneration } from "./snapshot.js";
 import { createWaitLedger, validateTick, waitThreshold } from "./waiting.js";
 
 const RESULT_KIND = Object.freeze({
@@ -10,11 +10,6 @@ const RESULT_KIND = Object.freeze({
   TRANSITION: "transition",
   METADATA_ONLY: "metadata-only",
   IGNORED: "ignored",
-  DISCONNECTED: "disconnected",
-});
-const CONNECTION = Object.freeze({
-  LOADING: "loading",
-  CONNECTED: "connected",
   DISCONNECTED: "disconnected",
 });
 
@@ -49,16 +44,14 @@ function createStep({ now, threshold, validate = true }) {
     legends = createLegendRoll(),
     book = createMomentBook();
   let highOrdinal = null,
-    acceptedGeneration = null,
+    generationTracker = null,
     acceptedDisplay = null,
     transportError = null;
   /** @type {(typeof CONNECTION)[keyof typeof CONNECTION]} */
   let connection = CONNECTION.LOADING;
   let committed = null,
     committedPlacements = [],
-    broken = true,
-    activeInstance = null;
-  const supersededInstances = new Set();
+    broken = true;
   let projection = projectDisplay();
 
   function projectDisplay() {
@@ -113,31 +106,15 @@ function createStep({ now, threshold, validate = true }) {
     }
     const display = adaptBoard(input.board);
     const generation = display.generation;
-    const sameAcceptedGeneration =
-      acceptedGeneration?.instanceId === generation.instanceId && acceptedGeneration.sequence === generation.sequence;
-    if (supersededInstances.has(generation.instanceId))
-      return { kind: RESULT_KIND.IGNORED, frame: buildFrame(at), transition: null };
-    if (activeInstance && generation.instanceId !== activeInstance) supersededInstances.add(activeInstance);
-    activeInstance = generation.instanceId;
-    if (
-      acceptedGeneration &&
-      generation.instanceId === acceptedGeneration.instanceId &&
-      generation.sequence < acceptedGeneration.sequence
-    )
-      return { kind: RESULT_KIND.IGNORED, frame: buildFrame(at), transition: null };
+    const accepted = acceptGeneration(generationTracker, generation);
+    if (!accepted) return { kind: RESULT_KIND.IGNORED, frame: buildFrame(at), transition: null };
     connection = CONNECTION.CONNECTED;
     transportError = null;
-    acceptedGeneration = generation;
+    generationTracker = accepted.tracker;
     acceptedDisplay = freezeData(display);
     const fresh = display.freshness === FRESHNESS.FRESH;
     if (!fresh) broken = true;
-    if (
-      !fresh ||
-      sameAcceptedGeneration ||
-      (committed &&
-        generation.instanceId === committed.generation.instanceId &&
-        generation.sequence === committed.generation.sequence)
-    ) {
+    if (!fresh || accepted.repeated || sameGeneration(generation, committed?.generation)) {
       if (!fresh) book.clear();
       projection = projectDisplay();
       return { kind: RESULT_KIND.METADATA_ONLY, frame: buildFrame(at), transition: null };

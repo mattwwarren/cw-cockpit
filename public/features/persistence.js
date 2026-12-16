@@ -3,8 +3,9 @@ import { reportError } from "../core/dom.js";
 import { paneKindDef } from "../core/pane-kinds.js";
 import { state } from "../core/state.js";
 import { KEYS, store } from "../core/store.js";
-import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
-import { cleanSpec, leavesOf, paneKey, serializeNode, specLeaves } from "../lib/layout.js";
+import { LAYOUT_RESTORED_EVENT } from "../lib/events.js";
+import { isServerTerminal, KIND_BOARD, KIND_TMUX } from "../lib/kinds.js";
+import { cleanSpec, leavesOf, paneKey, pruneBoardSpecs, serializeNode, specLeaves } from "../lib/layout.js";
 import { dotClass, isAttachable } from "../lib/sessions.js";
 import { cleanTabName } from "../lib/tab-name.js";
 import { createPane, disposePane } from "./panes.js";
@@ -66,7 +67,7 @@ function buildSpec(spec) {
     const def = paneKindDef(spec.k);
     if (def) {
       // A registered kind restores itself (a preview has no session to look up).
-      if (state.panes.has(paneKey(spec.k, spec.id))) return null;
+      if (state.panes.has(paneKey(spec.k, spec.id)) && spec.k !== KIND_BOARD) return null;
       const pane = def.restore(spec);
       if (!pane) return null;
       built.push(pane);
@@ -93,7 +94,9 @@ function readSaved() {
     saved = null;
   }
   if (saved?.v !== 1 || !Array.isArray(saved.tabs)) return { active: -1, tabs: [] };
-  const tabs = saved.tabs.map((t) => ({ spec: cleanSpec(t?.root), focus: t?.focus, name: cleanTabName(t?.name) }));
+  const tabs = pruneBoardSpecs(
+    saved.tabs.map((t) => ({ spec: cleanSpec(t?.root), focus: t?.focus, name: cleanTabName(t?.name) })),
+  );
   return { active: saved.active, tabs };
 }
 
@@ -153,6 +156,10 @@ export function tryRestore() {
     restoreLayout(saved);
   } finally {
     state.restored = true;
-    refreshTabGroups();
+    try {
+      refreshTabGroups();
+    } finally {
+      window.dispatchEvent(new Event(LAYOUT_RESTORED_EVENT));
+    }
   }
 }

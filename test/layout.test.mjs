@@ -7,11 +7,41 @@ import {
   edgeSplit,
   leavesOf,
   paneKey,
+  pruneBoardSpecs,
   serializeNode,
   specLeaves,
   swapLeaves,
   unlinkLeaf,
 } from "../public/lib/layout.js";
+
+test("saved board pruning keeps the first valid leaf and collapses invalid branches", () => {
+  const board = (id) => ({ t: "p", k: "board", id, label: "Squad board" });
+  const terminal = { t: "p", k: "tmux", id: "shell", label: "shell" };
+  const parsed = [
+    { spec: cleanSpec({ t: "s", d: "row", r: 0.5, a: board(null), b: terminal }), focus: "shell" },
+    { spec: cleanSpec(board("main")), focus: "board:main" },
+    { spec: cleanSpec({ t: "s", d: "row", r: 0.5, a: board("main"), b: terminal }), focus: "shell" },
+  ];
+  assert.deepEqual(parsed[0].spec.a, { t: "p", k: "board", id: null, label: "Squad board" });
+  const pruned = pruneBoardSpecs(parsed);
+  assert.deepEqual(
+    pruned.map((tab) => tab.spec),
+    [terminal, board("main"), terminal],
+  );
+  assert.deepEqual(
+    pruned.map((tab) => tab.focus),
+    ["shell", "board:main", "shell"],
+  );
+});
+
+test("cleanSpec preserves malformed board leaves until board-specific pruning", () => {
+  for (const id of [undefined, "", 7, null, "other"]) {
+    const raw = { t: "s", d: "row", r: 0.5, a: { t: "p", k: "board", id }, b: { t: "p", k: "tmux", id: "ok" } };
+    const clean = cleanSpec(raw);
+    assert.ok(clean, `split retained for ${String(id)}`);
+    assert.deepEqual(pruneBoardSpecs([{ spec: clean }])[0].spec, { t: "p", k: "tmux", id: "ok", label: "ok" });
+  }
+});
 
 test("clampSplitRatio preserves interiors and clamps creation and restore ratios", () => {
   assert.equal(clampSplitRatio(0.42), 0.42);

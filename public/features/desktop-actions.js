@@ -3,9 +3,10 @@
 
 import { addTabBtn, isTreeCollapsed, reportError, serverDrawer, serverStart } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { DESKTOP_ACTION_EVENT, NOTE_NEW_EVENT } from "../lib/events.js";
+import { DESKTOP_ACTION_EVENT, NOTE_NEW_EVENT, SHOW_SQUAD_BOARD_EVENT } from "../lib/events.js";
 import { openConfigEditor } from "./config-editor/index.js";
 import { splitPane } from "./launch.js";
+import { closeMenu } from "./menu.js";
 import { removePane } from "./panes.js";
 import { selectServer, serverPanes } from "./servers.js";
 import { requestCloseTab } from "./tab-close.js";
@@ -51,6 +52,10 @@ export function runAppAction(id) {
       break;
     case "new-note":
       window.dispatchEvent(new Event(NOTE_NEW_EVENT));
+      break;
+    case "show-squad-board":
+      closeMenu(false);
+      window.dispatchEvent(new Event(SHOW_SQUAD_BOARD_EVENT));
       break;
     case "edit-launchers":
       openConfigEditor({ mode: "launchers" });

@@ -1,9 +1,10 @@
 import { isJsonObject } from "./errors.mjs";
+import { ATTENTION, RECOMMEND, RECOMMENDS, STAGES, TERMINAL_STATUSES, ticketAttention } from "./public/lib/kinds.js";
 
 /**
- * @typedef {"harden" | "plan" | "impl" | "review" | "finalize"} Stage
- * @typedef {"WAIT" | "PEEK" | "STOP"} Recommend
- * @typedef {"blocked" | "needs_you" | "fine"} Attention
+ * @typedef {(typeof STAGES)[number]} Stage
+ * @typedef {(typeof RECOMMENDS)[number]} Recommend
+ * @typedef {(typeof ATTENTION)[keyof typeof ATTENTION]} Attention
  * @typedef {"tasks" | "peek" | "status" | "sessions"} SourceName
  * @typedef {Record<string, unknown>} JsonObject  An untrusted cw JSON object: every field is `unknown` until read.
  */
@@ -16,11 +17,11 @@ import { isJsonObject } from "./errors.mjs";
  * @property {string} status
  * @property {Stage | null} stage
  * @property {Stage | null} stageHighWater
- * @property {number} attempts
+ * @property {number | null} attempts
  * @property {string | null} lane
  * @property {string | null} session
  * @property {boolean} live
- * @property {number} ageMin
+ * @property {number | null} ageMin
  * @property {number} idleMin
  * @property {Recommend} recommend
  * @property {string} reason
@@ -74,12 +75,6 @@ import { isJsonObject } from "./errors.mjs";
  * @property {Promise<void> | null} inflight
  */
 
-/** @type {Stage[]} */
-export const STAGES = ["harden", "plan", "impl", "review", "finalize"];
-/** @type {Set<string>} */
-const RECOMMENDS = new Set(["WAIT", "PEEK", "STOP"]);
-/** @type {Set<string>} */
-export const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 // skip_reason values meaning "nothing to do", not "I refuse to dispatch". A
 // whitelist, not a blacklist: an unrecognised reason must read as blocked.
 /** @type {Set<unknown>} */
@@ -97,7 +92,7 @@ const isStage = (raw) => typeof raw === "string" && STAGES.some((stage) => stage
  * @param {unknown} raw
  * @returns {raw is Recommend}
  */
-const isRecommend = (raw) => typeof raw === "string" && RECOMMENDS.has(raw);
+const isRecommend = (raw) => RECOMMENDS.some((value) => value === raw);
 
 /**
  * @param {unknown} raw
@@ -109,7 +104,7 @@ const stageOf = (raw) => (isStage(raw) ? raw : null);
  * @param {unknown} raw
  * @returns {Recommend}
  */
-const recommendOf = (raw) => (isRecommend(raw) ? raw : "WAIT");
+const recommendOf = (raw) => (isRecommend(raw) ? raw : RECOMMEND.WAIT);
 
 /** @param {unknown} raw */
 const numOr0 = (raw) => (typeof raw === "number" && Number.isFinite(raw) ? raw : 0);
@@ -129,7 +124,10 @@ const strOrNull = (raw) => (raw === null || raw === undefined ? null : String(ra
 export function intOrNull(raw) {
   if (typeof raw === "boolean") return null;
   if (typeof raw === "number") return Number.isFinite(raw) ? Math.trunc(raw) : null;
-  if (typeof raw === "string" && /^\s*[+-]?\d+\s*$/.test(raw)) return Number.parseInt(raw, 10);
+  if (typeof raw === "string" && /^\s*[+-]?\d+\s*$/.test(raw)) {
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
   return null;
 }
 
@@ -154,14 +152,14 @@ export function ticketFromTask(row, ticketId, client, status, peekRow) {
     status,
     stage: stageOf(row.stage),
     stageHighWater: stageOf(row.stage_high_water),
-    attempts: intOrNull(row.attempts) ?? 0,
+    attempts: intOrNull(row.attempts),
     lane: strOrNull(row.lane),
     // peek's session is the live one; the task's session_id may be a past one.
     session: strOrNull(peekRow?.session ?? row.session_id),
     live: Boolean(peekRow),
-    ageMin: peekRow ? numOr0(peekRow.age_min) : 0,
+    ageMin: peekRow && typeof peekRow.age_min === "number" && Number.isFinite(peekRow.age_min) ? peekRow.age_min : null,
     idleMin: peekRow ? numOr0(peekRow.idle_min) : 0,
-    recommend: peekRow ? recommendOf(peekRow.recommend) : "WAIT",
+    recommend: peekRow ? recommendOf(peekRow.recommend) : RECOMMEND.WAIT,
     reason: peekRow ? String(peekRow.reason ?? "") : "",
     // peek carries the flat string; the tasks row carries a whole object here.
     prState: peekRow ? strOrNull(peekRow.pr_state) : null,
@@ -181,11 +179,11 @@ export function ticketFromPeekOnly(row) {
     // sessions; `pipeline_stage` is the queue-side value on newer cw.
     stage: stageOf(row.pipeline_stage) ?? stageOf(row.stage),
     stageHighWater: stageOf(row.stage_high_water),
-    attempts: intOrNull(row.attempts) ?? 0,
+    attempts: intOrNull(row.attempts),
     lane: null,
     session: strOrNull(row.session),
     live: true,
-    ageMin: numOr0(row.age_min),
+    ageMin: typeof row.age_min === "number" && Number.isFinite(row.age_min) ? row.age_min : null,
     idleMin: numOr0(row.idle_min),
     recommend: recommendOf(row.recommend),
     reason: String(row.reason ?? ""),
@@ -248,11 +246,15 @@ export function parseSnapshot({ tasks = [], peek = [], status = {}, sessions = [
     // peek-only pass below would resurrect it.
     seen.add(key);
     const rowStatus = String(row.status || "pending");
-    if (TERMINAL_STATUSES.has(rowStatus)) continue;
-    tickets.push(ticketFromTask(row, ticketId, client, rowStatus, peekBy.get(key)));
+    if (TERMINAL_STATUSES.includes(rowStatus)) continue;
+    const ticket = ticketFromTask(row, ticketId, client, rowStatus, peekBy.get(key));
+    tickets.push({ ...ticket, attempts: ticket.attempts ?? 0, ageMin: ticket.ageMin ?? 0 });
   }
   for (const [key, row] of peekBy) {
-    if (!seen.has(key)) tickets.push(ticketFromPeekOnly(row));
+    if (!seen.has(key)) {
+      const ticket = ticketFromPeekOnly(row);
+      tickets.push({ ...ticket, attempts: ticket.attempts ?? 0, ageMin: ticket.ageMin ?? 0 });
+    }
   }
   for (const t of tickets) t.surface = t.session === null ? null : (surfaceBy.get(t.session) ?? null);
   const clients = isJsonObject(status)
@@ -282,11 +284,10 @@ function gateReason(client) {
  */
 export function attentionOf(client, tickets) {
   if (client) {
-    if (client.blockedBranch !== null || gateReason(client) !== null) return "blocked";
-    if (client.needsAttn > 0) return "needs_you";
+    if (client.blockedBranch !== null || gateReason(client) !== null) return ATTENTION.BLOCKED;
+    if (client.needsAttn > 0) return ATTENTION.NEEDS_YOU;
   }
-  if (tickets.some((t) => t.recommend === "STOP" || t.recommend === "PEEK")) return "needs_you";
-  return "fine";
+  return tickets.some((t) => ticketAttention(t) === ATTENTION.NEEDS_YOU) ? ATTENTION.NEEDS_YOU : ATTENTION.FINE;
 }
 
 /**
@@ -319,7 +320,7 @@ export function detailLines(client) {
 }
 
 /** @type {Record<Attention, number>} */
-const ATTENTION_RANK = { blocked: 0, needs_you: 1, fine: 2 };
+const ATTENTION_RANK = { [ATTENTION.BLOCKED]: 0, [ATTENTION.NEEDS_YOU]: 1, [ATTENTION.FINE]: 2 };
 
 // The clients that earn a row: every one with an active ticket, plus every one
 // that is notable. Tracks come from clients, not tickets, so a client cw
@@ -327,9 +328,10 @@ const ATTENTION_RANK = { blocked: 0, needs_you: 1, fine: 2 };
 /**
  * @template {Pick<Ticket, "ticketId" | "client" | "recommend">} T
  * @param {{ tickets: T[], clients: ClientStatus[] }} parsed
+ * @param {{board?: boolean}} [options]
  * @returns {{name: string, attention: Attention, laneCap: boolean, tag: string | null, detail: string[], tickets: T[]}[]}
  */
-export function buildView({ tickets, clients }) {
+export function buildView({ tickets, clients }, { board = false } = {}) {
   /** @type {Map<string, typeof tickets>} */
   const byClient = new Map();
   for (const t of tickets) {
@@ -343,7 +345,12 @@ export function buildView({ tickets, clients }) {
   const clientRows = new Map(clients.map((c) => [c.name, c]));
   const names = new Set(byClient.keys());
   for (const c of clients) {
-    if (attentionOf(c, byClient.get(c.name) ?? []) !== "fine") names.add(c.name);
+    const attention = board ? attentionOf(c, []) : attentionOf(c, byClient.get(c.name) ?? []);
+    if (
+      attention !== ATTENTION.FINE ||
+      (board && (c.skipReason === LANE_CAP_SKIP_REASON || shortTag(c) !== null || detailLines(c).length > 0))
+    )
+      names.add(c.name);
   }
   return [...names]
     .map((name) => {
@@ -351,9 +358,9 @@ export function buildView({ tickets, clients }) {
       const rows = byClient.get(name) ?? [];
       return {
         name,
-        attention: attentionOf(client, rows),
+        attention: board ? attentionOf(client, []) : attentionOf(client, rows),
         laneCap: client?.skipReason === LANE_CAP_SKIP_REASON,
-        tag: rows.length ? null : shortTag(client),
+        tag: board ? shortTag(client) : rows.length ? null : shortTag(client),
         detail: detailLines(client),
         tickets: rows,
       };

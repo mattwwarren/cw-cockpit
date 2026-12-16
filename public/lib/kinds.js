@@ -10,6 +10,32 @@ export const KIND_CLAUDE = "claude";
 export const KIND_PREVIEW = "preview";
 /** A scratch note: a markdown editor over one file in the notes folder, restored by file name. */
 export const KIND_NOTE = "note";
+export const KIND_BOARD = "board";
+export const BOARD_ID = "main";
+
+// Wire values shared by cw projection, HTTP validation and board rules.
+export const STAGES = Object.freeze(/** @type {const} */ (["harden", "plan", "impl", "review", "finalize"]));
+export const RECOMMEND = Object.freeze({ WAIT: "WAIT", PEEK: "PEEK", STOP: "STOP" });
+export const RECOMMENDS = Object.freeze(Object.values(RECOMMEND));
+export const ATTENTION = Object.freeze({ BLOCKED: "blocked", NEEDS_YOU: "needs_you", FINE: "fine" });
+export const ROSTER_STATE = Object.freeze({
+  EMPTY: "empty",
+  PROVISIONAL: "provisional",
+  RETAINED: "retained",
+  PAIRED: "paired",
+});
+export const COMPLETED = "completed";
+export const TERMINAL_STATUSES = Object.freeze([COMPLETED, "failed", "cancelled"]);
+// Producer binding IDs are allocated in this order.
+export const BOARD_ROLES = Object.freeze(/** @type {const} */ (["worker", "parent"]));
+
+export const POLL_STATUS = Object.freeze({ UNSETTLED: "unsettled", SUCCESS: "success", FAILURE: "failure" });
+/** @type {{status: (typeof POLL_STATUS)[keyof typeof POLL_STATUS], requestOrdinal: number | null, error: string | null}} */
+export const UNSETTLED_POLL = Object.freeze({ status: POLL_STATUS.UNSETTLED, requestOrdinal: null, error: null });
+
+/** @param {{recommend: string}} ticket */
+export const ticketAttention = ({ recommend }) =>
+  recommend === RECOMMEND.PEEK || recommend === RECOMMEND.STOP ? ATTENTION.NEEDS_YOU : ATTENTION.FINE;
 
 /** Preview API codes shared by the server handler and browser error text. */
 export const PREVIEW_CODES = Object.freeze({
@@ -24,7 +50,8 @@ export const PREVIEW_CODES = Object.freeze({
 });
 
 /** Every kind a saved layout may hold. @param {unknown} kind */
-export const isPaneKind = (kind) => [KIND_TMUX, KIND_CLAUDE, KIND_PREVIEW, KIND_NOTE].includes(String(kind));
+export const isPaneKind = (kind) =>
+  [KIND_TMUX, KIND_CLAUDE, KIND_PREVIEW, KIND_NOTE, KIND_BOARD].includes(String(kind));
 
 export const PURPOSE_SERVER = "server";
 export const PURPOSE_TERMINAL = "terminal";

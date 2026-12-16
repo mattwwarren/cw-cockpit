@@ -3,9 +3,21 @@ const token = new URLSearchParams(location.search).get("t") ?? "";
 export const q = `t=${encodeURIComponent(token)}`;
 
 /** GET `path` (which may already carry a query string) and return the parsed body; throws on a non-2xx. */
-export async function getJson(path) {
+export async function getJson(path, { useResponseError = false } = {}) {
   const r = await fetch(`${path}${path.includes("?") ? "&" : "?"}${q}`);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok) {
+    if (useResponseError) {
+      let responseMessage = null;
+      try {
+        const body = await r.json();
+        if (body && typeof body.error === "string" && body.error.trim()) responseMessage = body.error;
+      } catch {
+        /* Use the HTTP status when the error body is unreadable. */
+      }
+      if (responseMessage !== null) throw new Error(responseMessage);
+    }
+    throw new Error(`HTTP ${r.status}`);
+  }
   return r.json();
 }
 

@@ -1,7 +1,7 @@
 // Tabs: one bordered box per layout tree, and every way of opening a session into one.
-import { el, emptyEl, panesEl, serverDrawer, tabBox, tabsEl } from "../core/dom.js";
+import { addTabBtn, el, emptyEl, panesEl, serverDrawer, tabBox, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { isServerTerminal, KIND_CLAUDE, KIND_TMUX } from "../lib/kinds.js";
+import { isServerTerminal, KIND_BOARD, KIND_CLAUDE, KIND_TMUX } from "../lib/kinds.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { dotClass } from "../lib/sessions.js";
 import { gotoIndex, nextIndex } from "../lib/tab-order.js";
@@ -13,6 +13,7 @@ import { displayOrderTabs, expandGroup, refreshTabGroups, scrollTabIntoView, wor
 
 // Status dot for a pane, from the same lists the rail uses.
 function paneDot(pane) {
+  if (pane.kind === KIND_BOARD) return "";
   if (pane.kind === KIND_CLAUDE) {
     const a = state.agents.find((x) => x.id === pane.sid);
     return a && state.agentsOk ? dotClass(a) : "";
@@ -139,6 +140,7 @@ export function createTab(root, focus, name = null) {
  * @param {any} [keep]
  */
 export function closeTab(tab, keep = null) {
+  const closesBoard = leavesOf(tab.root).some((pane) => pane.kind === KIND_BOARD);
   for (const p of leavesOf(tab.root)) if (p !== keep) disposePane(p);
   tab.el.remove();
   tab.view.remove();
@@ -146,8 +148,11 @@ export function closeTab(tab, keep = null) {
   state.tabList.splice(i, 1);
   const moved = keep?.tab && keep.tab !== tab ? keep.tab : null;
   if (moved && state.activeTab !== moved) activateTab(moved);
-  else if (state.activeTab === tab) activateTab(state.tabList[Math.min(i, state.tabList.length - 1)] ?? null);
-  else saveLayout();
+  else if (state.activeTab === tab) {
+    const successor = state.tabList[Math.min(i, state.tabList.length - 1)] ?? null;
+    activateTab(successor);
+    if (closesBoard && !successor) addTabBtn.focus();
+  } else saveLayout();
   refreshTabGroups();
 }
 

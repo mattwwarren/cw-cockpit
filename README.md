@@ -434,6 +434,10 @@ process per source per interval (`COCKPIT_CW_INTERVAL_S`, default 20, min 5).
 Failed refreshes keep the last good data and mark the source; both ticket
 sources down is an outage, never an empty board.
 
+The board's waiting rules use `COCKPIT_CW_TICK_S` independently (positive
+finite seconds, default 30). Changing the shared HTTP polling interval does not
+change this ticket clock.
+
     pnpm test                 # unit tests on captured, redacted cw fixtures
     COCKPIT_LIVE=1 pnpm test  # also parse this machine's real cw output
     COCKPIT_SMOKE=1 COCKPIT_SHOT=/tmp/shot.png pnpm desktop   # window + screenshot

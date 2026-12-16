@@ -14,7 +14,7 @@
 // one process per source per interval.
 
 import { createBoard } from "./cw-board.mjs";
-import { buildView, parseSnapshot } from "./cw-projection.mjs";
+import { buildView, intOrNull, parseSnapshot } from "./cw-projection.mjs";
 import { errMessage, isJsonObject } from "./errors.mjs";
 
 export {
@@ -24,7 +24,6 @@ export {
   intOrNull,
   LANE_CAP_SKIP_REASON,
   parseSnapshot,
-  STAGES,
   shortTag,
 } from "./cw-projection.mjs";
 
@@ -34,13 +33,53 @@ export {
 /** @typedef {{version: number, view: ClientView[]}} ViewMemo */
 /** @typedef {{data: unknown, okAt: number | null, attemptAt: number, error: string | null, inflight: Promise<void> | null}} SourceState */
 
-/** @type {Record<SourceName, {args: string[], valid: (payload: unknown) => boolean}>} */
+/** @type {Record<SourceName, {args: string[]}>} */
 const SOURCES = {
-  tasks: { args: ["dev-queue", "tasks", "--json"], valid: Array.isArray },
-  peek: { args: ["queue", "peek", "--json"], valid: Array.isArray },
-  status: { args: ["dev-queue", "status", "--json"], valid: isJsonObject },
-  sessions: { args: ["session", "list", "--json"], valid: Array.isArray },
+  tasks: { args: ["dev-queue", "tasks", "--json"] },
+  peek: { args: ["queue", "peek", "--json"] },
+  status: { args: ["dev-queue", "status", "--json"] },
+  sessions: { args: ["session", "list", "--json"] },
 };
+
+/** @param {unknown} value */
+const usableKey = (value) =>
+  (typeof value === "string" && value.trim().length > 0 && !value.includes("\u0000")) ||
+  (typeof value === "number" && Number.isSafeInteger(value));
+
+/**
+ * @param {SourceName} name
+ * @param {unknown} value
+ */
+function sourceIssue(name, value) {
+  if (name === "tasks" || name === "peek") {
+    const idField = name === "tasks" ? "ticket_id" : "ticket";
+    if (!Array.isArray(value)) return `cw ${name}: expected array`;
+    for (const [index, row] of value.entries()) {
+      const path = `cw ${name}[${index}]`;
+      if (!isJsonObject(row)) return `${path}: expected object`;
+      if (!usableKey(row[idField])) return `${path}.${idField}: invalid ticket identity`;
+      if (typeof row.client !== "string" || !row.client.trim() || row.client.includes("\u0000"))
+        return `${path}.client: invalid client name`;
+      if (name === "tasks" && row.status != null && (typeof row.status !== "string" || !row.status.trim()))
+        return `${path}.status: expected nonempty string`;
+    }
+    return null;
+  }
+  if (name === "status") {
+    if (!isJsonObject(value)) return "cw status: expected object map";
+    for (const [key, row] of Object.entries(value)) {
+      const path = `cw status.${JSON.stringify(key)}`;
+      if (!key.trim() || !isJsonObject(row)) return `${path}: invalid client row`;
+      for (const field of ["skip_reason", "blocked_branch", "freshness_detail"])
+        if (row[field] != null && typeof row[field] !== "string") return `${path}.${field}: expected string`;
+      for (const field of ["pending", "needs_attn"])
+        if (row[field] != null && intOrNull(row[field]) === null) return `${path}.${field}: invalid count`;
+    }
+    return null;
+  }
+  if (name === "sessions" && !Array.isArray(value)) return "cw sessions: expected array";
+  return null;
+}
 
 // Sources store only valid data, so a non-array is the not-yet-fetched null.
 /**
@@ -56,14 +95,15 @@ const arrayOrEmpty = (data) => (Array.isArray(data) ? data : []);
  * @param {(args: string[]) => Promise<unknown>} deps.run
  * @param {() => number} [deps.now]
  * @param {number} [deps.intervalMs]
+ * @param {number} [deps.tickSeconds]
  */
-export function createFeed({ run, now = Date.now, intervalMs = 20_000 }) {
+export function createFeed({ run, now = Date.now, intervalMs = 20_000, tickSeconds = 30 }) {
   /** @returns {SourceState} */
   const freshState = () => ({ data: null, okAt: null, attemptAt: -Infinity, error: null, inflight: null });
   // Key order is load-bearing: snapshot() ages the first two (the ticket sources).
   /** @type {Record<SourceName, SourceState>} */
   const state = { tasks: freshState(), peek: freshState(), status: freshState(), sessions: freshState() };
-  const board = createBoard({ now, intervalMs });
+  const board = createBoard({ now, intervalMs, tickSeconds });
   /** @type {SourceName[]} */
   const sourceNames = ["tasks", "peek", "status", "sessions"];
   let version = 0;
@@ -85,8 +125,8 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000 }) {
         let error = null;
         try {
           data = await run(SOURCES[name].args);
-          if (!SOURCES[name].valid(data))
-            throw new Error(`unexpected payload shape from cw ${SOURCES[name].args.join(" ")}`);
+          const issue = sourceIssue(name, data);
+          if (issue) throw new Error(issue);
         } catch (err) {
           error = errMessage(err).slice(0, 300);
         }

@@ -1,19 +1,12 @@
-import {
-  buildView,
-  keyOf,
-  parseSnapshot,
-  TERMINAL_STATUSES,
-  ticketFromPeekOnly,
-  ticketFromTask,
-} from "./cw-projection.mjs";
+import { buildView, keyOf, parseSnapshot, ticketFromPeekOnly, ticketFromTask } from "./cw-projection.mjs";
 import { resolveSessionLinks } from "./cw-session-links.mjs";
+import { BOARD_ROLES, ROSTER_STATE, TERMINAL_STATUSES } from "./public/lib/kinds.js";
 
 /** @typedef {"tasks" | "peek" | "status" | "sessions"} SourceName */
 /** @typedef {Record<string, unknown>} JsonObject */
 /** @typedef {{ok: boolean, data: unknown, attemptAt: number, settledAt: number, okAt: number | null, error: string | null}} Outcome */
 /** @typedef {{ok: boolean, attemptAt: number | null, settledAt: number | null, okAt: number | null, dataAt: number | null, stale: boolean, error: string | null}} SourceMeta */
-/** @typedef {"worker" | "parent"} Role */
-/** @template T @typedef {{worker: T | null, parent: T | null}} RolePair */
+/** @template T @typedef {Record<(typeof BOARD_ROLES)[number], T | null>} RolePair */
 /** @typedef {{cwSessionId: unknown, label: string}} HistoricalIdentity */
 /** @typedef {{id: string, signature: string}} Binding */
 /** @typedef {{surfaceRef: string, expectedSessionId: string, binding: unknown[]}} RawTarget */
@@ -21,8 +14,8 @@ import { resolveSessionLinks } from "./cw-session-links.mjs";
 /** @typedef {{stale: boolean, state: string, current: RolePair<unknown>, historical: RolePair<HistoricalIdentity>, targets: RolePair<LinkTarget>}} BoardLinks */
 /** @typedef {import("./cw-projection.mjs").Ticket & {links: BoardLinks, taskBacked?: boolean}} BoardTicket */
 /** @typedef {{sequence: number, outcome: Outcome}} Settled */
-/** @typedef {{name: string, attention: "blocked" | "needs_you" | "fine", laneCap: boolean, tag: string | null, detail: string[], tickets: (Omit<import("./cw-projection.mjs").Ticket, "session" | "surface"> & {links: BoardLinks})[]}} BoardClientView */
-/** @typedef {{instanceId: string, sequence: number, roster: {state: string, publishedAt: number | null, stale: boolean}, maxAgeMs: number, sources: Record<SourceName, SourceMeta>, clients: BoardClientView[], terminalEvidence: {ticketId: string, client: string, status: string, disposition: string | null}[]}} BoardSnapshot */
+/** @typedef {{name: string, attention: import("./cw-projection.mjs").Attention, laneCap: boolean, tag: string | null, detail: string[], tickets: (Omit<import("./cw-projection.mjs").Ticket, "session" | "surface"> & {links: BoardLinks})[]}} BoardClientView */
+/** @typedef {{instanceId: string, sequence: number, roster: {state: string, publishedAt: number | null, stale: boolean}, maxAgeMs: number, tickSeconds: number, sources: Record<SourceName, SourceMeta>, latestSettlements: {tasks: {ok:boolean,attemptAt:number,settledAt:number,error:string|null}|null,peek:{ok:boolean,attemptAt:number,settledAt:number,error:string|null}|null}, clients: BoardClientView[], terminalEvidence: {ticketId: string, client: string, status: string, disposition: string | null}[]}} BoardSnapshot */
 /** @param {unknown} value @returns {value is JsonObject} */
 const isObj = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 /** @template T @returns {RolePair<T>} */
@@ -30,8 +23,8 @@ const rolePair = () => ({ worker: null, parent: null });
 const uuid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 
 /** Stateful publication model for the additive /api/cw board projection. */
-/** @param {{now: () => number, intervalMs: number}} deps */
-export function createBoard({ now, intervalMs }) {
+/** @param {{now: () => number, intervalMs: number, tickSeconds?: number}} deps */
+export function createBoard({ now, intervalMs, tickSeconds = 30 }) {
   const instanceId = uuid();
   const maxAgeMs = intervalMs * 3;
   /** @type {SourceName[]} */
@@ -55,7 +48,8 @@ export function createBoard({ now, intervalMs }) {
   let sequence = 0;
   /** @type {number | null} */
   let publishedAt = null;
-  let rosterState = "empty";
+  /** @type {(typeof ROSTER_STATE)[keyof typeof ROSTER_STATE]} */
+  let rosterState = ROSTER_STATE.EMPTY;
   let hasPair = false;
   /** @type {{ticketId: string, client: string, status: string, disposition: string | null}[]} */
   let terminalEvidence = [];
@@ -76,7 +70,7 @@ export function createBoard({ now, intervalMs }) {
     for (const row of Array.isArray(tasks) ? tasks : []) {
       if (!isObj(row)) continue;
       const status = String(row.status || "pending");
-      if (!TERMINAL_STATUSES.has(status)) continue;
+      if (!TERMINAL_STATUSES.includes(status)) continue;
       const ticketId = String(row.ticket_id ?? "?");
       const client = String(row.client ?? "?");
       const key = keyOf(ticketId, client);
@@ -104,7 +98,7 @@ export function createBoard({ now, intervalMs }) {
       const ticketId = String(row.ticket_id ?? "?");
       const client = String(row.client ?? "?");
       const key = keyOf(ticketId, client);
-      if (blocked.has(key) || TERMINAL_STATUSES.has(status) || taskBy.has(key)) continue;
+      if (blocked.has(key) || TERMINAL_STATUSES.includes(status) || taskBy.has(key)) continue;
       taskBy.set(key, ticketFromTask(row, ticketId, client, status, peekBy.get(key)));
     }
     /** @type {Map<string, import("./cw-projection.mjs").Ticket>} */
@@ -136,7 +130,7 @@ export function createBoard({ now, intervalMs }) {
 
   /** @param {number} at */
   const rosterFresh = (at) =>
-    rosterState === "paired" && !sourceStale(sources.tasks, at) && !sourceStale(sources.peek, at);
+    rosterState === ROSTER_STATE.PAIRED && !sourceStale(sources.tasks, at) && !sourceStale(sources.peek, at);
   /** @param {number} at */
   const linksFresh = (at) => rosterFresh(at) && !sourceStale(sources.sessions, at);
 
@@ -179,9 +173,7 @@ export function createBoard({ now, intervalMs }) {
       const old = reuseBindings ? bindings.get(key) : undefined;
       /** @type {RolePair<Binding>} */
       const next = rolePair();
-      /** @type {Role[]} */
-      const roles = ["worker", "parent"];
-      for (const role of roles) {
+      for (const role of BOARD_ROLES) {
         const raw = found.targets[role];
         if (!raw) continue;
         const signature = JSON.stringify(raw.binding);
@@ -270,7 +262,13 @@ export function createBoard({ now, intervalMs }) {
     members = rows;
     terminalEvidence = evidence;
     provisionalSuppressed = suppressed;
-    rosterState = complete ? "paired" : hasPair ? "retained" : partial ? "provisional" : rosterState;
+    rosterState = complete
+      ? ROSTER_STATE.PAIRED
+      : hasPair
+        ? ROSTER_STATE.RETAINED
+        : partial
+          ? ROSTER_STATE.PROVISIONAL
+          : rosterState;
     hasPair ||= complete;
     consumed.tasks = taskResult.sequence;
     consumed.peek = peekResult.sequence;
@@ -308,24 +306,39 @@ export function createBoard({ now, intervalMs }) {
     const status = selected.status;
     // Board client rows share the legacy gate projection from the current selected status.
     const legacy = status ? parseSnapshot({ status }).clients : [];
-    const clients = buildView({ tickets: rows, clients: legacy });
+    const clients = buildView({ tickets: rows, clients: legacy }, { board: true });
+    const latestSettlements = {
+      tasks: latest.tasks
+        ? {
+            ok: latest.tasks.outcome.ok,
+            attemptAt: latest.tasks.outcome.attemptAt,
+            settledAt: latest.tasks.outcome.settledAt,
+            error: latest.tasks.outcome.error,
+          }
+        : null,
+      peek: latest.peek
+        ? {
+            ok: latest.peek.outcome.ok,
+            attemptAt: latest.peek.outcome.attemptAt,
+            settledAt: latest.peek.outcome.settledAt,
+            error: latest.peek.outcome.error,
+          }
+        : null,
+    };
     return {
       instanceId,
       sequence,
       roster: {
-        state:
-          rosterState === "paired" && sources.tasks.stale === false && sources.peek.stale === false
-            ? "paired"
-            : rosterState === "paired"
-              ? "paired"
-              : rosterState,
+        state: rosterState,
         publishedAt,
-        stale: rosterState !== "paired" || sources.tasks.stale || sources.peek.stale,
+        stale: rosterState !== ROSTER_STATE.PAIRED || sources.tasks.stale || sources.peek.stale,
       },
       maxAgeMs,
+      tickSeconds,
       sources: /** @type {Record<SourceName, SourceMeta>} */ (
         Object.fromEntries(names.map((name) => [name, { ...sources[name] }]))
       ),
+      latestSettlements,
       clients,
       terminalEvidence,
     };

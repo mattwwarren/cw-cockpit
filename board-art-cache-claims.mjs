@@ -15,10 +15,10 @@ import {
   claimFields,
   encodeStageIdentities,
   existingDirectory,
+  moveVerifiedDirectory,
   optionalDirectory,
   RETIRED_CLAIM_PROOF,
   RETIRED_CLAIM_RECORD,
-  RETIRED_CLAIM_START,
   readAnchorRecord,
   readRetirementMarkers,
   readSuccessor,
@@ -286,10 +286,16 @@ async function stageClaim(claimsRoot, claimsIdentity, predecessor, hooks) {
     await cacheBoundary(hooks, "claim-staging", "after-mkdir", target, identity);
     proof.push(identity);
     const prefix = seal ? ".cw-stage-" : ".cw-stage-building-";
-    const checkpoint = join(claimsRoot, `${prefix}${pid}.${ownerToken}.${encodeStageIdentities(proof)}`);
+    const building = join(claimsRoot, `.cw-stage-proof-building-${pid}.${ownerToken}`);
     await verifyDirectory(claimsRoot, claimsIdentity);
-    await mkdir(checkpoint, { mode: 0o700 });
-    entries.set(checkpoint, await existingDirectory(checkpoint));
+    await mkdir(building, { mode: 0o700 });
+    const recordIdentity = await existingDirectory(building);
+    entries.set(building, recordIdentity);
+    const checkpoint = join(
+      claimsRoot,
+      `${prefix}${pid}.${ownerToken}.${encodeStageIdentities([...proof, recordIdentity])}`,
+    );
+    await moveVerifiedDirectory(building, checkpoint, entries);
     checkpoints.add(checkpoint);
     await syncCacheDirectory(claimsRoot, claimsIdentity);
     await cacheBoundary(hooks, "claim-staging", "before-open", target, identity);
@@ -365,27 +371,28 @@ export async function retireOwner(claimsRoot, path, owner, hooks) {
   if (!sameIdentity(markers.get(join(path, ".cw-released")), releaseIdentity))
     throw cacheError("storage", "claim release changed before compaction");
   const checkpoint = join(claimsRoot, `${RETIRED_CLAIM_PROOF}${owner.pid}.${owner.token}`);
-  const start = join(claimsRoot, RETIRED_CLAIM_START + claimFields(owner));
   await cacheBoundary(hooks, "claim-retirement", "before-checkpoint", checkpoint, owner.identity);
-  let identity = await optionalDirectory(checkpoint);
-  if (!(await optionalDirectory(start))) {
-    if (identity) throw cacheError("storage", "claim retirement checkpoint slot is occupied");
-    await mkdir(start, { mode: 0o700 });
-    await syncCacheDirectory(claimsRoot, parent);
-  } else await directoryNames(start, 0);
-  if (!identity) {
-    await verifyDirectory(claimsRoot, parent);
-    await mkdir(checkpoint, { mode: 0o700 });
-    identity = await existingDirectory(checkpoint);
-  }
-  // The checkpoint has no authority until its creation identity and the
-  // original claim members are bound together in the independent record.
-  await directoryNames(checkpoint, 0);
-  await verifyDirectory(path, owner.identity);
-  await verifyDirectory(checkpoint, identity);
-  const fields = encodeStageIdentities([owner.identity, identity, ...identities]);
-  const proof = join(claimsRoot, `${RETIRED_CLAIM_RECORD}${owner.pid}.${owner.token}.${fields}`);
-  await mkdir(proof, { mode: 0o700 });
+  await verifyDirectory(claimsRoot, parent);
+  await mkdir(checkpoint, { mode: 0o700 });
+  const identity = await existingDirectory(checkpoint);
   await syncCacheDirectory(claimsRoot, parent);
-  return proof;
+  await cacheBoundary(hooks, "claim-retirement", "after-start-sync", checkpoint, identity);
+  await verifyDirectory(checkpoint, identity);
+  const fields = encodeStageIdentities([owner.identity, ...identities]);
+  const record = join(checkpoint, RETIRED_CLAIM_RECORD + fields);
+  await mkdir(record, { mode: 0o700 });
+  const recordIdentity = await existingDirectory(record);
+  await syncCacheDirectory(checkpoint, identity);
+  const published = `${checkpoint}.${encodeStageIdentities([identity, recordIdentity])}`;
+  await moveVerifiedDirectory(
+    checkpoint,
+    published,
+    new Map([
+      [claimsRoot, parent],
+      [checkpoint, identity],
+      [record, recordIdentity],
+    ]),
+  );
+  await syncCacheDirectory(claimsRoot, parent);
+  return published;
 }

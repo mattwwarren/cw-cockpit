@@ -19,7 +19,6 @@ import {
   INTENT,
   initialIntentStages,
   moveVerifiedDirectory,
-  optionalDirectory,
   parseEvidenceId,
   readReplacementPhases,
   verifyDirectory,
@@ -45,7 +44,7 @@ export const scratchName = (name) => /^\.cw-scratch-[a-f0-9]{24}$/.exec(name)?.[
 const evidenceId = ({ pid, token, identity }, unit) =>
   `${pid}.${token}.${identity.dev}.${identity.ino}.${unit.dev}.${unit.ino}`;
 /** @param {Parent} origin @param {()=>void} [checkDeadline] */
-export async function findInitialIntents(origin, checkDeadline) {
+export async function findInitialIntents(origin, checkDeadline, observe = true) {
   const claims = join(origin.path, ".cw-claims");
   const identity = await existingDirectory(claims);
   return initialIntentStages(
@@ -55,7 +54,9 @@ export async function findInitialIntents(origin, checkDeadline) {
       await syncCacheDirectory(claims, identity);
       checkDeadline?.();
     },
-    (path, owner) => cacheBoundary(origin._hooks, "intent-discovery", "before-owner-read", path, owner),
+    observe
+      ? (path, owner) => cacheBoundary(origin._hooks, "intent-discovery", "before-owner-read", path, owner)
+      : undefined,
   );
 }
 /** @typedef {{unit:string,identity:Identity,owner:Owner,phase:string}} Evidence */
@@ -84,10 +85,11 @@ async function findEvidence(origin) {
 export async function discoverEvidence(origin, checkDeadline) {
   const evidence = await findEvidence(origin);
   if (evidence) return evidence;
-  if ((await findInitialIntents(origin, checkDeadline)).length)
-    throw cacheError("storage", "initial replacement intent remains");
+  const initial = (observe = true) => findInitialIntents(origin, checkDeadline, observe);
+  if ((await initial()).length) throw cacheError("storage", "initial replacement intent remains");
   await syncParent(origin, "evidence-absence");
-  if ((await findEvidence(origin)) || (await findInitialIntents(origin, checkDeadline)).length)
+  // Confirm both locations after the last discovery pause.
+  if ((await initial()).length || (await initial(false)).length || (await findEvidence(origin)))
     throw cacheError("storage", "replacement evidence appeared during absence check");
   return null;
 }
@@ -173,18 +175,20 @@ async function publishPhase(origin, unit, identity, from, to) {
   const evidence = await findEvidence(origin);
   if (evidence?.unit !== unit || evidence.phase !== from || !sameIdentity(evidence.identity, identity))
     throw cacheError("storage", "replacement phase changed before publication");
-  const { pending } = await readReplacementPhases(unit, identity, await directoryNames(unit, MAX_UNIT_ENTRIES));
-  const slot = join(unit, to);
-  if (!pending.has(to)) {
-    await mkdir(join(unit, `.cw-begin.${to}`), { mode: 0o700 });
-    await syncCacheDirectory(unit, identity);
-    await mkdir(slot, { mode: 0o700 });
-  } else if (!(await optionalDirectory(slot))) await mkdir(slot, { mode: 0o700 });
+  const slot = join(unit, `.cw-begin.${to}`);
+  await mkdir(slot, { mode: 0o700 });
   const marker = await existingDirectory(slot);
+  await syncCacheDirectory(unit, identity);
+  await cacheBoundary(origin._hooks, "intent-publication", "before-phase-publication", slot, marker);
   await directoryNames(slot, 0);
-  await verifyDirectory(unit, identity);
-  await verifyDirectory(slot, marker);
-  await mkdir(join(unit, `.cw-phase.${to}.${encodeStageIdentities([marker])}`), { mode: 0o700 });
+  await moveVerifiedDirectory(
+    slot,
+    join(unit, `.cw-phase.${to}.${encodeStageIdentities([marker])}`),
+    new Map([
+      [unit, identity],
+      [slot, marker],
+    ]),
+  );
   await syncCacheDirectory(unit, identity);
 }
 /** @param {string} entry */
@@ -372,11 +376,7 @@ export async function discardUnpublishedIntent(origin, { unit, identity }) {
   await syncParent(origin, "intent-stage");
   await syncCacheDirectory(unit, identity);
   const { markers, proofs, seals, building, known } = await scanCleanup(unit, identity, true);
-  if (
-    [...known.keys()].some((name) => ![ACTIVE, `.cw-begin.${ACTIVE}`].includes(name)) ||
-    seals.has("bound") ||
-    [...proofs.keys(), ...markers.keys()].some((entry) => !INTENT.test(entry))
-  )
+  if (known.size || seals.has("bound") || [...proofs.keys(), ...markers.keys()].some((entry) => !INTENT.test(entry)))
     throw cacheError("storage", "malformed unpublished intent");
   if (markers.size && seals.has("proof")) sealedMarkers({ markers, proofs, seals, building, known }, true);
   const pending = building.get(".cw-payload-building");

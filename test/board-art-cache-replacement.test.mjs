@@ -22,19 +22,22 @@ const dirs = useBoardCacheDirs();
 const restoreBoundaries = {
   "evidence-absence": "after-parent-sync",
   "anchor-publication": "before-rename",
-  "anchor-retirement": "after-rename",
+  "anchor-retirement": "after-checkpoint",
   "release-retirement": "before-remove",
+  "final-claim-scan": "before-owner-read",
 };
 const intentCases = {
   initial: "after-initial-create",
   "initial-empty": "before-initial-checkpoint",
+  "initial-substitute-empty": "before-initial-checkpoint",
+  "phase-substitute": "before-phase-publication",
   "initial-substitute": "after-initial-create",
   "chunk-building": "before-chunk-proof",
   "chunk-proof-building": "during-chunk-proof",
   "chunk-proof": "after-chunk-proof",
   "chunk-substitute": "after-chunk-proof",
 };
-for (const mode of ["recover", "substitute", ...Object.keys(intentCases), ...Object.keys(restoreBoundaries)]) {
+for (const mode of ["recover", "substitute", ...Object.keys({ ...intentCases, ...restoreBoundaries })]) {
   test(`unpublished intent recovery with mode ${mode}`, async () => {
     const { root } = dirs.fresh();
     const target = seedCacheFile(root.path, "unpublished.bin", "old");
@@ -42,22 +45,39 @@ for (const mode of ["recover", "substitute", ...Object.keys(intentCases), ...Obj
     const boundary = intentCases[mode] ?? "after-stage-create";
     const { stage, original, owner } = await crashDuringIntentPublication(root.path, boundary);
     const saved = join(root.path, "saved-unit");
-    const unexpected = () => assert.fail("unverified stage admitted");
-    const unproved = mode.endsWith("substitute");
-    if (unproved) {
-      const foreign = substituteDirectory(stage, saved);
-      await assert.rejects(withBoardArtTransaction(root, unexpected), { reason: "storage" });
+    const reject = (testHooks) =>
+      assert.rejects(withBoardArtTransaction(root, assert.fail, { testHooks }), { reason: "storage" });
+    if (mode === "initial-empty" || mode.includes("substitute")) {
+      const foreign = mode === "initial-empty" ? original : substituteDirectory(stage, saved);
+      await reject(undefined);
       assert.equal(statSync(stage, { bigint: true }).ino, foreign);
-      assert.equal(statSync(saved, { bigint: true }).ino, original);
-    } else if (mode in restoreBoundaries) {
-      renameSync(stage, saved);
-      const boundary = restoreBoundaries[mode];
-      const testHooks = scopedBoundaryHooks([{ phase: mode, boundary, occurrence: 1 }], () => renameSync(saved, stage));
-      await assert.rejects(withBoardArtTransaction(root, unexpected, { testHooks }), { reason: "storage" });
-      assert.equal(statSync(stage, { bigint: true }).ino, original);
-      assertRetainedRelease(root.path, owner);
+      if (mode !== "initial-empty") assert.equal(statSync(saved, { bigint: true }).ino, original);
+    } else {
+      if (mode in restoreBoundaries) {
+        renameSync(stage, saved);
+        let scans, release;
+        const testHooks =
+          mode !== "final-claim-scan"
+            ? scopedBoundaryHooks([{ phase: mode, boundary: restoreBoundaries[mode], occurrence: 1 }], () =>
+                renameSync(saved, stage),
+              )
+            : {
+                onBoundary({ phase, target }) {
+                  if (phase === "release-retirement") {
+                    scans = 0;
+                    release = assertRetainedRelease(root.path, owner);
+                  }
+                  if (scans !== undefined && phase === "intent-discovery" && target.endsWith(owner) && ++scans === 2)
+                    renameSync(saved, stage);
+                },
+              };
+        await reject(testHooks);
+        assert.equal(statSync(stage, { bigint: true }).ino, original);
+        const retained = assertRetainedRelease(root.path, owner);
+        if (mode === "final-claim-scan") assert.equal(retained, release);
+      }
+      await withBoardArtTransaction(root, () => assert.equal(existsSync(stage), false));
     }
-    if (!unproved) await withBoardArtTransaction(root, () => assert.equal(existsSync(stage), false));
     assert.equal(statSync(target).ino, inode);
     assert.equal(readFileSync(target, "utf8"), "old");
   });
@@ -267,32 +287,25 @@ test("removal snapshots evidence before I/O and rejects a new occupant after the
   const { root } = dirs.fresh();
   const target = join(root.path, "owned.bin");
   const preserved = join(root.path, "preserved.bin");
-  await assert.rejects(
-    withBoardArtTransaction(
-      root,
-      async (tx) => {
-        writeFileSync(target, "owned", { mode: 0o600 });
-        const parent = await openBoardArtParent(tx);
-        assert.ok(!("status" in parent));
-        const file = await readBounded(parent, "owned.bin", 5);
-        assert.equal(file.status, "present");
-        const expected = { parentIdentity: { ...parent.identity }, identity: { ...file.identity } };
-        const removal = removeDurably(parent, "owned.bin", expected);
-        expected.identity.ino = "0";
-        await removal;
-      },
-      {
-        testHooks: {
-          onBoundary(event) {
-            if (event.phase !== "durable-removal" || event.boundary !== "before-unlink") return;
-            renameSync(target, preserved);
-            writeFileSync(target, "foreign", { mode: 0o600 });
-          },
-        },
-      },
-    ),
-    { reason: "storage" },
+  const testHooks = scopedBoundaryHooks(
+    [{ phase: "durable-removal", boundary: "before-unlink", occurrence: 1 }],
+    () => {
+      renameSync(target, preserved);
+      writeFileSync(target, "foreign", { mode: 0o600 });
+    },
   );
+  const remove = async (tx) => {
+    writeFileSync(target, "owned", { mode: 0o600 });
+    const parent = await openBoardArtParent(tx);
+    assert.ok(!("status" in parent));
+    const file = await readBounded(parent, "owned.bin", 5);
+    assert.equal(file.status, "present");
+    const expected = { parentIdentity: { ...parent.identity }, identity: { ...file.identity } };
+    const removal = removeDurably(parent, "owned.bin", expected);
+    expected.identity.ino = "0";
+    await removal;
+  };
+  await assert.rejects(withBoardArtTransaction(root, remove, { testHooks }), { reason: "storage" });
   assert.equal(readFileSync(preserved, "utf8"), "owned");
   assert.equal(readFileSync(target, "utf8"), "foreign");
 });
@@ -355,38 +368,27 @@ test("interrupted cleanup retains evidence on token or target substitution", asy
     (_, prefix, token) => prefix + (token === "0".repeat(32) ? "1".repeat(32) : "0".repeat(32)),
   );
   const markers = readdirSync(cleanup).sort();
-  const retry = () => withBoardArtTransaction(root, assert.fail);
+  const retry = () => assert.rejects(withBoardArtTransaction(root, assert.fail), { reason: "storage" });
   renameSync(cleanup, foreign);
-  await assert.rejects(retry(), { reason: "storage" });
+  await retry();
   assert.deepEqual(readdirSync(foreign).sort(), markers);
   renameSync(foreign, cleanup);
   const saved = join(root.path, "saved.bin");
   const target = join(root.path, "asset.bin");
   renameSync(target, saved);
   seedCacheFile(root.path, "asset.bin", "applied");
-  await assert.rejects(retry(), { reason: "storage" });
+  await retry();
   assert.deepEqual(readdirSync(cleanup).sort(), markers);
   assert.notEqual(statSync(target).ino, statSync(saved).ino);
 });
 test("local drained proof cannot authorize a different owner marker", async () => {
   const { root } = dirs.fresh();
   let claim;
-  await assert.rejects(
-    withBoardArtTransaction(
-      root,
-      (tx) => {
-        claim = tx.claim;
-      },
-      {
-        testHooks: {
-          beforeRelease() {
-            throw new Error("leave release unconfirmed");
-          },
-        },
-      },
-    ),
-    { reason: "storage" },
-  );
+  const beforeRelease = () => Promise.reject(new Error("leave release unconfirmed"));
+  const capture = (tx) => {
+    claim = tx.claim;
+  };
+  await assert.rejects(withBoardArtTransaction(root, capture, { testHooks: { beforeRelease } }), { reason: "storage" });
   const original = join(claim.path, `.cw-owner-${claim.pid}.${claim.token}`);
   const otherToken = claim.token === "0".repeat(32) ? "1".repeat(32) : "0".repeat(32);
   const foreign = join(claim.path, `.cw-owner-${claim.pid}.${otherToken}`);

@@ -16,41 +16,45 @@ import {
 } from "./board-cache-helpers.mjs";
 
 const dirs = useBoardCacheDirs();
-for (const role of ["release", "checkpoint", "rival-checkpoint"])
+for (const role of ["release", "checkpoint", "record", "rival-checkpoint", "after-start"])
   test(`original ${role} proof survives dependent replacement and compaction`, async () => {
     const { root } = dirs.fresh();
     const claims = join(root.path, ".cw-claims");
-    const writeFault = scopedBoundaryHooks([
-      { phase: "partial-write", boundary: "before", occurrence: 1, throwCode: "EIO" },
-    ]);
+    const failure = { phase: "partial-write", boundary: "before", occurrence: 1, throwCode: "EIO" };
     await assert.rejects(
       withBoardArtTransaction(root, (tx) => replaceBoardArtFile(tx, "dependent.bin", Buffer.from("payload")), {
-        testHooks: writeFault,
+        testHooks: scopedBoundaryHooks([failure]),
       }),
       { reason: "storage" },
     );
     assert.ok(replacementEvidence(root.path, "replacement-active"));
-    const saved = join(root.path, "original-release");
+    const owner = findCacheEntry(claims, /^\.cw-owner-/).split(".cw-owner-")[1];
     let proof, foreign;
-    const unexpected = () => assert.fail("substituted release admitted a callback");
+    const saved = join(root.path, "original-release");
     const rival = role === "rival-checkpoint";
-    const selector = rival
-      ? { phase: "claim-retirement", boundary: "before-checkpoint" }
-      : { phase: "release-retirement", boundary: "before-remove" };
-    const testHooks = scopedBoundaryHooks([{ ...selector, occurrence: 1 }], ({ target }) => {
-      proof = role === "checkpoint" ? findCacheEntry(claims, /^\.cw-retire-proof-/) : target;
+    const interrupted = role === "after-start" && new Error("interrupted before retirement publication");
+    const phase = rival || interrupted ? "claim-retirement" : "release-retirement";
+    const boundary = rival ? "before-checkpoint" : interrupted ? "after-start-sync" : "before-remove";
+    const testHooks = scopedBoundaryHooks([{ phase, boundary, occurrence: 1 }], ({ target }) => {
+      proof = ["checkpoint", "record"].includes(role) ? findCacheEntry(claims, /^\.cw-retire-proof-/) : target;
+      if (role === "record") proof = findCacheEntry(proof, /^\.cw-retire-record-/);
       if (rival) mkdirSync(proof, { mode: 0o700 });
       foreign = rival ? statSync(proof, { bigint: true }).ino : substituteDirectory(proof, saved);
+      if (interrupted) throw interrupted;
     });
     for (const options of [{ testHooks }, {}]) {
-      await assert.rejects(withBoardArtTransaction(root, unexpected, options), { reason: "storage" });
+      await assert.rejects(withBoardArtTransaction(root, assert.fail, options), (/** @type {any} */ error) => {
+        assert.equal(error.reason, "storage");
+        if (options.testHooks && rival) assert.equal(error.cause?.code, "EEXIST");
+        if (options.testHooks && interrupted) assert.equal(error.cause, interrupted);
+        return true;
+      });
       assert.equal(statSync(proof, { bigint: true }).ino, foreign);
+      if (role !== "release") assertRetainedRelease(root.path, owner);
     }
-    renameSync(proof, join(root.path, "foreign-release"));
-    if (!rival) renameSync(saved, proof);
-    await withBoardArtTransaction(root, () => "reconciled");
-    assert.equal(replacementEvidence(root.path, "replacement-active"), undefined);
-    assert.equal(readdirSync(root.path).includes("dependent.bin"), false);
+    rmSync(proof, { recursive: true });
+    if (!rival && !interrupted) renameSync(saved, proof);
+    await withBoardArtTransaction(root, () => assert.equal(replacementEvidence(root.path), undefined));
     assert.equal(readdirSync(claims).filter((name) => name.startsWith(".cw-owner-")).length, 1);
   });
 test("durable removal requires and uses original parent and file evidence", async () => {
@@ -304,19 +308,9 @@ test("a reconciliation failure releases its published claim before returning", a
   const { root } = dirs.fresh();
   const active = join(root.path, "replacement-active");
   mkdirSync(join(active, "unexpected"), { recursive: true, mode: 0o700 });
-  let entered = false;
-  await assert.rejects(
-    withBoardArtTransaction(root, () => {
-      entered = true;
-    }),
-    (/** @type {any} */ error) => error.reason === "storage",
-  );
-  assert.equal(entered, false);
+  await assert.rejects(withBoardArtTransaction(root, assert.fail), { reason: "storage" });
   rmSync(active, { recursive: true, force: true });
-  await withBoardArtTransaction(root, () => {
-    entered = true;
-  });
-  assert.equal(entered, true);
+  assert.equal(await withBoardArtTransaction(root, () => "recovered"), "recovered");
 });
 test("a failed reconciliation release retains the exact claim for same-process retry", async () => {
   const { root } = dirs.fresh();

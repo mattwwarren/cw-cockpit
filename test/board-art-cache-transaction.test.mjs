@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,6 +7,7 @@ import { openBoardArtParent, readBounded, removeDurably } from "../board-art-cac
 import { replaceBoardArtFile } from "../board-art-cache-replace.mjs";
 import { withBoardArtTransaction } from "../board-art-cache-transaction.mjs";
 import {
+  crashAtBoundary,
   spawnBoundaryWorker,
   spawnTransactionWorker,
   testDisappearingContender,
@@ -17,20 +18,30 @@ import {
 const dirs = useBoardCacheDirs();
 testNativeCallbackPromise(dirs);
 testDisappearingContender(dirs);
-test("transaction returns the callback value after durable release", async () => {
+test("transaction closes admission on synchronous return and thenable rejection", async () => {
   const { root } = dirs.fresh();
   const value = { exact: Symbol("result") };
   assert.equal(await withBoardArtTransaction(root, async () => value), value);
   const late = (tx) => Promise.resolve().then(() => replaceBoardArtFile(tx, "late.bin", Buffer.from("late")));
   let attempted;
-  assert.equal(
-    await withBoardArtTransaction(root, (tx) => {
-      attempted = late(tx);
-      void attempted.catch(() => {});
-      return value;
-    }),
-    value,
-  );
+  const attempt = (tx) => {
+    attempted = late(tx);
+    void attempted.catch(() => {});
+  };
+  const sync = withBoardArtTransaction(root, (tx) => {
+    attempt(tx);
+    return value;
+  });
+  assert.equal(await sync, value);
+  await assert.rejects(attempted, { reason: "invalid-input" });
+  const failure = new Error("thenable failed");
+  const run = withBoardArtTransaction(root, (tx) => ({
+    [Promise.prototype.then.name]() {
+      queueMicrotask(() => attempt(tx));
+      throw failure;
+    },
+  }));
+  await assert.rejects(run, (error) => error === failure);
   await assert.rejects(attempted, { reason: "invalid-input" });
   assert.equal(existsSync(join(root.path, "late.bin")), false);
 });
@@ -50,18 +61,7 @@ test("same-origin recursion is rejected and callback failure is preserved", asyn
 });
 test("zero timeout expires before callback entry and invalid bounds fail as input", async () => {
   const { root } = dirs.fresh();
-  let entered = false;
-  await assert.rejects(
-    withBoardArtTransaction(
-      root,
-      () => {
-        entered = true;
-      },
-      { timeoutMs: 0 },
-    ),
-    (/** @type {any} */ error) => error.reason === "transaction-timeout",
-  );
-  assert.equal(entered, false);
+  await assert.rejects(withBoardArtTransaction(root, assert.fail, { timeoutMs: 0 }), { reason: "transaction-timeout" });
   await assert.rejects(
     withBoardArtTransaction(root, () => null, { timeoutMs: -1 }),
     (/** @type {any} */ error) => error.reason === "invalid-input",
@@ -243,7 +243,6 @@ test("durable anchors compact claim history across 280 transactions", async () =
     await worker.reap();
   }
 });
-
 test("a visible release needs a successful predecessor sync before takeover", async () => {
   const { root } = dirs.fresh();
   const predecessor = spawnTransactionWorker(root.path);
@@ -307,29 +306,30 @@ test("slot sync failure settles the installed successor under a live predecessor
     await predecessor.reap();
   }
 });
-
 for (const [phase, boundary] of [
   ["anchor-publication", "before-rename"],
-  ["anchor-retirement", "after-rename"],
+  ["anchor-retirement", "after-checkpoint"],
+  ["anchor-retirement", "occupied-destination"],
 ]) {
-  test(`recovery after a child dies at ${phase} ${boundary}`, async () => {
+  test(`anchor recovery at ${phase} ${boundary}`, async () => {
     const { root } = dirs.fresh();
     await withBoardArtTransaction(root, () => undefined);
-    const worker = spawnBoundaryWorker(root.path, { phase, boundary, occurrence: 1 });
-    try {
-      await worker.ready;
-    } finally {
-      await worker.reap();
+    const claims = join(root.path, ".cw-claims");
+    if (boundary === "occupied-destination") {
+      const name = readdirSync(claims).find((entry) => /^\.cw-anchor-\d{20}$/.test(entry));
+      const { dev, ino } = statSync(join(claims, name), { bigint: true });
+      const retired = join(claims, `${name.replace(".cw-anchor-", ".cw-retired-anchor.")}.${dev}.${ino}`);
+      mkdirSync(retired, { mode: 0o700 });
+      const foreign = statSync(retired, { bigint: true }).ino;
+      await assert.rejects(withBoardArtTransaction(root, assert.fail), { reason: "storage" });
+      assert.equal(statSync(retired, { bigint: true }).ino, foreign);
+      return;
     }
-    assert.throws(() => process.kill(worker.child.pid, 0), { code: "ESRCH" });
-    assert.equal(await withBoardArtTransaction(root, () => "recovered"), "recovered");
-    assert.equal(
-      readdirSync(join(root.path, ".cw-claims")).filter((name) => /^\.cw-anchor-\d{20}$/.test(name)).length,
-      1,
-    );
+    await crashAtBoundary(root.path, { phase, boundary, occurrence: 1 });
+    await withBoardArtTransaction(root, () => undefined);
+    assert.equal(readdirSync(claims).filter((name) => /^\.cw-anchor-\d{20}$/.test(name)).length, 1);
   });
 }
-
 test("a claim delayed past the deadline after install is released without callback entry", async () => {
   const { root } = dirs.fresh();
   await withBoardArtTransaction(root, () => undefined);
@@ -351,7 +351,6 @@ test("a claim delayed past the deadline after install is released without callba
   assert.equal(blocked, true);
   await withBoardArtTransaction(root, () => undefined);
 });
-
 test("direct filesystem entry points register work and close parents in admission order", async () => {
   const { root } = dirs.fresh();
   mkdirSync(join(root.path, "first"), { recursive: true, mode: 0o700 });

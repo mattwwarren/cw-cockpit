@@ -16,7 +16,6 @@ export const sameIdentity = (a, b) => !!a && !!b && a.dev === b.dev && a.ino ===
 export const INITIAL_INTENT_STAGE = ".cw-intent-building-unit";
 export const RETIRED_CLAIM_PROOF = ".cw-retire-proof-";
 export const RETIRED_CLAIM_RECORD = ".cw-retire-record-";
-export const RETIRED_CLAIM_START = ".cw-retire-start-";
 
 /** @param {string} path @param {Identity} [expected] */
 export async function existingDirectory(path, expected) {
@@ -42,12 +41,11 @@ export async function readAnchorRecord(path, identity, name) {
   const pid = Number(record?.[1]);
   if (!record || !Number.isSafeInteger(sequence) || !Number.isSafeInteger(pid) || pid < 1)
     throw cacheError("storage", "invalid transaction anchor fields");
-  const recordPath = join(path, entries[0]);
-  await verifyDirectory(recordPath, identityOf(await lstat(recordPath, { bigint: true })));
+  const recordIdentity = await existingDirectory(join(path, entries[0]));
   await verifyDirectory(path, identity);
   return {
     sequence,
-    entry: entries[0],
+    recordIdentity,
     owner: { pid, token: record[2], identity: { dev: record[3], ino: record[4] } },
   };
 }
@@ -98,14 +96,16 @@ export async function createIdentityMarker(parent, identity, prefix, suffix = ""
   await mkdir(building, { mode: 0o700 });
   const marker = await existingDirectory(building);
   await beforeBind?.(building, marker);
+  const published = join(parent, prefix + encodeStageIdentities([marker]) + suffix);
   await moveVerifiedDirectory(
     building,
-    join(parent, prefix + encodeStageIdentities([marker]) + suffix),
+    published,
     new Map([
       [parent, identity],
       [building, marker],
     ]),
   );
+  return published;
 }
 
 /** Encode creation identities in the stage name so proof is retained until its final removal.
@@ -152,9 +152,19 @@ export async function initialIntentStages(claims, sync, beforeRead) {
     const paths = [];
     let disappeared = false;
     const names = await directoryNames(claims, 4096);
+    if (names.some((name) => name.startsWith(RETIRED_CLAIM_RECORD) || name.startsWith(".cw-retire-start-")))
+      throw cacheError("storage", "unbound claim retirement evidence");
+    const stages = new Map();
+    for (const name of names) {
+      const match = /^\.cw-stage-(?:building-)?([1-9]\d*\.[a-f0-9]{32})\.[A-Za-z0-9_-]{43,171}$/.exec(name);
+      if (match?.[0] === name && name.length > (stages.get(match[1])?.length ?? 0)) stages.set(match[1], name);
+    }
     for (const name of names) {
       if (!/^\.cw-owner-[1-9]\d*\.[a-f0-9]{32}$/.test(name)) continue;
       const owner = join(claims, name);
+      const staged = stages.get(name.slice(".cw-owner-".length));
+      const proof = staged ? decodeStageIdentities(staged.slice(staged.lastIndexOf(".") + 1)) : [];
+      const verified = staged && (await optionalDirectory(join(claims, staged), proof.at(-1)));
       /** @type {Identity|undefined} */
       let observed;
       try {
@@ -166,10 +176,7 @@ export async function initialIntentStages(claims, sync, beforeRead) {
         await verifyDirectory(owner, observed);
       } catch (error) {
         if (errCode(error) !== "ENOENT") throw error;
-        const prefix = `.cw-stage-${name.slice(".cw-owner-".length)}.`;
-        const contender = names.find((entry) => entry.startsWith(prefix));
-        const stagedOwner = contender && decodeStageIdentities(contender.slice(prefix.length))[1];
-        if (!stagedOwner || (observed && !sameIdentity(stagedOwner, observed)))
+        if (proof.length < 3 || (observed && (!verified || !sameIdentity(proof[1], observed))))
           throw cacheError("storage", "published or unverified claim disappeared during intent discovery", error);
         await verifyDirectory(claims, identity);
         await sync();
@@ -196,27 +203,22 @@ export const REPLACEMENT_PHASES = [
 export async function readReplacementPhases(unit, identity, entries) {
   const known = new Map();
   const published = new Set();
-  const pending = new Set();
   const done = REPLACEMENT_PHASES[4];
   for (const phase of REPLACEMENT_PHASES) {
-    const start = `.cw-begin.${phase}`;
     const prefix = `.cw-phase.${phase}.`;
     const proofs = entries.filter((entry) => entry.startsWith(prefix));
-    if (proofs.length > 1) throw cacheError("storage", "multiple replacement phase checkpoints");
-    const proof = proofs[0];
-    if (proof) published.add(phase);
-    if (!proof && entries.includes(start)) pending.add(phase);
-    if (entries.includes(phase) && !proof && !pending.has(phase))
-      throw cacheError("storage", "replacement phase slot is occupied");
-    for (const entry of [start, phase, proof].filter((name) => entries.includes(name))) {
-      const path = join(unit, entry);
-      const original = entry === phase && proof ? decodeStageIdentities(proof.slice(prefix.length)) : [];
-      const marker = await existingDirectory(path, original[0]);
-      if (original.length && original.length !== 1) throw cacheError("storage", "invalid replacement phase identity");
-      await directoryNames(path, 0);
-      await verifyDirectory(path, marker);
-      known.set(entry, marker);
-    }
+    if (proofs.length > 1 || entries.includes(phase) || entries.includes(`.cw-begin.${phase}`))
+      throw cacheError("storage", "unbound or contradictory replacement phase");
+    if (!proofs.length) continue;
+    const [proof] = proofs;
+    const original = decodeStageIdentities(proof.slice(prefix.length));
+    if (original.length !== 1) throw cacheError("storage", "invalid replacement phase identity");
+    const path = join(unit, proof);
+    await verifyDirectory(path, original[0]);
+    await directoryNames(path, 0);
+    await verifyDirectory(path, original[0]);
+    known.set(proof, original[0]);
+    published.add(phase);
   }
   const [active, retiring, applied, unapplied] = REPLACEMENT_PHASES;
   const phase = REPLACEMENT_PHASES.findLast((name) => published.has(name)) ?? "";
@@ -224,13 +226,12 @@ export async function readReplacementPhases(unit, identity, entries) {
     throw cacheError("storage", "contradictory replacement phases");
   if (
     phase !== done &&
-    ([...published].some((name) => !known.has(name)) ||
-      (phase && !published.has(active)) ||
+    ((phase && !published.has(active)) ||
       ((published.has(applied) || published.has(unapplied)) && !published.has(retiring)))
   )
     throw cacheError("storage", "incomplete replacement phase history");
   await verifyDirectory(unit, identity);
-  return { phase, known, pending };
+  return { phase, known };
 }
 
 /** Snapshot once, or verify survivors against the independent retirement checkpoint.

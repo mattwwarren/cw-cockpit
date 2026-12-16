@@ -1,11 +1,13 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, open, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, rmdir, unlink } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
-import { cacheError, identityOf, sameIdentity, storageError } from "./board-art-cache-root.mjs";
+import * as cacheRoot from "./board-art-cache-root.mjs";
 import { isHash, MAX_PACK_BYTES, sha256 } from "./board-art-contract.mjs";
 import { errCode } from "./errors.mjs";
 
 export { cacheError, directoryNames, identityOf, sameIdentity, storageError } from "./board-art-cache-root.mjs";
+
+const { cacheError, directoryNames, existingDirectory, identityOf, sameIdentity, storageError } = cacheRoot;
 
 const DATA_COMPONENT = /^[a-z0-9][a-z0-9._-]{0,254}$/;
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
@@ -381,4 +383,18 @@ export async function removeCacheFile(parent, name, expected, callerMutation = f
   } catch (error) {
     throw storageError(error, "durable removal failed");
   }
+}
+/** @param {string} claimsRoot @param {string} path @param {Identity} identity @param {Identity} [record] */
+export async function removeAnchorDirectory(claimsRoot, path, identity, record) {
+  await syncCacheDirectory(path, identity);
+  for (const entry of await directoryNames(path, 1)) {
+    if (!/^\.cw-anchor-record-\d+\.[a-f0-9]{32}\.[0-9]{1,40}\.[0-9]{1,40}$/.test(entry))
+      throw cacheError("storage", "invalid anchor retirement entry");
+    const child = join(path, entry);
+    await existingDirectory(child, record);
+    await rmdir(child);
+  }
+  await syncCacheDirectory(path, identity);
+  await rmdir(path);
+  await syncCacheDirectory(claimsRoot);
 }

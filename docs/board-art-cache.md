@@ -72,7 +72,8 @@ and uncertain probes leave the claim in place without independent proof.
 Staging creates the owner and its private construction directory exclusively
 in the claims directory. Bounded checkpoints bind the PID, token, and
 creation identities as each slot is built. An exact ESRCH probe lets a
-successor reclaim the verified partial stage and any unpublished owner.
+successor reclaim verified partial stages and unpublished owners. Recovery
+preserves stages and children whose creation identities are unproved.
 Cleanup retains the original checkpoints until the last removal is durable.
 Same-process cleanup uses the path identity captured before each open and
 confirms each containing-directory sync.
@@ -80,13 +81,15 @@ confirms each containing-directory sync.
 After acquiring the owner and successfully reconciling cache evidence, the
 transaction syncs a complete staged anchor and atomically publishes it as a
 monotonic `.cw-anchor-*` naming that exact owner identity. Durable anchor
-publication precedes in-place owner retirement, so a crash during compaction
-resumes from the newest durable anchor.
+publication precedes retirement, so a crash during compaction resumes from
+the newest durable anchor. Older anchors retire in place using a durable proof
+of the original directory and record identities.
 The release proof of the anchored predecessor remains intact until the next
 transaction has durably retired its dependent evidence. While the releasing
 owner confirms its marker, compaction keeps the original claim and release
-proof available. The retirement record independently binds the original
-checkpoint inode, claim inode, and marker identities. Cleanup checks each
+proof available. The published retirement checkpoint name binds its own
+inode and the inode of its retirement record. That record binds the original
+claim inode and marker identities. Cleanup checks each
 surviving directory against those identities on retry. Pin cleanup has its
 own retry and cannot invalidate a confirmed release. A failed release retains
 proof that work drained for the exact origin and claim. A later same-process
@@ -139,8 +142,9 @@ preserves unrecognized occupants. Scratch binding seals its marker separately
 before any write.
 
 The identity-bound unit retains its path and inode throughout retirement.
-Each phase has an exclusively created directory and a checkpoint that records
-its original identity. The `replacement-active` phase publishes the full
+Each phase starts in an exclusive staging slot. Moving that directory to a
+checkpoint name that includes its creation identity publishes the phase.
+A staging occupant without that binding blocks recovery. The `replacement-active` phase publishes the full
 intent. The `replacement-retiring` phase follows target-parent sync and a
 verified settled outcome. Cleanup records whether the rename applied, checks
 the exact target and scratch state, and syncs the unit and origin before

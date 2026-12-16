@@ -125,40 +125,37 @@ function spawnWorker(args, readyType, selector) {
 }
 /** @param {ReturnType<typeof useBoardCacheDirs>} dirs */
 export function testDisappearingContender(dirs) {
-  test("intent discovery retries after a real losing contender removes its unpublished owner", async () => {
-    const { withBoardArtTransaction } = await import("../board-art-cache-transaction.mjs");
-    const { root } = dirs.fresh();
-    await withBoardArtTransaction(root, () => {});
-    const worker = spawnBoundaryWorker(root.path, {
-      phase: "successor-publication",
-      boundary: "before-install",
-      occurrence: 1,
-    });
-    try {
-      await worker.ready;
-      const claims = join(root.path, ".cw-claims");
-      const staged = findCacheEntry(claims, new RegExp(`^\\.cw-owner-${worker.child.pid}\\.`));
-      let interleaved = false;
-      await withBoardArtTransaction(root, () => assert.ok(interleaved), {
-        testHooks: {
-          async onBoundary(event) {
-            if (interleaved || event.phase !== "intent-discovery" || event.target !== staged) return;
-            const events = watch(claims, { signal: AbortSignal.timeout(1500) });
-            const gone = (async () => {
-              for await (const { filename } of events) if (filename === basename(staged) && !existsSync(staged)) return;
-            })();
-            worker.continue();
-            await gone;
-            assert.equal(existsSync(staged), false);
-            interleaved = true;
-          },
-        },
+  for (const preSeal of [true, false])
+    test(`intent discovery retries after contender rollback (pre-seal: ${preSeal})`, async () => {
+      const { withBoardArtTransaction } = await import("../board-art-cache-transaction.mjs");
+      const { root } = dirs.fresh();
+      await withBoardArtTransaction(root, () => {});
+      const worker = spawnBoundaryWorker(root.path, {
+        phase: preSeal ? "claim-staging" : "successor-publication",
+        boundary: preSeal ? "before-open" : "before-install",
+        occurrence: preSeal ? 2 : 1,
       });
-      assert.equal((await worker.finished).value, "boundary-complete");
-    } finally {
-      await worker.reap();
-    }
-  });
+      try {
+        await worker.ready;
+        const claims = join(root.path, ".cw-claims");
+        const staged = findCacheEntry(claims, new RegExp(`^\\.cw-owner-${worker.child.pid}\\.`));
+        let interleaved = false;
+        const selector = { phase: "intent-discovery", boundary: "before-owner-read", target: staged, occurrence: 1 };
+        const testHooks = scopedBoundaryHooks([selector], async () => {
+          const events = watch(claims, { signal: AbortSignal.timeout(1500) });
+          const gone = (async () => {
+            for await (const { filename } of events) if (filename === basename(staged) && !existsSync(staged)) return;
+          })();
+          worker.continue();
+          await gone;
+          interleaved = true;
+        });
+        await withBoardArtTransaction(root, () => assert.ok(interleaved), { testHooks });
+        assert.equal((await worker.finished).value, "boundary-complete");
+      } finally {
+        await worker.reap();
+      }
+    });
 }
 
 /** Move the original aside and return the replacement's inode. @param {string} path @param {string} saved */
@@ -237,7 +234,7 @@ export function testPartialClaimStages(dirs) {
       const owner = basename(stagePath).replace(".cw-stage-building-", ".cw-owner-");
       const slot = join(claims, owner, ".cw-next");
       const saved = join(root.path, "saved-slot");
-      let foreign;
+      let foreign = mode === "empty" ? substituteDirectory(stagePath, saved) : undefined;
       let synced = false;
       const recover = () =>
         withBoardArtTransaction(
@@ -261,12 +258,12 @@ export function testPartialClaimStages(dirs) {
             },
           },
         );
-      if (mode !== "substituted") await recover();
+      if (!["empty", "substituted"].includes(mode)) await recover();
       else {
         await assert.rejects(recover(), { reason: "storage" });
         await assert.rejects(recover(), { reason: "storage" });
-        if (mode === "substituted") assert.ok(foreign && existsSync(saved));
-        assert.equal(statSync(slot, { bigint: true }).ino, foreign ?? BigInt(identity.ino));
+        assert.ok(foreign && existsSync(saved));
+        assert.equal(statSync(mode === "empty" ? stagePath : slot, { bigint: true }).ino, foreign);
       }
     });
   }
@@ -313,7 +310,9 @@ export async function crashDuringIntentPublication(rootPath, boundary) {
   });
   const original = statSync(stage, { bigint: true }).ino;
   assert.equal(original.toString(), identity.ino);
-  const owner = stage.split(/(?:\.cw-owner-|\.cw-intent-stage-)/).at(-1);
+  const owner = (boundary === "before-phase-publication" ? dirname(stage) : stage)
+    .split(/(?:\.cw-owner-|\.cw-intent-stage-)/)
+    .at(-1);
   return { stage, original, owner: owner.split(".").slice(0, 2).join(".") };
 }
 
@@ -352,7 +351,8 @@ export function assertRetainedRelease(root, owner) {
   const retained = readdirSync(claims).find(
     (name) => name === `.cw-owner-${owner}` || name.startsWith(`.cw-retired-${owner}.`),
   );
-  assert.ok(retained && existsSync(join(claims, retained, ".cw-released")));
+  assert.ok(retained);
+  return statSync(join(claims, retained, ".cw-released"), { bigint: true }).ino;
 }
 
 /** Locate the data unit for the current phase in a disposable fixture. */

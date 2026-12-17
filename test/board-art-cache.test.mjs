@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import fs, { appendFile, readFile, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createBoardArtCache } from "../board-art-cache.mjs";
+import { computeRevision, sha256 } from "../board-art-contract.mjs";
 import { makePack } from "./board-art-fixtures.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
 
 const temp = useTempDir();
 const origin = "https://art.example";
+
+/** @param {import('node:test').TestContext} t @param {typeof fs.open} replacement */
+function mockOpen(t, replacement) {
+  const method = t.mock.method(fs, "open", replacement);
+  syncBuiltinESMExports();
+  t.after(() => {
+    method.mock.restore();
+    syncBuiltinESMExports();
+  });
+}
+
 /** @template T @returns {{promise:Promise<T>,resolve:(value?:T)=>void}} */
 function deferred() {
   /** @type {(value?:T)=>void} */ let resolve;
@@ -121,6 +134,105 @@ test("warm disk pack remains available offline; corrupt same-revision blob is re
   assert.deepEqual(await third.index(), pack.index);
   assert.deepEqual(await third.read(pack.index.revision, "manifest.json"), pack.assets.get("manifest.json"));
   assert.ok((await readFile(blob)).length > 7);
+});
+
+test("concurrent warm restart callers finish disk validation before refreshing", { timeout: 5000 }, async (t) => {
+  const pack = makePack();
+  const root = temp.fresh();
+  const first = createBoardArtCache({ transport: transport(pack), cacheBase: root });
+  assert.deepEqual(await first.index(), pack.index);
+
+  const diskEntered = deferred();
+  const diskGate = deferred();
+  const networkEntered = deferred();
+  const networkGate = deferred();
+  t.after(() => {
+    diskGate.resolve();
+    networkGate.resolve();
+  });
+  const open = fs.open;
+  const indexPath = join(root, "cw-cockpit", "board-art", sha256(Buffer.from(origin)), "index.json");
+  let loads = 0;
+  mockOpen(t, async (path, flags, mode) => {
+    if (path === indexPath) {
+      loads++;
+      diskEntered.resolve();
+      await diskGate.promise;
+    }
+    return open(path, flags, mode);
+  });
+
+  let refreshes = 0;
+  const cache = createBoardArtCache({
+    cacheBase: root,
+    transport: {
+      origin,
+      async index() {
+        refreshes++;
+        networkEntered.resolve();
+        await networkGate.promise;
+        throw new Error("offline");
+      },
+    },
+  });
+  const a = cache.index();
+  await diskEntered.promise;
+  const b = cache.index();
+  await Promise.resolve();
+  assert.equal(refreshes, 0);
+  diskGate.resolve();
+  await networkEntered.promise;
+  assert.deepEqual(await Promise.all([a, b]), [pack.index, pack.index]);
+  assert.equal(loads, 1);
+  assert.equal(refreshes, 1);
+  assert.deepEqual(await cache.read(pack.index.revision, "manifest.json"), pack.assets.get("manifest.json"));
+  networkGate.resolve();
+});
+
+test("a blob that grows during a read is a miss after a bounded probe", async (t) => {
+  const pack = makePack();
+  const root = temp.fresh();
+  const cache = createBoardArtCache({ transport: transport(pack), cacheBase: root });
+  assert.deepEqual(await cache.index(), pack.index);
+
+  const manifest = pack.index.files.find((file) => file.path === "manifest.json");
+  const blob = join(root, "cw-cockpit", "board-art", sha256(Buffer.from(origin)), manifest.sha256);
+  const open = fs.open;
+  let consumed = 0;
+  mockOpen(t, async (path, flags, mode) => {
+    const handle = await open(path, flags, mode);
+    if (path === blob) {
+      const read = handle.read.bind(handle);
+      t.mock.method(handle, "read", async (buffer, offset, length, position) => {
+        if (consumed === 0) await appendFile(blob, Buffer.alloc(32));
+        assert.ok(position + length <= manifest.bytes + 1);
+        const result = await read(buffer, offset, length, position);
+        consumed += result.bytesRead;
+        return result;
+      });
+    }
+    return handle;
+  });
+  assert.equal(await cache.read(pack.index.revision, manifest.path), null);
+  assert.equal(consumed, manifest.bytes + 1);
+});
+
+test("an index without a manifest is rejected before any asset request", async () => {
+  const pack = makePack();
+  const metadata = pack.index.files.find((file) => file.path === "a/metadata.json");
+  pack.assets.delete("manifest.json");
+  pack.assets.set("c/metadata.json", pack.assets.get(metadata.path));
+  const files = pack.index.files.map((file) =>
+    file.path === "manifest.json" ? { ...metadata, path: "c/metadata.json" } : file,
+  );
+  const index = { ...pack.index, files, revision: computeRevision(files) };
+  const calls = { index: 0, asset: 0 };
+  const cache = createBoardArtCache({
+    cacheBase: temp.fresh(),
+    transport: transport({ ...pack, index, indexBytes: Buffer.from(JSON.stringify(index)) }, calls),
+  });
+  assert.equal(await cache.index(), null);
+  assert.deepEqual(calls, { index: 1, asset: 0 });
 });
 
 test("canonical origin storage is isolated and a version-loss retries one fresh index", async () => {

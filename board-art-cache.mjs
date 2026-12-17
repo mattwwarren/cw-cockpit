@@ -3,6 +3,8 @@ import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { join, resolve, sep } from "node:path";
 import {
+  expectedPaths,
+  isHash,
   MAX_JSON_BYTES,
   parseIndexBytes,
   parseJsonBytes,
@@ -18,6 +20,8 @@ import { createBoardArtTransport } from "./board-art-transport.mjs";
 /** @typedef {import('./board-art-contract.mjs').FileDescriptor} FileDescriptor */
 /** @typedef {import('./board-art-transport.mjs').IndexRead} IndexRead */
 const NOFOLLOW = constants.O_NOFOLLOW | constants.O_NONBLOCK;
+// With no families, the contract lists just the two fixed paths in sorted order.
+const [BACKGROUND_PATH, MANIFEST_PATH] = expectedPaths([]);
 
 /** @param {import('node:fs').Stats} value */
 function identity(value) {
@@ -66,11 +70,20 @@ function createDisk(base, originHash) {
         !opened.isFile() ||
         identity(opened) !== identity(before) ||
         identity(named) !== identity(opened) ||
-        opened.size > limit
+        opened.size > limit ||
+        before.size !== opened.size ||
+        named.size !== opened.size
       )
         return null;
-      const bytes = await handle.readFile();
-      if (bytes.length !== opened.size || bytes.length > limit) return null;
+      const bytes = Buffer.alloc(opened.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+        if (bytesRead === 0) return null;
+        offset += bytesRead;
+      }
+      const { bytesRead } = await handle.read(Buffer.alloc(1), 0, 1, offset);
+      if (bytesRead !== 0 || (await handle.stat()).size !== opened.size) return null;
       return { bytes, stat: opened };
     } catch {
       return null;
@@ -100,25 +113,29 @@ export function createBoardArtCache({
   const disk = createDisk(base, sha256(Buffer.from(origin, "utf8")));
   /** @type {BoardIndex|null} */ let snapshot = null;
   /** @type {Promise<BoardIndex|null>|null} */ let refresh = null;
-  let loaded = false;
+  /** @type {Promise<void>|null} */ let diskLoad = null;
 
   /** @param {BoardIndex} index @param {(path:string)=>Promise<Buffer|null>} get */
   async function validatePack(index, get) {
+    const manifest = index.files.find((file) => file.path === MANIFEST_PATH);
+    if (!manifest) throw new Error("manifest is not indexed");
+    const manifestBytes = await get(manifest.path);
+    if (!manifestBytes) throw new Error("missing manifest");
+    validateIndexedManifest(manifestBytes, index);
+
     const budget = { used: 0 };
     for (const descriptor of index.files) {
+      if (descriptor === manifest) continue;
       const bytes = await get(descriptor.path);
       if (!bytes) throw new Error("missing pack file");
-      if (descriptor.path === "manifest.json") validateIndexedManifest(bytes, index);
-      else if (descriptor.path.endsWith(".json")) validateSidecar(parseJsonBytes(bytes));
-      else await validatePng(bytes, descriptor.path === "background.png" ? "background" : "sprite", budget);
+      if (descriptor.path.endsWith(".json")) validateSidecar(parseJsonBytes(bytes));
+      else await validatePng(bytes, descriptor.path === BACKGROUND_PATH ? "background" : "sprite", budget);
     }
   }
 
   async function loadDisk() {
-    if (loaded) return snapshot;
-    loaded = true;
     const item = await disk.read("index.json", MAX_JSON_BYTES);
-    if (!item) return null;
+    if (!item) return;
     try {
       const index = parseIndexBytes(item.bytes);
       await validatePack(index, async (path) => {
@@ -132,7 +149,6 @@ export function createBoardArtCache({
     } catch {
       snapshot = null;
     }
-    return snapshot;
   }
 
   /** @param {Awaited<ReturnType<typeof transport.index>>} response */
@@ -193,7 +209,7 @@ export function createBoardArtCache({
         try {
           const keep = new Set(index.files.map((file) => file.sha256));
           for (const name of await readdir(disk.root))
-            if (/^[a-f0-9]{64}$/.test(name) && !keep.has(name)) await rm(await disk.safePath(name), { force: true });
+            if (isHash(name) && !keep.has(name)) await rm(await disk.safePath(name), { force: true });
         } catch {
           /* opportunistic */
         }
@@ -212,7 +228,9 @@ export function createBoardArtCache({
 
   return {
     async index() {
-      const warm = snapshot ?? (await loadDisk());
+      diskLoad ??= loadDisk();
+      await diskLoad;
+      const warm = snapshot;
       if (!refresh)
         refresh = transport
           .index()

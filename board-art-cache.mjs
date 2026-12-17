@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { homedir, platform } from "node:os";
@@ -91,8 +92,9 @@ function createDisk(base, originHash) {
       await handle?.close().catch(() => {});
     }
   }
-  /** @param {string} name @param {string} tempName @param {Buffer} bytes */
-  async function write(name, tempName, bytes) {
+  /** @param {string} name @param {Buffer} bytes */
+  async function write(name, bytes) {
+    const tempName = `.${name}.${randomUUID()}.tmp`;
     const temp = await safePath(tempName);
     const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600);
     try {
@@ -103,7 +105,9 @@ function createDisk(base, originHash) {
       }
       await rename(temp, await safePath(name));
     } catch (error) {
-      await rm(temp, { force: true }).catch(() => {});
+      await safePath(tempName)
+        .then((path) => rm(path, { force: true }))
+        .catch(() => {});
       throw error;
     }
   }
@@ -159,10 +163,7 @@ export function createBoardArtCache({
       if (descriptor === manifest) validateIndexedManifest(bytes, index);
       else if (path.endsWith(".json")) validateSidecar(parseJsonBytes(bytes));
       else await validatePng(bytes, path === BACKGROUND_PATH ? "background" : "sprite", budget);
-      if (!cached) {
-        const tempName = `.${digest}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
-        await disk.write(digest, tempName, bytes);
-      }
+      if (!cached) await disk.write(digest, bytes);
     }
 
     await validateFile(manifest);
@@ -190,7 +191,7 @@ export function createBoardArtCache({
       const index = parseIndexBytes(selected.indexBytes);
       try {
         await validatePack(index, selected);
-        await disk.write("index.json", `.index.${process.pid}.tmp`, selected.indexBytes);
+        await disk.write("index.json", selected.indexBytes);
         snapshot = index;
         try {
           const keep = new Set(index.files.map((file) => file.sha256));

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import fs, { appendFile, readFile, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { createBoardArtCache } from "../board-art-cache.mjs";
 import { computeRevision, sha256 } from "../board-art-contract.mjs";
-import { makePack } from "./board-art-fixtures.mjs";
+import { makePack, makePng } from "./board-art-fixtures.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
 
 const temp = useTempDir();
@@ -144,6 +144,67 @@ test("refresh publishes each new blob before requesting the next and leaves veri
   assert.deepEqual(await cache.index(), pack.index);
   assert.deepEqual(requested, [sprite.path, "a/metadata.json", "background.png"]);
   assert.equal((await fs.stat(manifestPath)).ino, ino);
+});
+
+test("an interrupted index write leaves an unsafe parent alone and retries with a fresh sibling", async (t) => {
+  const oldPack = makePack();
+  const root = temp.fresh();
+  const dir = join(root, "cw-cockpit", "board-art", sha256(Buffer.from(origin)));
+  const indexPath = join(dir, "index.json");
+  const first = createBoardArtCache({ transport: transport(oldPack), cacheBase: root });
+  assert.deepEqual(await first.index(), oldPack.index);
+
+  const pack = makePack();
+  const bytes = makePng({ width: 2 });
+  pack.assets.set("a/0.png", bytes);
+  const files = pack.index.files.map((file) =>
+    file.path === "a/0.png" ? { ...file, bytes: bytes.length, sha256: sha256(bytes) } : file,
+  );
+  const index = { ...pack.index, files, revision: computeRevision(files) };
+  const open = fs.open;
+  // Simulate a transient disk miss so this instance awaits the failed refresh.
+  mockOpen(t, async (path, flags, mode) => {
+    if (path === indexPath) throw new Error("index unavailable during initial load");
+    return open(path, flags, mode);
+  });
+
+  const savedDir = join(root, "saved");
+  const otherDir = join(root, "other");
+  await fs.mkdir(otherDir);
+  const rename = fs.rename;
+  const indexSiblings = [];
+  const mocked = t.mock.method(fs, "rename", async (from, to) => {
+    if (to === indexPath) {
+      indexSiblings.push(basename(String(from)));
+      if (indexSiblings.length === 1) {
+        await rename(dir, savedDir);
+        await writeFile(join(otherDir, indexSiblings[0]), "keep");
+        await fs.symlink(otherDir, dir);
+        throw new Error("interrupted index rename");
+      }
+    }
+    await rename(from, to);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  });
+
+  const cache = createBoardArtCache({
+    transport: transport({ ...pack, index, indexBytes: Buffer.from(JSON.stringify(index)) }),
+    cacheBase: root,
+  });
+  assert.equal(await cache.index(), null);
+  assert.equal(await readFile(join(otherDir, indexSiblings[0]), "utf8"), "keep");
+  await fs.unlink(dir);
+  await rename(savedDir, dir);
+  assert.deepEqual(await readFile(indexPath), oldPack.indexBytes);
+  assert.deepEqual(await first.read(oldPack.index.revision, "a/0.png"), oldPack.assets.get("a/0.png"));
+  assert.deepEqual(await cache.index(), index);
+  assert.equal(indexSiblings.length, 2);
+  assert.notEqual(indexSiblings[0], indexSiblings[1]);
+  assert.deepEqual(await cache.read(index.revision, "a/0.png"), bytes);
 });
 
 test("warm disk pack remains available offline; corrupt same-revision blob is repaired", async () => {

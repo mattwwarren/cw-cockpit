@@ -35,6 +35,37 @@ export function fitBody(box, { placement = null, ticket = null, multiplier = 1, 
   return rect(clamp(fittedX + idle.x, left, right), y, px);
 }
 
+// Put a usable strip of each overlapping body to the left of later paint.
+export function spaceCrowdedBodies(rectangles) {
+  const fitted = [...rectangles];
+  const byX = rectangles.map(({ x }, index) => ({ x, index })).sort((a, b) => a.x - b.x);
+  for (let start = 0; start < byX.length; ) {
+    let end = start;
+    let edge = -Infinity;
+    let width = 0;
+    do {
+      const { x, px } = rectangles[byX[end++].index];
+      edge = Math.max(edge, x + px);
+      width = Math.max(width, px);
+    } while (end < byX.length && byX[end].x < edge);
+    const group = byX
+      .slice(start, end)
+      .map(({ index }) => index)
+      .sort((a, b) => a - b);
+    const gap = Math.min(4, (FIELD.right - FIELD.left - width) / Math.max(1, group.length - 1));
+    let limit = FIELD.right;
+    for (let i = group.length - 1; i >= 0; i--) {
+      const index = group[i];
+      const { x, y, px } = rectangles[index];
+      const left = clamp(x, FIELD.left + i * gap, limit);
+      fitted[index] = left === x ? rectangles[index] : rect(left, y, px);
+      limit = left - gap;
+    }
+    start = end;
+  }
+  return fitted;
+}
+
 export function bodyMarks(box, ticket) {
   const { ghostTier, wear = 0 } = ticket ?? {};
   const size = BODY_SIZES[ghostTier];

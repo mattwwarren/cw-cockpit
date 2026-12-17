@@ -1,6 +1,7 @@
 // Before reveal, no board-owned art demand or subscriptions.
 // While backgrounded, minimized or without a drawable area, no board work.
 // Reveal resumes from the latest publication with a single loop. Close releases the pane.
+// A provisional ticket clears a replaced gate selection, and a returning gate is collapsed.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,6 +10,7 @@ import { test } from "node:test";
 import { startHomeFixture } from "../board-art-fixtures.mjs";
 import { board, cwResponse, ticket } from "../board-fixtures.mjs";
 import { renderArtPack } from "../replay/board-render-art.mjs";
+import { assertAccessible } from "./axe.mjs";
 import {
   boardListenerCounts,
   boardPollState,
@@ -265,4 +267,45 @@ test("renderer cancels controlled queued draws and rejects late decoded art", as
   assert.ok(result.before.paints > 0);
   assert.ok(result.canceled > 0);
   assert.equal(result.pendingOnResume, 1);
+});
+
+test("a ticket replacing a selected gate-only row clears the selection", async (t) => {
+  const c = await launchCockpit();
+  t.after(() => c.close());
+  const pending = ticket({ client: "alpha" });
+  const initial = board({ tickets: [pending] });
+  initial.clients[0].tickets = [];
+  initial.clients[0].attention = "blocked";
+  let response = cwResponse(initial);
+  await c.page.route("**/api/cw*", (route) => route.fulfill({ json: response }));
+  await c.page.locator("#addtab").click();
+  await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
+  const pane = c.page.locator(".squad-board");
+  const gate = pane.locator(".board-row").filter({ hasText: "Client gate" });
+  await gate.focus();
+  await c.page.keyboard.press("Enter");
+  assert.equal(await gate.getAttribute("aria-expanded"), "true");
+
+  const withTicket = board({ sequence: 2, tickets: [pending] });
+  withTicket.roster.state = "provisional";
+  withTicket.clients[0].attention = "blocked";
+  response = cwResponse(withTicket);
+  await gate.waitFor({ state: "detached" });
+  assert.equal(
+    await c.page.evaluate(async () => {
+      const source = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
+      const { state } = await import(new URL("core/state.js", source).href);
+      return state.boardSelection;
+    }),
+    null,
+  );
+  assert.equal(await pane.getByRole("heading").evaluate((el) => el.matches(":focus-visible")), true);
+  assert.equal(await pane.locator("[aria-live='polite']").textContent(), "");
+  await assertAccessible(c.page, "board-gate-replaced-by-ticket");
+  await c.shot("board-gate-replaced-by-ticket");
+  response = cwResponse({ ...initial, sequence: 3 });
+  await gate.waitFor();
+  assert.equal(await gate.getAttribute("aria-expanded"), "false");
+  await assertAccessible(c.page, "board-gate-returned");
+  await c.shot("board-gate-returned");
 });

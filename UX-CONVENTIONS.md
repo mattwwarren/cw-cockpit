@@ -268,6 +268,8 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   selected in an unchanged disclosure. Client status changes leave ticket order
   and focus in place
   (`test/e2e/board-pane.e2e.mjs`, `test/e2e/board-list.e2e.mjs`).
+  A gate-only row clears its selection when it disappears during a partial
+  poll and returns collapsed (`test/e2e/board-render-lifecycle.e2e.mjs`).
 - Picking a creature on the board focuses and scrolls to its ticket button,
   then opens its details. A repeat pick keeps those details open. Roster and
   waiting groups use native disclosures with exact counts and ticket buttons.

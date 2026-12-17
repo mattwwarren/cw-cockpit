@@ -126,6 +126,8 @@ export function createBoardArt({
   const cache = createBoardBitmapCache({ budget, allowance });
   const jobs = new Map();
   const misses = new Set();
+  const pendingRetries = new Map();
+  const retried = new Set();
   const metadata = new Map();
   const bindings = new Map();
   let visible = false;
@@ -166,8 +168,20 @@ export function createBoardArt({
         notify = true;
       } else {
         const { width, height } = dimensions(value, path === backgroundPath);
-        const settle = cache.reserve(path, width * height * 4);
-        if (!settle) throw new Error("Board bitmap budget reached");
+        const cost = width * height * 4;
+        const settle = cache.reserve(path, cost);
+        if (!settle) {
+          const cancel =
+            !retried.has(path) &&
+            cache.waitForRetiredDecode(cost, () => {
+              pendingRetries.delete(path);
+              retried.add(path);
+              queueMicrotask(reconcile);
+            });
+          if (cancel) pendingRetries.set(path, cancel);
+          else misses.add(path);
+          return;
+        }
         let bitmap;
         let keep = false;
         try {
@@ -223,9 +237,15 @@ export function createBoardArt({
     wanted = paths;
     cache.retain(paths);
     for (const [path, controller] of jobs) if (!paths.has(path)) controller.abort();
+    for (const [path, cancel] of pendingRetries) {
+      if (paths.has(path)) continue;
+      cancel();
+      pendingRetries.delete(path);
+    }
     for (const path of paths) {
       if (jobs.size >= 4) break;
-      if (jobs.has(path) || misses.has(path) || metadata.has(path) || cache.get(path)) continue;
+      if (jobs.has(path) || misses.has(path) || pendingRetries.has(path) || metadata.has(path) || cache.get(path))
+        continue;
       const controller = new AbortController();
       jobs.set(path, controller);
       void load(path, controller);
@@ -241,7 +261,11 @@ export function createBoardArt({
       if (disposed || visible === value) return;
       visible = value;
       if (value) reconcile();
-      else for (const controller of jobs.values()) controller.abort();
+      else {
+        for (const controller of jobs.values()) controller.abort();
+        for (const cancel of pendingRetries.values()) cancel();
+        pendingRetries.clear();
+      }
     },
     lookup(key, from, to) {
       const binding = bindings.get(key);

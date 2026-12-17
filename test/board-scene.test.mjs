@@ -142,6 +142,29 @@ test("four overlapping finalize STOP bodies keep individual fitted activation st
     const last = crowded.at(-1);
     assert.equal(sceneTarget(scene, last.rect.x + 1, last.rect.y + 15)?.key, last.key);
   }
+
+  const { bindArtIdentity } = await import("../public/lib/board/art-identity.js");
+  const art = new Map();
+  for (const { key, client, ticketId } of frame.placements.slice(-4)) {
+    const { family, idleDigest } = await bindArtIdentity(client, ticketId, ["a", "b"]);
+    art.set(key, {
+      multiplier: family === "a" ? 0.75 : 1.25,
+      idleDigest,
+      gaits: [null, null, null, "biped"],
+      images: { 3: {} },
+    });
+  }
+  const sampledBounds = new Set();
+  for (let ms = 0; ms <= 1500; ms += 10) {
+    const scene = projectScene({ ...frame, now: ms / 1000 }, { motion: true, art: (key) => art.get(key) });
+    const crowded = scene.bodies.slice(-4);
+    sampledBounds.add(JSON.stringify(crowded.map(({ rect }) => rect)));
+    assert.deepEqual(new Set(crowded.map(({ rect }) => rect.px)), new Set([41, 68]));
+    for (const { key, rect } of crowded) {
+      assert.equal(sceneTarget(scene, rect.x + 2, rect.y + 15)?.key, key, `at ${ms} ms`);
+    }
+  }
+  assert.ok(sampledBounds.size > 1, "the fitted bodies still move through the gait cycle");
 });
 
 test("a static completed legend schedules just its expiry", async () => {

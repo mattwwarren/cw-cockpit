@@ -94,9 +94,9 @@ test("reopening with a held decode keeps its reservation until the late bitmap c
   assert.equal(previous.counts.closed, 0);
 
   previous.held.shift()();
-  await until(() => previous.counts.closed === 1);
-  reopened.demand([demand]);
-  await until(() => reopened.lookup(demand.key, 1, 2)?.images[2]);
+  await until(() => reopened.background());
+  assert.equal(previous.counts.closed, 1);
+  assert.equal(next.counts.requests.filter((path) => path.endsWith("/background.png")).length, 2);
   assert.equal(next.counts.requests.filter((path) => path === "index.json").length, 1);
   reopened.dispose();
   assert.equal(next.counts.closed, 2);

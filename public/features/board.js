@@ -78,7 +78,11 @@ function createReservation() {
         }
       : null;
     list = projectListRows(snapshot?._rows, snapshot?._gates);
-    if (result.selected && isAuthoritativeBoard(snapshot, outcome) && !list.has(result.selected)) {
+    if (
+      result.selected &&
+      !list.has(result.selected) &&
+      (result.selected.startsWith("gate:") || isAuthoritativeBoard(snapshot, outcome))
+    ) {
       const ticket =
         poll.departed.find((row) => row.key === result.selected) ?? result.rowNodes.get(result.selected)?.ticket;
       loss = {

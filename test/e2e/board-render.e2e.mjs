@@ -1,8 +1,7 @@
 // A visible board paints a selectable ticket. Pointer selection reveals and
 // focuses its native row, preserves the disclosure on repeat and never opens a session.
-// A gate-only selection clears when a ticket replaces the gate row.
 // All eight wear pips remain visible at the bottom of the egg band at both art sizes.
-// Edge-crowded finalize bodies paint their individually selectable bounds at both sizes.
+// Edge-crowded finalize bodies with mixed decoded art sizes stay individually pickable during gait.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -49,7 +48,7 @@ test("canvas picks focus the exact row without launching", async (t) => {
   await c.shot("board-render-fallback");
 });
 
-test("a pinned C2 revision keeps other art when one requested form is missing", async (t) => {
+async function launchWithArt(t) {
   const pack = renderArtPack();
   const cache = await mkdtemp(join(tmpdir(), "cockpit-render-art-"));
   t.after(() => rm(cache, { recursive: true, force: true }));
@@ -57,6 +56,11 @@ test("a pinned C2 revision keeps other art when one requested form is missing", 
   t.after(() => home.close());
   const c = await launchCockpit({ env: { COCKPIT_ART_URL: home.url, XDG_CACHE_HOME: cache } });
   t.after(() => c.close());
+  return { c, pack, home };
+}
+
+test("a pinned C2 revision keeps other art when one requested form is missing", async (t) => {
+  const { c, pack, home } = await launchWithArt(t);
   const { page } = c;
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
   const { family } = await bindArtIdentity("cockpit", "63", ["a", "b"]);
@@ -148,8 +152,7 @@ test("a pinned C2 revision keeps other art when one requested form is missing", 
 });
 
 test("paint replay phases using the same scene and painter as the live board", async (t) => {
-  const c = await launchCockpit();
-  t.after(() => c.close());
+  const { c, pack } = await launchWithArt(t);
   const { page } = c;
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await page.locator("#addtab").click();
@@ -165,16 +168,25 @@ test("paint replay phases using the same scene and painter as the live board", a
     ["legend", 21],
     ["interaction", interaction],
   ];
-  const assets = renderArtPack().assets;
+  const assets = pack.assets;
   const draw = await page.evaluateHandle(
     async ({ pngs }) => {
       const source = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
-      const [{ projectScene }, { paintBoardScene }, { boardPalette }, { boardViewport }] = await Promise.all(
+      const [
+        { projectScene, sceneTarget },
+        { paintBoardScene },
+        { boardPalette },
+        { boardPoint, boardViewport },
+        { createBoardArt },
+        { q },
+      ] = await Promise.all(
         [
           "lib/board/scene.js",
           "features/board-scene.js",
           "features/board-layers.js",
           "lib/board/scene-geometry.js",
+          "features/board-art.js",
+          "core/api.js",
         ].map((path) => import(new URL(path, source).href)),
       );
       const images = await Promise.all(pngs.map((bytes) => createImageBitmap(new Blob([new Uint8Array(bytes)]))));
@@ -190,20 +202,34 @@ test("paint replay phases using the same scene and painter as the live board", a
       const ctx = canvas.getContext("2d");
       const drawImage = ctx.drawImage;
       const painted = [];
+      let scene, picked;
+      canvas.addEventListener("click", (event) => {
+        const point = boardPoint(view, event.offsetX, event.offsetY);
+        picked = point && sceneTarget(scene, point.x, point.y)?.key;
+      });
+      const art = createBoardArt({ query: q });
       ctx.drawImage = function (image, ...args) {
         painted.push(args);
         Reflect.apply(drawImage, this, [image, ...args]);
       };
       return {
-        draw(data, multiplier = null) {
+        load(placements) {
+          art.demand(placements.map((placement) => ({ ...placement, from: 3, to: 3 })));
+          art.setVisible(true);
+        },
+        decoded: (keys) => keys.map((key) => art.lookup(key, 3, 3)?.images[3]?.width),
+        picked: () => picked,
+        draw(data, multiplier = null, useLoaded = false) {
           const lookup = new Map(data.poses.map((pose) => [pose.key, pose]));
           const frame = { ...data, poses: { get: (key) => lookup.get(key), values: () => data.poses } };
-          const scene = projectScene(frame, {
+          scene = projectScene(frame, {
             motion: true,
-            art: (key, from, to) => ({
-              multiplier: multiplier ?? (key.codePointAt(2) % 2 ? 0.75 : 1.25),
-              images: { [from]: images[from], [to]: images[to] },
-            }),
+            art: useLoaded
+              ? art.lookup
+              : (key, from, to) => ({
+                  multiplier: multiplier ?? (key.codePointAt(2) % 2 ? 0.75 : 1.25),
+                  images: { [from]: images[from], [to]: images[to] },
+                }),
           });
           const palette = boardPalette(canvas);
           painted.length = 0;
@@ -214,9 +240,16 @@ test("paint replay phases using the same scene and painter as the live board", a
             bodies: scene.bodies.map((b) => b.kind),
             visibleWear: multiplier === null ? null : visibleWear(scene, palette.ink),
             lastPainted: painted.slice(-4),
+            picks: useLoaded
+              ? scene.bodies.slice(-4).map(({ key, rect }) => ({
+                  key,
+                  position: { x: view.x + (rect.x + 2) * view.scale, y: view.y + (rect.y + 15) * view.scale },
+                }))
+              : [],
           };
         },
         close() {
+          art.dispose();
           for (const image of images) image.close();
         },
       };
@@ -270,15 +303,38 @@ test("paint replay phases using the same scene and painter as the live board", a
   }
   await assertAccessible(page, "board-render-egg-wear");
   const crowded = { ...crowdedFinalizeFrame(), waitByKey: null, poses: [] };
-  for (const multiplier of [0.75, 1.25]) {
-    const { lastPainted } = await draw.evaluate(
-      (painter, { crowded, multiplier }) => painter.draw(crowded, multiplier),
-      { crowded, multiplier },
-    );
-    assert.equal(new Set(lastPainted.map(([x]) => x)).size, 4);
-    assert.ok(lastPainted.every(([x, , px]) => x + px <= 640));
-    await c.shot(`replay-crowded-finalize-${multiplier}`);
+  const stops = crowded.placements.slice(-4);
+  const requests = ["a", "b"].map((family) =>
+    countRequests(page, `**/api/board-art/${pack.index.revision}/${family}/3.png?*`),
+  );
+  await draw.evaluate((painter, placements) => painter.load(placements), stops);
+  await until("both authored sprite families decoded", async () =>
+    (
+      await draw.evaluate(
+        (painter, keys) => painter.decoded(keys),
+        stops.map(({ key }) => key),
+      )
+    ).every((width) => width === 16),
+  );
+  assert.deepEqual(
+    requests.map((counter) => counter.count()),
+    [1, 1],
+  );
+  const sampledBounds = new Set();
+  for (const now of [0.06, 0.7, 1.3]) {
+    const { lastPainted, picks } = await draw.evaluate((painter, data) => painter.draw(data, null, true), {
+      ...crowded,
+      now,
+    });
+    assert.deepEqual(new Set(lastPainted.map(([, , px]) => px)), new Set([41, 68]));
+    sampledBounds.add(JSON.stringify(lastPainted));
+    for (const { key, position } of picks) {
+      await page.locator(".board-canvas").click({ position });
+      assert.equal(await draw.evaluate((painter) => painter.picked()), key);
+    }
+    if (now === 0.06) await c.shot("replay-crowded-finalize-mixed");
   }
+  assert.ok(sampledBounds.size > 1, "decoded family gait changes the painted bounds");
   await assertAccessible(page, "board-render-crowded-finalize");
   await draw.evaluate((painter) => painter.close());
 });
@@ -314,38 +370,4 @@ test("keyboard backlog inspection exposes the exact waiting count and preserves 
   assert.equal(launches.count(), 0);
   await assertAccessible(page, "board-render-backlog");
   await c.shot("board-render-backlog");
-});
-
-test("a ticket replacing a selected gate-only row clears the selection", async (t) => {
-  const c = await launchCockpit();
-  t.after(() => c.close());
-  const pending = ticket({ client: "alpha" });
-  const initial = board({ tickets: [pending] });
-  initial.clients[0].tickets = [];
-  initial.clients[0].attention = "blocked";
-  let response = cwResponse(initial);
-  await c.page.route("**/api/cw*", (route) => route.fulfill({ json: response }));
-  await c.page.locator("#addtab").click();
-  await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
-  const pane = c.page.locator(".squad-board");
-  const gate = pane.locator(".board-row").filter({ hasText: "Client gate" });
-  await gate.focus();
-  await c.page.keyboard.press("Enter");
-  assert.equal(await gate.getAttribute("aria-expanded"), "true");
-
-  const withTicket = board({ sequence: 2, tickets: [pending] });
-  withTicket.clients[0].attention = "blocked";
-  response = cwResponse(withTicket);
-  await gate.waitFor({ state: "detached" });
-  assert.equal(
-    await c.page.evaluate(async () => {
-      const source = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
-      const { state } = await import(new URL("core/state.js", source).href);
-      return state.boardSelection;
-    }),
-    null,
-  );
-  assert.equal(await pane.getByRole("heading").evaluate((el) => el.matches(":focus-visible")), true);
-  await assertAccessible(c.page, "board-gate-replaced-by-ticket");
-  await c.shot("board-gate-replaced-by-ticket");
 });

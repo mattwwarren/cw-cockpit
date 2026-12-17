@@ -12,6 +12,7 @@ import {
   verifyBytes,
 } from "../board-art-contract.mjs";
 import { validatePng } from "../board-art-png.mjs";
+import { FORMS } from "../public/lib/board/idle.js";
 import { makePng } from "./board-art-fixtures.mjs";
 
 test("D-8 shared digest vector uses the specified exact bytes independently of completeness", () => {
@@ -57,6 +58,38 @@ test("manifest and sidecar accept the declared projection and reject extra field
       palette: { unknown: "#000000" },
     }),
   );
+});
+
+test("sidecar gait keys share the idle vocabulary and ordered forms", () => {
+  const keys = [
+    "quadruped",
+    "biped",
+    "serpentine",
+    "avian",
+    "aquatic",
+    "insectoid",
+    "compact_dragon",
+    "grub",
+    "hatchling",
+    "fry",
+  ];
+  const sidecar = (key) => ({
+    stage_gaits: Object.fromEntries(FORMS.map((form) => [form, { gait_key: key, gait: key }])),
+  });
+  for (const key of keys) {
+    const validated = validateSidecar(sidecar(key));
+    assert.deepEqual(validated, sidecar(key));
+  }
+  for (const key of ["constructor", "__proto__", "unknown"]) assert.throws(() => validateSidecar(sidecar(key)));
+  const manifest = (forms) => ({
+    name: "Test",
+    tiers: 4,
+    tier_names: forms,
+    background: "background.png",
+    default_families: ["a"],
+  });
+  assert.deepEqual(validateManifest(manifest([...FORMS])), ["a"]);
+  assert.throws(() => validateManifest(manifest([FORMS[1], FORMS[0], FORMS[2], FORMS[3]])));
 });
 
 test("index rejects invalid UTF-8 and untrusted revision mismatches", () => {

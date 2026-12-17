@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isJsonObject } from "./errors.mjs";
+import { FORMS, gaitProfileOf } from "./public/lib/board/idle.js";
 
 export const MAX_FAMILIES = 64;
 export const MAX_JSON_BYTES = 1024 * 1024;
@@ -9,19 +10,7 @@ export const MAX_PIXELS = 20_000_000;
 export const MAX_FILES = 322;
 const FAMILY_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const HASH_RE = /^[a-f0-9]{64}$/;
-const STAGES = ["rookie", "champion", "ultimate", "mega"];
-const GAITS = new Set([
-  "quadruped",
-  "biped",
-  "serpentine",
-  "avian",
-  "aquatic",
-  "insectoid",
-  "compact_dragon",
-  "grub",
-  "hatchling",
-  "fry",
-]);
+const STAGES = [...FORMS];
 const PALETTE = new Set(["bg", "band_near", "band_far", "dot_near", "dot_far", "grid", "horizon", "label", "vignette"]);
 
 /** @typedef {{path:string,bytes:number,sha256:string}} FileDescriptor */
@@ -164,7 +153,7 @@ export function validateSidecar(value) {
         !isJsonObject(gait) ||
         !exactKeys(gait, ["gait_key", "gait"]) ||
         typeof gait.gait_key !== "string" ||
-        !GAITS.has(gait.gait_key) ||
+        !gaitProfileOf(gait.gait_key) ||
         typeof gait.gait !== "string" ||
         !gait.gait.trim()
       )
@@ -203,7 +192,7 @@ export function isHash(value) {
   return typeof value === "string" && HASH_RE.test(value);
 }
 
-/** @param {JsonObject} value @param {string[]} keys */
+/** @param {JsonObject} value @param {readonly string[]} keys */
 function exactKeys(value, keys) {
   const actual = Object.keys(value).sort();
   return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index]);

@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { deflateSync } from "node:zlib";
 import { computeRevision, sha256 } from "../board-art-contract.mjs";
 
@@ -66,4 +67,55 @@ export function makePack() {
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const index = { schema: 1, revision: computeRevision(files), files };
   return { index, indexBytes: Buffer.from(JSON.stringify(index)), assets };
+}
+
+/** Start a counted loopback Home fixture, optionally holding its first index reply. */
+export async function startHomeFixture({ pack = makePack(), status = 200, holdIndex = false } = {}) {
+  const counts = { index: 0, assets: 0 };
+  /** @type {(() => void) | undefined} */
+  let heldReply;
+  const releaseIndex = () => {
+    heldReply?.();
+    heldReply = undefined;
+  };
+  const server = createServer((req, res) => {
+    if (req.url === "/v1/board/index.json") {
+      counts.index++;
+      const sendIndex = () => {
+        if (status !== 200) return res.writeHead(status).end();
+        return res.writeHead(200, { "content-type": "application/json" }).end(pack.indexBytes);
+      };
+      if (holdIndex && counts.index === 1) {
+        heldReply = sendIndex;
+        res.once("close", () => {
+          heldReply = undefined;
+        });
+        return;
+      }
+      return sendIndex();
+    }
+    counts.assets++;
+    const prefix = `/v1/board/${pack.index.revision}/`;
+    if (!req.url?.startsWith(prefix)) return res.writeHead(404).end();
+    const path = req.url.slice(prefix.length);
+    const bytes = pack.assets.get(path);
+    return bytes
+      ? res.writeHead(200, { "content-type": path.endsWith(".json") ? "application/json" : "image/png" }).end(bytes)
+      : res.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(undefined)));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("fixture failed to bind TCP address");
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    counts,
+    get indexHeld() {
+      return heldReply !== undefined;
+    },
+    releaseIndex,
+    close: () => {
+      releaseIndex();
+      return new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve(undefined))));
+    },
+  };
 }

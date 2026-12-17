@@ -109,6 +109,43 @@ test("coalesces cold refresh, returns defensive index and reads verified files",
   assert.equal(await cache.read(pack.index.revision, "../manifest.json"), null);
 });
 
+test("refresh publishes each new blob before requesting the next and leaves verified blobs in place", async () => {
+  const pack = makePack();
+  const root = temp.fresh();
+  const dir = join(root, "cw-cockpit", "board-art", sha256(Buffer.from(origin)));
+  const manifest = pack.index.files.find((file) => file.path === "manifest.json");
+  const sprite = pack.index.files.find((file) => file.path === "a/0.png");
+  const manifestPath = join(dir, manifest.sha256);
+  await fs.mkdir(dir, { recursive: true });
+  await writeFile(manifestPath, pack.assets.get(manifest.path));
+  const { ino } = await fs.stat(manifestPath);
+
+  const requested = [];
+  const cache = createBoardArtCache({
+    cacheBase: root,
+    transport: {
+      origin,
+      async index() {
+        return {
+          ...pack,
+          index: { ...pack.index, schema: /** @type {const} */ (1) },
+          async asset(path) {
+            requested.push(path);
+            if (path === "a/metadata.json") {
+              assert.deepEqual(await readFile(join(dir, sprite.sha256)), pack.assets.get(sprite.path));
+              await assert.rejects(readFile(join(dir, "index.json")), { code: "ENOENT" });
+            }
+            return { status: 200, bytes: pack.assets.get(path) };
+          },
+        };
+      },
+    },
+  });
+  assert.deepEqual(await cache.index(), pack.index);
+  assert.deepEqual(requested, [sprite.path, "a/metadata.json", "background.png"]);
+  assert.equal((await fs.stat(manifestPath)).ino, ino);
+});
+
 test("warm disk pack remains available offline; corrupt same-revision blob is repaired", async () => {
   const pack = makePack();
   const root = temp.fresh();

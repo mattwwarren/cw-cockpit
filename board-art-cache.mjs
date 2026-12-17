@@ -91,7 +91,23 @@ function createDisk(base, originHash) {
       await handle?.close().catch(() => {});
     }
   }
-  return { root, safePath, read };
+  /** @param {string} name @param {string} tempName @param {Buffer} bytes */
+  async function write(name, tempName, bytes) {
+    const temp = await safePath(tempName);
+    const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600);
+    try {
+      try {
+        await handle.writeFile(bytes);
+      } finally {
+        await handle.close();
+      }
+      await rename(temp, await safePath(name));
+    } catch (error) {
+      await rm(temp, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+  return { root, safePath, read, write };
 }
 
 /** @param {{artUrl?:string,transport?:ReturnType<typeof createBoardArtTransport>,cacheBase?:string}} [options]
@@ -115,21 +131,43 @@ export function createBoardArtCache({
   /** @type {Promise<BoardIndex|null>|null} */ let refresh = null;
   /** @type {Promise<void>|null} */ let diskLoad = null;
 
-  /** @param {BoardIndex} index @param {(path:string)=>Promise<Buffer|null>} get */
-  async function validatePack(index, get) {
+  /** @param {BoardIndex} index @param {IndexRead} [response] */
+  async function validatePack(index, response) {
     const manifest = index.files.find((file) => file.path === MANIFEST_PATH);
     if (!manifest) throw new Error("manifest is not indexed");
-    const manifestBytes = await get(manifest.path);
-    if (!manifestBytes) throw new Error("missing manifest");
-    validateIndexedManifest(manifestBytes, index);
-
     const budget = { used: 0 };
-    for (const descriptor of index.files) {
-      if (descriptor === manifest) continue;
-      const bytes = await get(descriptor.path);
+
+    /** @param {FileDescriptor} descriptor */
+    async function validateFile(descriptor) {
+      const { path, sha256: digest } = descriptor;
+      let cached = (await disk.read(digest, descriptor.bytes))?.bytes;
+      if (cached) {
+        try {
+          verifyBytes(cached, descriptor);
+        } catch {
+          cached = undefined;
+        }
+      }
+      let bytes = cached;
+      if (!bytes && response) {
+        const result = await response.asset(path);
+        if (result.status !== 200) throw Object.assign(new Error("version lost"), { versionLost: true });
+        verifyBytes(result.bytes, descriptor);
+        bytes = result.bytes;
+      }
       if (!bytes) throw new Error("missing pack file");
-      if (descriptor.path.endsWith(".json")) validateSidecar(parseJsonBytes(bytes));
-      else await validatePng(bytes, descriptor.path === BACKGROUND_PATH ? "background" : "sprite", budget);
+      if (descriptor === manifest) validateIndexedManifest(bytes, index);
+      else if (path.endsWith(".json")) validateSidecar(parseJsonBytes(bytes));
+      else await validatePng(bytes, path === BACKGROUND_PATH ? "background" : "sprite", budget);
+      if (!cached) {
+        const tempName = `.${digest}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
+        await disk.write(digest, tempName, bytes);
+      }
+    }
+
+    await validateFile(manifest);
+    for (const descriptor of index.files) {
+      if (descriptor !== manifest) await validateFile(descriptor);
     }
   }
 
@@ -138,13 +176,7 @@ export function createBoardArtCache({
     if (!item) return;
     try {
       const index = parseIndexBytes(item.bytes);
-      await validatePack(index, async (path) => {
-        const file = index.files.find((entry) => entry.path === path);
-        const blob = file && (await disk.read(file.sha256, file.bytes));
-        if (!blob) return null;
-        verifyBytes(blob.bytes, file);
-        return blob.bytes;
-      });
+      await validatePack(index);
       snapshot = index;
     } catch {
       snapshot = null;
@@ -156,55 +188,9 @@ export function createBoardArtCache({
     let selected = response;
     for (let attempt = 0; attempt < 2; attempt++) {
       const index = parseIndexBytes(selected.indexBytes);
-      const tempNames = [];
-      const data = new Map();
       try {
-        await validatePack(index, async (path) => {
-          const descriptor = index.files.find((entry) => entry.path === path);
-          if (!descriptor) return null;
-          let bytes = (await disk.read(descriptor.sha256, descriptor.bytes))?.bytes;
-          if (bytes) {
-            try {
-              verifyBytes(bytes, descriptor);
-            } catch {
-              bytes = undefined;
-            }
-          }
-          if (!bytes) {
-            const result = await selected.asset(path);
-            if (result.status !== 200) throw Object.assign(new Error("version lost"), { versionLost: true });
-            bytes = result.bytes;
-          }
-          if (!bytes) throw new Error("asset response did not include bytes");
-          verifyBytes(bytes, descriptor);
-          data.set(descriptor.sha256, bytes);
-          return bytes;
-        });
-        for (const [digest, bytes] of data) {
-          const target = await disk.safePath(digest);
-          const temp = await disk.safePath(`.${digest}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`);
-          tempNames.push(temp);
-          const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600);
-          try {
-            await handle.writeFile(bytes);
-          } finally {
-            await handle.close();
-          }
-          await rename(temp, target);
-        }
-        const indexTemp = await disk.safePath(`.index.${process.pid}.tmp`);
-        tempNames.push(indexTemp);
-        const handle = await open(
-          indexTemp,
-          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW,
-          0o600,
-        );
-        try {
-          await handle.writeFile(selected.indexBytes);
-        } finally {
-          await handle.close();
-        }
-        await rename(indexTemp, await disk.safePath("index.json"));
+        await validatePack(index, selected);
+        await disk.write("index.json", `.index.${process.pid}.tmp`, selected.indexBytes);
         snapshot = index;
         try {
           const keep = new Set(index.files.map((file) => file.sha256));
@@ -215,7 +201,6 @@ export function createBoardArtCache({
         }
         return index;
       } catch (error) {
-        await Promise.all(tempNames.map((name) => rm(name, { force: true }).catch(() => {})));
         if (/** @type {{versionLost?:boolean}} */ (error).versionLost && attempt === 0) {
           selected = await transport.index();
           continue;

@@ -36,11 +36,13 @@ function contained(path, root) {
 
 /** @param {string} base @param {string} originHash */
 function createDisk(base, originHash) {
-  const root = join(base, "cw-cockpit", "board-art", originHash);
+  const root = resolve(base, "cw-cockpit", "board-art", originHash);
   /** @param {string} name */
   async function safePath(name) {
     await mkdir(base, { recursive: true, mode: 0o700 });
     const trusted = resolve(base);
+    const baseInfo = await lstat(trusted);
+    if (!baseInfo.isDirectory() || baseInfo.isSymbolicLink()) throw new Error("unsafe cache base");
     let cursor = trusted;
     for (const part of ["cw-cockpit", "board-art", originHash]) {
       cursor = join(cursor, part);
@@ -57,25 +59,31 @@ function createDisk(base, originHash) {
     if (!contained(resolve(file), root)) throw new Error("cache path escaped");
     return file;
   }
-  /** @param {string} name @param {number} limit @returns {Promise<{bytes:Buffer,stat:import('node:fs').Stats}|null>} */
-  async function read(name, limit) {
+  /**
+   * @param {string} name
+   * @param {number} limit
+   * @param {{atomic?:boolean}} [options] Allow a snapshot of an atomically replaced file.
+   * @returns {Promise<{bytes:Buffer,stat:import('node:fs').Stats}|null>}
+   */
+  async function read(name, limit, { atomic = false } = {}) {
     let handle;
     try {
       const file = await safePath(name);
       const before = await lstat(file);
-      if (!before.isFile() || before.isSymbolicLink() || before.size > limit) return null;
+      if (!before.isFile() || before.size > limit) return null;
       handle = await open(file, constants.O_RDONLY | NOFOLLOW);
       const opened = await handle.stat();
-      const named = await lstat(file);
-      if (
-        !opened.isFile() ||
-        identity(opened) !== identity(before) ||
-        identity(named) !== identity(opened) ||
-        opened.size > limit ||
-        before.size !== opened.size ||
-        named.size !== opened.size
-      )
-        return null;
+      if (!opened.isFile() || opened.size > limit) return null;
+      if (!atomic) {
+        const named = await lstat(file);
+        if (
+          identity(opened) !== identity(before) ||
+          identity(named) !== identity(opened) ||
+          before.size !== opened.size ||
+          named.size !== opened.size
+        )
+          return null;
+      }
       const bytes = Buffer.alloc(opened.size);
       let offset = 0;
       while (offset < bytes.length) {
@@ -92,8 +100,8 @@ function createDisk(base, originHash) {
       await handle?.close().catch(() => {});
     }
   }
-  /** @param {string} name @param {Buffer} bytes */
-  async function write(name, bytes) {
+  /** @param {string} name @param {Buffer} bytes @param {()=>boolean} [current] */
+  async function write(name, bytes, current) {
     const tempName = `.${name}.${randomUUID()}.tmp`;
     const temp = await safePath(tempName);
     const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600);
@@ -103,26 +111,33 @@ function createDisk(base, originHash) {
       } finally {
         await handle.close();
       }
-      await rename(temp, await safePath(name));
-    } catch (error) {
+      const destination = await safePath(name);
+      if (current && !current()) return false;
+      await rename(temp, destination);
+      return true;
+    } finally {
       await safePath(tempName)
         .then((path) => rm(path, { force: true }))
         .catch(() => {});
-      throw error;
     }
   }
   return { root, safePath, read, write };
 }
 
-/** @param {{artUrl?:string,transport?:ReturnType<typeof createBoardArtTransport>,cacheBase?:string}} [options]
- * @returns {{index:()=>Promise<BoardIndex|null>,read:(revision:string,path:string)=>Promise<Buffer|null>}} */
+/** @param {{artUrl?:string,transport?:Pick<ReturnType<typeof createBoardArtTransport>, 'origin'|'index'>,cacheBase?:string}} [options] */
 export function createBoardArtCache({
   artUrl = process.env.COCKPIT_ART_URL,
   transport = createBoardArtTransport({ artUrl }),
   cacheBase,
 } = {}) {
   const origin = transport.origin;
-  if (!origin) return { index: async () => null, read: async () => null };
+  if (!origin)
+    return {
+      disk: null,
+      index: async () => null,
+      profiles: async (/** @type {AbortSignal} */ _signal) => null,
+      read: async (/** @type {string} */ _revision, /** @type {string} */ _path) => null,
+    };
   const base =
     cacheBase ??
     (process.env.XDG_CACHE_HOME && resolve(process.env.XDG_CACHE_HOME) === process.env.XDG_CACHE_HOME
@@ -132,17 +147,20 @@ export function createBoardArtCache({
         : join(homedir(), ".cache"));
   const disk = createDisk(base, sha256(Buffer.from(origin, "utf8")));
   /** @type {BoardIndex|null} */ let snapshot = null;
-  /** @type {Promise<BoardIndex|null>|null} */ let refresh = null;
+  /** @type {string[]|null} */ let profiles = null;
+  /** @type {{promise:Promise<BoardIndex|null>,controller:AbortController,baseDemand:boolean,liveDemand:number}|null} */
+  let refresh = null;
   /** @type {Promise<void>|null} */ let diskLoad = null;
 
-  /** @param {BoardIndex} index @param {IndexRead} [response] */
-  async function validatePack(index, response) {
+  /** @param {BoardIndex} index @param {IndexRead} [response] @param {AbortSignal} [signal] */
+  async function validatePack(index, response, signal) {
     const manifest = index.files.find((file) => file.path === MANIFEST_PATH);
     if (!manifest) throw new Error("manifest is not indexed");
     const budget = { used: 0 };
 
     /** @param {FileDescriptor} descriptor */
     async function validateFile(descriptor) {
+      signal?.throwIfAborted();
       const { path, sha256: digest } = descriptor;
       let cached = (await disk.read(digest, descriptor.bytes))?.bytes;
       if (cached) {
@@ -160,16 +178,18 @@ export function createBoardArtCache({
         bytes = result.bytes;
       }
       if (!bytes) throw new Error("missing pack file");
-      if (descriptor === manifest) validateIndexedManifest(bytes, index);
+      if (descriptor === manifest) families = validateIndexedManifest(bytes, index);
       else if (path.endsWith(".json")) validateSidecar(parseJsonBytes(bytes));
       else await validatePng(bytes, path === BACKGROUND_PATH ? "background" : "sprite", budget);
       if (!cached) await disk.write(digest, bytes);
     }
 
+    /** @type {string[]} */ let families = [];
     await validateFile(manifest);
     for (const descriptor of index.files) {
       if (descriptor !== manifest) await validateFile(descriptor);
     }
+    return families;
   }
 
   async function loadDisk() {
@@ -177,22 +197,23 @@ export function createBoardArtCache({
     if (!item) return;
     try {
       const index = parseIndexBytes(item.bytes);
-      await validatePack(index);
+      profiles = await validatePack(index);
       snapshot = index;
     } catch {
       snapshot = null;
     }
   }
 
-  /** @param {Awaited<ReturnType<typeof transport.index>>} response */
-  async function publish(response) {
+  /** @param {IndexRead} response @param {AbortSignal} signal */
+  async function publish(response, signal) {
     let selected = response;
     for (let attempt = 0; attempt < 2; attempt++) {
       const index = parseIndexBytes(selected.indexBytes);
       try {
-        await validatePack(index, selected);
-        await disk.write("index.json", selected.indexBytes);
+        const families = await validatePack(index, selected, signal);
+        if (!(await disk.write("index.json", selected.indexBytes, () => !signal.aborted))) return null;
         snapshot = index;
+        profiles = families;
         try {
           const keep = new Set(index.files.map((file) => file.sha256));
           for (const name of await readdir(disk.root))
@@ -203,7 +224,7 @@ export function createBoardArtCache({
         return index;
       } catch (error) {
         if (/** @type {{versionLost?:boolean}} */ (error).versionLost && attempt === 0) {
-          selected = await transport.index();
+          selected = await transport.index(signal);
           continue;
         }
         return null;
@@ -212,22 +233,65 @@ export function createBoardArtCache({
     return null;
   }
 
+  function sharedRefresh() {
+    if (refresh) return refresh;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const promise = transport
+      .index(signal)
+      .then((response) => publish(response, signal))
+      .catch(() => null)
+      .finally(() => {
+        if (refresh?.controller === controller) refresh = null;
+      });
+    refresh = { controller, promise, baseDemand: false, liveDemand: 0 };
+    return refresh;
+  }
+
   return {
+    disk,
     async index() {
       diskLoad ??= loadDisk();
       await diskLoad;
       const warm = snapshot;
-      if (!refresh)
-        refresh = transport
-          .index()
-          .then(publish)
-          .catch(() => null)
-          .finally(() => {
-            refresh = null;
-          });
-      if (warm) return structuredClone(warm);
-      return structuredClone(await refresh);
+      if (refresh?.controller.signal.aborted) await refresh.promise;
+      const flight = sharedRefresh();
+      flight.baseDemand = true;
+      return structuredClone(warm ?? (await flight.promise));
     },
+    /** @param {AbortSignal} signal */
+    async profiles(signal) {
+      diskLoad ??= loadDisk();
+      await diskLoad;
+      signal.throwIfAborted();
+      if (refresh?.controller.signal.aborted) await refresh.promise;
+      signal.throwIfAborted();
+      if (!profiles) {
+        const flight = sharedRefresh();
+        flight.liveDemand++;
+        const release = () => {
+          flight.liveDemand--;
+          if (refresh === flight && !flight.baseDemand && flight.liveDemand === 0) flight.controller.abort();
+        };
+        /** @type {()=>void} */ let cancel = () => {};
+        const cancelled = new Promise((_, reject) => {
+          cancel = () => {
+            release();
+            reject(signal.reason);
+          };
+          signal.addEventListener("abort", cancel, { once: true });
+        });
+        try {
+          await Promise.race([flight.promise, cancelled]);
+        } finally {
+          signal.removeEventListener("abort", cancel);
+          if (!signal.aborted) release();
+        }
+        signal.throwIfAborted();
+      }
+      return profiles?.slice() ?? null;
+    },
+    /** @param {string} revision @param {string} path */
     async read(revision, path) {
       const current = snapshot;
       if (!current || current.revision !== revision) return null;

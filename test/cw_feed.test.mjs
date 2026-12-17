@@ -1,8 +1,85 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
+import { createBoardArtLive, liveIdentity } from "../board-art-live.mjs";
 import { createFeed } from "../cw_feed.mjs";
 import { captured, fakeRun, makeAttemptGates } from "./cw-captures.mjs";
 import { makeLinkCandidates } from "./cw-link-fixtures.mjs";
+
+test("live art keeps backoff and checks accepted mints after healthy feed refreshes", async () => {
+  const data = captured();
+  const gates = makeAttemptGates();
+  let feedNow = 0;
+  let liveNow = 0;
+  const { run } = fakeRun({ peek: gates.overrides.peek });
+  const feed = createFeed({ run, now: () => feedNow });
+  gates.arm("peek").resolve(data.peek);
+  const { board } = await feed.get({ wait: true });
+  const [busy, accepted] = board.clients
+    .flatMap(({ tickets }) => tickets)
+    .map(({ client, ticketId }) => liveIdentity(client, ticketId).alias);
+  assert.ok(busy && accepted);
+  const calls = [];
+  const live = createBoardArtLive({
+    feed,
+    now: () => liveNow,
+    identify(client, ticketId) {
+      const identity = liveIdentity(client, ticketId);
+      return identity?.alias === busy || identity?.alias === accepted ? identity : null;
+    },
+    cache: {
+      lookup: async () => "miss",
+      read: async () => null,
+      publish: async () => false,
+    },
+    profiles: async () => ["a"],
+    transport: {
+      async mint(alias, _profile, options) {
+        assert.ok(options.current());
+        calls.push([alias, "mint"]);
+        return alias === busy ? 503 : 202;
+      },
+      async familyStatus(alias) {
+        calls.push([alias, "status"]);
+        return { state: "queued", reason: null };
+      },
+      async familyAsset() {
+        throw new Error("unexpected asset request");
+      },
+    },
+  });
+  async function beat(at) {
+    liveNow = at;
+    assert.deepEqual(live.demand("pane", true), []);
+    await settle();
+  }
+  async function refresh(at) {
+    feedNow += 20_000;
+    const peek = gates.arm("peek");
+    const pending = feed.refreshDue();
+    await pending.tasks;
+    const sent = calls.length;
+    await beat(at);
+    assert.equal(calls.length, sent);
+    peek.resolve(data.peek);
+    await Promise.all(Object.values(pending));
+  }
+  const steps = (alias) => calls.filter(([id]) => id === alias).map(([, step]) => step);
+  await beat(0);
+  await refresh(5_000);
+  await beat(14_999);
+  assert.deepEqual(steps(busy), ["mint"]);
+  assert.deepEqual(steps(accepted), ["mint", "status"]);
+  await beat(15_000);
+  assert.deepEqual(steps(busy), ["mint", "mint"]);
+  await refresh(30_000);
+  await beat(44_999);
+  assert.deepEqual(steps(busy), ["mint", "mint"]);
+  await beat(45_000);
+  assert.deepEqual(steps(busy), ["mint", "mint", "mint"]);
+  assert.deepEqual(steps(accepted), ["mint", "status", "status", "status", "status"]);
+  live.demand("pane", false);
+});
 
 // ---- feed (cache, in-flight guard, per-source degrade) ----
 
@@ -147,7 +224,8 @@ test("settled fast roster results reach the rail before the pair barrier", async
   const gates = makeAttemptGates();
   const gates0 = Object.fromEntries(["tasks", "peek", "status", "sessions"].map((name) => [name, gates.arm(name)]));
   let now = 0;
-  const feed = createFeed({ run: fakeRun(gates.overrides).run, now: () => now, intervalMs: 20_000 });
+  const { run, calls } = fakeRun(gates.overrides);
+  const feed = createFeed({ run, now: () => now, intervalMs: 20_000 });
   const started = feed.refreshDue();
   const data = captured();
   gates0.tasks.resolve(data.tasks);
@@ -155,7 +233,12 @@ test("settled fast roster results reach the rail before the pair barrier", async
   gates0.status.resolve(data.status);
   gates0.sessions.resolve(data.sessions);
   await Promise.all(Object.values(started));
-  const baseline = (await feed.get()).board;
+  const settled = [];
+  const unsubscribe = feed.onRosterSettlement((name) => settled.push(name));
+  feed.onRosterSettlement(() => {
+    throw new Error("observer");
+  });
+  const baseline = feed.snapshot().board;
   const first = baseline.sequence;
   const baselineTickets = baseline.clients
     .flatMap((client) => client.tickets)
@@ -169,9 +252,18 @@ test("settled fast roster results reach the rail before the pair barrier", async
   const partial = await feed.get();
   assert.ok(partial.clients.flatMap((client) => client.tickets).some((ticket) => ticket.ticketId === "fast"));
   assert.equal(partial.board.sequence, first);
+  now = 40_001;
+  const callCount = calls.length;
+  assert.equal(feed.snapshot().board.sequence, first);
+  assert.deepEqual(settled, ["peek"]);
+  assert.equal(calls.length, callCount);
+  const during = feed.refreshDue();
+  assert.equal(during.tasks, next.tasks);
+  assert.equal(during.peek, undefined, "a fast leg cannot start while its partner is pending");
+  assert.equal(calls.length, callCount);
   gates1.tasks.reject(new Error("tasks unavailable"));
   await next.tasks;
-  const retained = (await feed.get()).board;
+  const retained = feed.snapshot().board;
   assert.equal(retained.sequence, first + 1);
   assert.equal(retained.roster.state, "retained");
   assert.deepEqual(
@@ -182,9 +274,21 @@ test("settled fast roster results reach the rail before the pair barrier", async
     baselineTickets,
   );
   assert.equal(retained.sources.tasks.error, "tasks unavailable");
+  assert.equal(retained.sources.peek.ok, true);
+  assert.deepEqual(settled, ["peek", "tasks"]);
+  unsubscribe();
   gates1.status.resolve(data.status);
   gates1.sessions.resolve(data.sessions);
   await Promise.all([next.status, next.sessions]);
+  now = 40_002;
+  const retry = Object.fromEntries(["tasks", "peek", "status", "sessions"].map((name) => [name, gates.arm(name)]));
+  const recovery = feed.get({ wait: true });
+  for (const [name, gate] of Object.entries(retry)) gate.resolve(data[name]);
+  const healthy = (await recovery).board;
+  assert.equal(healthy.sequence, first + 2);
+  assert.equal(healthy.roster.state, "paired");
+  assert.notEqual(createFeed({ run }).snapshot().board.instanceId, healthy.instanceId);
+  assert.deepEqual(settled, ["peek", "tasks"]);
 });
 
 test("a board projection error preserves the preceding pair and the successful command outcomes", async (t) => {

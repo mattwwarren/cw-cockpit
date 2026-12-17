@@ -1,10 +1,21 @@
-import { MAX_JSON_BYTES, MAX_PNG_BYTES, parseIndexBytes, safePath } from "./board-art-contract.mjs";
+import { MAX_JSON_BYTES, MAX_PNG_BYTES, parseIndexBytes, parseJsonBytes, safePath } from "./board-art-contract.mjs";
 
-const MAX_TRANSFERS = 4;
+import { isJsonObject } from "./errors.mjs";
+
+export const MAX_TRANSFERS = 4;
 const RESPONSE_MS = 15_000;
 
 /** @typedef {{artUrl?:string,fetchImpl?:typeof fetch,timeoutMs?:number}} TransportOptions */
 /** @typedef {{status:200,bytes:Buffer}|{status:404|410}} AssetRead */
+/** @typedef {{signal?:AbortSignal,current?:()=>boolean}} LiveRequest */
+/** @typedef {{state:"queued"|"minting"|"ready"|"failed",reason:string|null}} HomeState */
+export const LIVE_FILES = ["metadata.json", "0.png", "1.png", "2.png", "3.png"];
+const ALIAS = /^[a-f0-9]{16}$/;
+export class LiveRequestSkipped extends Error {}
+
+/** @param {unknown} value @returns {value is string} */
+export const isLiveAlias = (value) => typeof value === "string" && ALIAS.test(value);
+
 /** @typedef {{index:import('./board-art-contract.mjs').BoardIndex,indexBytes:Buffer,asset:(path:string)=>Promise<AssetRead>}} IndexRead */
 
 /** @param {unknown} value @returns {string|null} */
@@ -74,76 +85,77 @@ export function createBoardArtTransport({ artUrl, fetchImpl = fetch, timeoutMs =
       break;
     }
   }
-  /** @param {string} path @param {'json'|'png'} mediaKind @param {boolean} assetRoute @param {AbortSignal|undefined} attemptSignal @returns {Promise<{status:200,bytes:Buffer}|{status:404|410}>} */
-  async function request(path, mediaKind, assetRoute, attemptSignal) {
+  /**
+   * @param {string} path
+   * @param {{kind?:"json"|"png", method?:"GET"|"POST", statuses?:number[]} & LiveRequest} options
+   * @returns {Promise<{status:number,bytes?:Buffer}>}
+   */
+  async function request(path, { kind, method = "GET", statuses = [], signal, current } = {}) {
     if (!origin) throw new Error("art disabled");
-    if (path !== "/v1/board/index.json") {
-      const match = /^\/v1\/board\/[a-f0-9]{64}\/(.+)$/.exec(path);
-      if (!match || !safePath(match[1])) throw new Error("invalid Home route");
-    }
-    await acquire(attemptSignal);
-    if (attemptSignal?.aborted) {
-      release();
-      throw attemptSignal.reason ?? new Error("aborted");
-    }
+    await acquire(signal);
     const controller = new AbortController();
-    const forwardAbort = () => controller.abort(attemptSignal?.reason ?? new Error("aborted"));
-    attemptSignal?.addEventListener("abort", forwardAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(new Error("Home request timed out")), timeoutMs);
-    /** @type {Response|null} */ let response = null;
-    /** @type {ReadableStreamDefaultReader<Uint8Array>|null} */ let reader = null;
+    const forwardAbort = () => controller.abort(signal?.reason);
+    /** @type {ReturnType<typeof setTimeout>|undefined} */ let timer;
+    /** @type {Response|undefined} */ let response;
+    /** @type {ReadableStreamDefaultReader<Uint8Array>|undefined} */ let reader;
     try {
-      response = await fetchImpl(`${origin}${path}`, {
-        method: "GET",
-        redirect: "error",
-        signal: controller.signal,
-        headers: { "accept-encoding": "identity" },
+      signal?.throwIfAborted();
+      if (current && !current()) throw new LiveRequestSkipped();
+      signal?.addEventListener("abort", forwardAbort, { once: true });
+      const aborted = new Promise((_, reject) => {
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
       });
-      if (assetRoute && (response.status === 404 || response.status === 410)) {
-        try {
-          await response.body?.cancel();
-        } catch {
-          /* preserve version-loss status */
+      timer = setTimeout(() => controller.abort(new Error("Home request timed out")), timeoutMs);
+      const transfer = async () => {
+        const received = await fetchImpl(`${origin}${path}`, {
+          method,
+          credentials: "omit",
+          redirect: "error",
+          signal: controller.signal,
+          headers: { "accept-encoding": "identity" },
+        });
+        if (controller.signal.aborted) {
+          void received.body?.cancel().catch(() => {});
+          controller.signal.throwIfAborted();
         }
-        return { status: response.status };
-      }
-      if (response.status !== 200) throw new Error(`Home status ${response.status}`);
-      const type = response.headers.get("content-type");
-      if (!type || !(mediaKind === "json" ? validJsonType(type) : validPngType(type)))
-        throw new Error("invalid Home content type");
-      const encoding = response.headers.get("content-encoding");
-      if (encoding && encoding.toLowerCase() !== "identity") throw new Error("unsupported Home content encoding");
-      const limit = mediaKind === "json" ? MAX_JSON_BYTES : MAX_PNG_BYTES;
-      const declared = response.headers.get("content-length");
-      if (
-        declared !== null &&
-        (!/^\d+$/.test(declared) || !Number.isSafeInteger(Number(declared)) || Number(declared) > limit)
-      )
-        throw new Error("Home body too large");
-      if (!response.body) throw new Error("missing Home response body");
-      reader = response.body.getReader();
-      /** @type {Buffer[]} */ const chunks = [];
-      let size = 0;
-      while (true) {
-        const part = await reader.read();
-        if (part.done) break;
-        size += part.value.byteLength;
-        if (size > limit) throw new Error("Home body too large");
-        chunks.push(Buffer.from(part.value));
-      }
-      return { status: 200, bytes: Buffer.concat(chunks) };
-    } catch (error) {
-      try {
-        if (reader) await reader.cancel();
-        else await response?.body?.cancel();
-      } catch {
-        /* keep primary error */
-      }
-      throw error;
+        response = received;
+        if (response.redirected) throw new Error("unexpected Home redirect");
+        const { status } = response;
+        if (statuses.includes(status)) return { status };
+        if (status !== 200 || !kind) throw new Error(`Home status ${status}`);
+        const type = response.headers.get("content-type");
+        if (!type || !(kind === "json" ? validJsonType(type) : validPngType(type)))
+          throw new Error("invalid Home content type");
+        const encoding = response.headers.get("content-encoding");
+        if (encoding && encoding.toLowerCase() !== "identity") throw new Error("unsupported Home content encoding");
+        const limit = kind === "json" ? MAX_JSON_BYTES : MAX_PNG_BYTES;
+        const declared = response.headers.get("content-length");
+        if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit))
+          throw new Error("Home body too large");
+        if (!response.body) throw new Error("missing Home response body");
+        reader = response.body.getReader();
+        /** @type {Buffer[]} */ const chunks = [];
+        let size = 0;
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          size += part.value.byteLength;
+          if (size > limit) throw new Error("Home body too large");
+          if (part.value.byteLength) chunks.push(Buffer.from(part.value));
+        }
+        if (declared !== null && size !== Number(declared)) throw new Error("incomplete Home response");
+        return { status, bytes: Buffer.concat(chunks, size) };
+      };
+      return await Promise.race([transfer(), aborted]);
     } finally {
-      reader?.releaseLock();
+      if (reader) {
+        void reader.cancel().catch(() => {});
+        reader.releaseLock();
+      } else {
+        void response?.body?.cancel().catch(() => {});
+      }
       clearTimeout(timer);
-      attemptSignal?.removeEventListener("abort", forwardAbort);
+      signal?.removeEventListener("abort", forwardAbort);
       release();
     }
   }
@@ -151,8 +163,8 @@ export function createBoardArtTransport({ artUrl, fetchImpl = fetch, timeoutMs =
     origin,
     /** @param {AbortSignal} [signal] @returns {Promise<IndexRead>} */
     async index(signal) {
-      const result = await request("/v1/board/index.json", "json", false, signal);
-      if (result.status !== 200) throw new Error("Home index status was not successful");
+      const result = await request("/v1/board/index.json", { kind: "json", signal });
+      if (!result.bytes) throw new Error("Home index status was not successful");
       const index = parseIndexBytes(result.bytes);
       const revision = index.revision;
       const indexed = new Set(index.files.map(({ path }) => path));
@@ -160,12 +172,52 @@ export function createBoardArtTransport({ artUrl, fetchImpl = fetch, timeoutMs =
         index,
         indexBytes: result.bytes,
         /** @param {string} path @returns {Promise<AssetRead>} */
-        asset: (path) => {
+        asset: async (path) => {
           if (!safePath(path) || !indexed.has(path)) return Promise.reject(new Error("asset path is not indexed"));
           const kind = path.endsWith(".json") ? "json" : "png";
-          return /** @type {Promise<AssetRead>} */ (request(`/v1/board/${revision}/${path}`, kind, true, signal));
+          const result = await request(`/v1/board/${revision}/${path}`, { kind, statuses: [404, 410], signal });
+          if (result.status === 404 || result.status === 410) return { status: result.status };
+          if (!result.bytes) throw new Error("missing asset");
+          return { status: 200, bytes: result.bytes };
         },
       };
+    },
+    /** @param {string} alias @param {string} profile @param {LiveRequest} options */
+    async mint(alias, profile, options) {
+      if (!isLiveAlias(alias) || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(profile))
+        throw new Error("invalid mint identity or profile");
+      const { status } = await request(`/mint/${alias}?profile=${encodeURIComponent(profile)}`, {
+        ...options,
+        method: "POST",
+        statuses: [200, 202, 400, 503],
+      });
+      return status;
+    },
+    /** @param {string} alias @param {LiveRequest} options @returns {Promise<HomeState|null>} */
+    async familyStatus(alias, options) {
+      if (!isLiveAlias(alias)) throw new Error("invalid live alias");
+      const { status, bytes } = await request(`/family/${alias}/status`, { ...options, kind: "json", statuses: [404] });
+      if (status === 404) return null;
+      if (!bytes) throw new Error("missing live status");
+      const value = parseJsonBytes(bytes);
+      if (!isJsonObject(value)) throw new Error("invalid live status");
+      const { state, reason } = value;
+      if (
+        (state !== "queued" && state !== "minting" && state !== "ready" && state !== "failed") ||
+        (reason !== null && typeof reason !== "string")
+      )
+        throw new Error("invalid live status");
+      return { state, reason: typeof reason === "string" ? reason : null };
+    },
+    /** @param {string} alias @param {string} path @param {LiveRequest} options */
+    async familyAsset(alias, path, options) {
+      if (!isLiveAlias(alias) || !LIVE_FILES.includes(path)) throw new Error("invalid live asset path");
+      const { bytes } = await request(`/family/${alias}/${path}`, {
+        ...options,
+        kind: path.endsWith(".json") ? "json" : "png",
+      });
+      if (!bytes) throw new Error("missing live asset");
+      return bytes;
     },
   };
 }

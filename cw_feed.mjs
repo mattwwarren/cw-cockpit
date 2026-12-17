@@ -104,8 +104,10 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000, tickSecon
   /** @type {Record<SourceName, SourceState>} */
   const state = { tasks: freshState(), peek: freshState(), status: freshState(), sessions: freshState() };
   const board = createBoard({ now, intervalMs, tickSeconds });
-  /** @type {SourceName[]} */
-  const sourceNames = ["tasks", "peek", "status", "sessions"];
+  const sourceNames = /** @type {const} */ (["tasks", "peek", "status", "sessions"]);
+  /** @type {Set<"tasks"|"peek">} */ const rosterStarted = new Set();
+  /** @type {Set<(name:"tasks"|"peek")=>void>} */
+  const rosterObservers = new Set();
   let version = 0;
   /** @type {ViewMemo} */
   let memo = { version: -1, view: [] };
@@ -138,10 +140,29 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000, tickSecon
           s.okAt = settledAt;
           version += 1;
         }
-        board.settle(name, { ok, data: ok ? data : null, attemptAt, settledAt, okAt: s.okAt, error });
+        try {
+          board.settle(name, { ok, data: ok ? data : null, attemptAt, settledAt, okAt: s.okAt, error });
+        } finally {
+          if (name === "tasks" || name === "peek") {
+            for (const observer of rosterObservers) {
+              try {
+                observer(name);
+              } catch {
+                // Observers cannot change a feed result.
+              }
+            }
+          }
+        }
       })
       .finally(() => {
         s.inflight = null;
+        if (
+          (name === "tasks" || name === "peek") &&
+          rosterStarted.size === 2 &&
+          !state.tasks.inflight &&
+          !state.peek.inflight
+        )
+          rosterStarted.clear();
       });
     // Default reads don't await refreshes. Report projection errors once while
     // still letting callers that await a completion handle see its rejection.
@@ -154,7 +175,13 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000, tickSecon
     const handles = {};
     for (const name of sourceNames) {
       const s = state[name];
-      if (!s.inflight && now() - s.attemptAt >= intervalMs) refresh(name);
+      const roster = name === "tasks" || name === "peek";
+      // Either leg can settle early, but it cannot start again until its partner
+      // settles. Preserve the per-source deadlines and waited read handles.
+      if (!s.inflight && (!roster || !rosterStarted.has(name)) && now() - s.attemptAt >= intervalMs) {
+        if (roster) rosterStarted.add(name);
+        refresh(name);
+      }
       if (s.inflight) handles[name] = s.inflight;
     }
     return handles;
@@ -201,6 +228,14 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000, tickSecon
 
   return {
     refreshDue,
+    snapshot,
+    /** @param {(name:"tasks"|"peek")=>void} observer */
+    onRosterSettlement(observer) {
+      rosterObservers.add(observer);
+      return () => {
+        rosterObservers.delete(observer);
+      };
+    },
     // wait=true resolves after in-flight refreshes settle (tests, smoke).
     /**
      * @param {{ wait?: boolean }} [opts]

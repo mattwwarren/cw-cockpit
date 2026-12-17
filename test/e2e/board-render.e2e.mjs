@@ -2,6 +2,7 @@
 // focuses its native row, preserves the disclosure on repeat and never opens a session.
 // All eight wear pips remain visible at the bottom of the egg band at both art sizes.
 // Four crowded STOP bodies stay individually pickable during gait at field edges and among WAIT neighbors.
+// Resting STOP bodies paint over their ordinary peers, whose fitted positions stay intact.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -239,7 +240,8 @@ test("paint replay phases using the same scene and painter as the live board", a
             legends: scene.legends.length,
             bodies: scene.bodies.map((b) => b.kind),
             visibleWear: multiplier === null ? null : visibleWear(scene, palette.ink),
-            stopPainted: useLoaded ? painted.slice(0, 4) : [],
+            stopPainted: useLoaded ? painted.slice(-4) : [],
+            lastRings: useLoaded ? scene.bodies.slice(-4).map(({ ringTo }) => ringTo) : [],
             picks: useLoaded
               ? scene.bodies
                   .filter(({ ringTo }) => ringTo === "critical")
@@ -333,10 +335,11 @@ test("paint replay phases using the same scene and painter as the live board", a
     const sampledBounds = new Set();
     const crowded = { ...frame, waitByKey: null, poses: [] };
     for (const now of [0.06, 0.7, 1.3]) {
-      const { stopPainted, picks } = await draw.evaluate((painter, data) => painter.draw(data, null, true), {
+      const { stopPainted, lastRings, picks } = await draw.evaluate((painter, data) => painter.draw(data, null, true), {
         ...crowded,
         now,
       });
+      assert.deepEqual(lastRings, Array(4).fill("critical"));
       assert.deepEqual(new Set(stopPainted.map(([, , px]) => px)), new Set([41, 68]));
       sampledBounds.add(JSON.stringify(stopPainted));
       assert.equal(picks.length, 4);

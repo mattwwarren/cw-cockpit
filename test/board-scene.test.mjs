@@ -171,9 +171,15 @@ test("four overlapping finalize STOP bodies keep individual fitted activation st
 test("four mixed-size STOP bodies stay pickable at the field edges and in a dense A3 layout", async () => {
   const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
   const { bindArtIdentity } = await import("../public/lib/board/art-identity.js");
+  const { fitBody } = await import("../public/lib/board/scene-geometry.js");
+  const { idleOffset } = await import("../public/lib/board/idle.js");
   const { mixedFinalizeFrame } = await import("./replay/board-frames.mjs");
   for (const edge of ["left", "right", "dense"]) {
     const frame = mixedFinalizeFrame(edge);
+    const tickets = new Map(frame.display.tickets.map((row) => [row.key, row]));
+    const ordered = [...frame.placements].sort(ticketOrder);
+    const stopsInOrder = ordered.filter(({ key }) => tickets.get(key).recommend === "STOP");
+    const waits = ordered.filter(({ key }) => tickets.get(key).recommend === "WAIT");
     const art = new Map();
     for (const { key, client, ticketId } of frame.placements) {
       const { family, idleDigest } = await bindArtIdentity(client, ticketId, ["a", "b"]);
@@ -185,11 +191,21 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
       });
     }
     for (let ms = 0; ms <= 1500; ms += 10) {
-      const scene = projectScene({ ...frame, now: ms / 1000 }, { motion: true, art: (key) => art.get(key) });
+      const now = ms / 1000;
+      const options = { motion: true, art: (key) => art.get(key) };
+      const scene = projectScene({ ...frame, now }, options);
       assert.deepEqual(
         scene.bodies.map(({ key }) => key),
-        [...frame.placements].sort(ticketOrder).map(({ key }) => key),
+        [...waits, ...stopsInOrder].map(({ key }) => key),
       );
+      const bounds = new Map(scene.bodies.map(({ key, rect }) => [key, rect]));
+      for (const box of waits) {
+        const { multiplier, idleDigest } = art.get(box.key);
+        assert.deepEqual(
+          bounds.get(box.key),
+          fitBody(box, { ticket: tickets.get(box.key), multiplier, idle: idleOffset("biped", idleDigest, now) }),
+        );
+      }
       const stops = scene.bodies.filter(({ ringTo }) => ringTo === "critical");
       assert.equal(stops.length, 4);
       assert.deepEqual(new Set(stops.map(({ rect }) => rect.px)), new Set([41, 68]));
@@ -205,6 +221,17 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
         assert.ok(wins, `${key} has an exposed point at the ${edge} edge at ${ms} ms`);
       }
     }
+    const [placement] = waits;
+    const pose = { ...placement, kind: "unfold", x: 20, y: 48, px: 40, spriteFrom: 0, spriteTo: 5, visible: true };
+    const scene = projectScene(
+      { ...frame, poses: { get: (key) => (key === pose.key ? pose : null), values: () => [pose] } },
+      { motion: true, art: (key) => art.get(key) },
+    );
+    assert.equal(scene.bodies.at(-1).key, pose.key, "the moving UNFOLD stays in the live-pose pass");
+    assert.deepEqual(
+      scene.bodies.at(-1).rect,
+      fitBody(pose, { placement, ticket: tickets.get(pose.key), multiplier: art.get(pose.key).multiplier }),
+    );
   }
 });
 

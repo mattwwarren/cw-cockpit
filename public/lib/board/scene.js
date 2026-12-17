@@ -4,14 +4,7 @@ import { ticketOrder } from "./identity.js";
 import { collapseForm, idleOffset } from "./idle.js";
 import { bodyAt, FIELD, rosterClientAt, tallyAt } from "./layout.js";
 import { LIVE_STATUS, MOMENT_KIND } from "./moment-model.js";
-import {
-  BOARD_HEIGHT,
-  bodyMarks,
-  fitBody,
-  fitPickStrips,
-  ROSTER_HIT_TOP,
-  spaceCrowdedBodies,
-} from "./scene-geometry.js";
+import { BOARD_HEIGHT, bodyMarks, fitBody, ROSTER_HIT_TOP, spaceCrowdedBodies } from "./scene-geometry.js";
 import { CONNECTION, FRESHNESS } from "./snapshot.js";
 
 const { ASCEND, EVOLVE, FOLD, HATCH, PULSE, UNFOLD } = MOMENT_KIND;
@@ -104,31 +97,31 @@ export function projectScene(
     }
   }
 
-  const bodies = [...statics, ...poses, ...departures];
   const stopsByClient = new Map();
-  const stops = new Set();
-  for (const body of bodies) {
-    if (!body.pickable || (body.kind && body.kind !== PULSE)) continue;
-    const ticket = tickets.get(body.key);
-    if (!ticket || ticket.stage !== FINALIZE || ticket.recommend !== RECOMMEND.STOP) continue;
-    stops.add(body);
-    if (!stopsByClient.has(ticket.client)) stopsByClient.set(ticket.client, []);
-    stopsByClient.get(ticket.client).push(body);
+  function restingStopsLast(group) {
+    const ordinary = [];
+    const stops = [];
+    for (const body of group) {
+      const ticket = tickets.get(body.key);
+      if (
+        body.pickable &&
+        (!body.kind || body.kind === PULSE) &&
+        ticket?.stage === FINALIZE &&
+        ticket.recommend === RECOMMEND.STOP
+      ) {
+        stops.push(body);
+        if (!stopsByClient.has(ticket.client)) stopsByClient.set(ticket.client, []);
+        stopsByClient.get(ticket.client).push(body);
+      } else {
+        ordinary.push(body);
+      }
+    }
+    return [...ordinary, ...stops];
   }
+  const bodies = [...restingStopsLast(statics), ...restingStopsLast(poses), ...departures];
   for (const group of stopsByClient.values()) {
     const fitted = spaceCrowdedBodies(group.map((body) => body.rect));
     group.forEach((body, i) => {
-      body.rect = fitted[i];
-    });
-  }
-  if (stops.size) {
-    const live = bodies.filter((body) => body.pickable);
-    const indices = new Set(live.flatMap((body, i) => (stops.has(body) ? [i] : [])));
-    const fitted = fitPickStrips(
-      live.map((body) => body.rect),
-      indices,
-    );
-    live.forEach((body, i) => {
       body.rect = fitted[i];
     });
   }

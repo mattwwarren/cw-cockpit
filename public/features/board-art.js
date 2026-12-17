@@ -185,7 +185,7 @@ export function createBoardArt({
           const pending = { cost, settle: null, cancel: null };
           pending.cancel =
             !retried.has(path) &&
-            cache.waitForRetiredDecode(path, cost, (grant) => {
+            cache.waitForRelease(path, cost, (grant) => {
               if (grant) pending.settle = grant;
               else {
                 pendingRetries.delete(path);

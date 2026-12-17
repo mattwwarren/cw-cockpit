@@ -4,12 +4,11 @@ const retryPools = new WeakMap();
 // A reservation remains charged until the decoder settles, including after abort.
 export function createBoardBitmapCache({ budget = undefined, allowance = windowAllowance } = {}) {
   const usage = budget === undefined ? allowance : { budget, bytes: 0 };
-  if (!retryPools.has(usage)) retryPools.set(usage, { reclaimableBytes: 0, waiters: new Set() });
+  if (!retryPools.has(usage)) retryPools.set(usage, { unsettledBytes: 0, waiters: new Set() });
   const pool = retryPools.get(usage);
   const ready = new Map();
-  let reserved = 0;
   let disposed = false;
-  const canWait = (cost) => !disposed && cost <= usage.budget - usage.bytes + pool.reclaimableBytes;
+  const canWait = (cost) => !disposed && cost <= usage.budget - usage.bytes + pool.unsettledBytes;
   const wakeWaiters = () => {
     for (const wake of pool.waiters) wake();
   };
@@ -22,16 +21,15 @@ export function createBoardBitmapCache({ budget = undefined, allowance = windowA
     usage.bytes -= entry.cost;
   }
 
-  function reserve(path, cost, claim = false) {
+  function reserve(path, cost) {
     if (disposed || cost > usage.budget - usage.bytes) return null;
     usage.bytes += cost;
-    if (claim) pool.reclaimableBytes += cost;
-    else reserved += cost;
+    pool.unsettledBytes += cost;
     let settled = false;
     return (bitmap, keep) => {
       if (settled) throw new Error("bitmap reservation already settled");
       settled = true;
-      if (!claim) reserved -= cost;
+      pool.unsettledBytes -= cost;
       if (keep && bitmap && !disposed) {
         drop(path);
         ready.set(path, { bitmap, cost });
@@ -39,10 +37,7 @@ export function createBoardBitmapCache({ budget = undefined, allowance = windowA
         bitmap?.close();
         usage.bytes -= cost;
       }
-      if (claim || disposed) {
-        pool.reclaimableBytes -= cost;
-        wakeWaiters();
-      }
+      wakeWaiters();
     };
   }
 
@@ -52,13 +47,19 @@ export function createBoardBitmapCache({ budget = undefined, allowance = windowA
       return usage.bytes;
     },
     retain(paths) {
-      for (const path of ready.keys()) if (!paths.has(path)) drop(path);
+      let evicted = false;
+      for (const path of ready.keys()) {
+        if (paths.has(path)) continue;
+        drop(path);
+        evicted = true;
+      }
+      if (evicted) wakeWaiters();
     },
-    waitForRetiredDecode(path, cost, retry) {
-      // Retired decodes and provisional grants can both return their charged bytes.
+    waitForRelease(path, cost, retry) {
+      // Any unsettled reservation may still return its charged bytes.
       if (!canWait(cost)) return null;
       const wake = () => {
-        const settle = reserve(path, cost, true);
+        const settle = reserve(path, cost);
         if (!settle && canWait(cost)) return;
         pool.waiters.delete(wake);
         retry(settle);
@@ -70,7 +71,6 @@ export function createBoardBitmapCache({ budget = undefined, allowance = windowA
     dispose() {
       if (disposed) return;
       disposed = true;
-      pool.reclaimableBytes += reserved;
       for (const path of ready.keys()) drop(path);
       wakeWaiters();
     },

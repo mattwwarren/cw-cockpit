@@ -144,9 +144,9 @@ test("a smaller replacement can claim the first release while a larger one stays
 
   const reopened = createBoardBitmapCache({ allowance });
   const grants = new Map();
-  reopened.waitForRetiredDecode("large", 16, (grant) => grants.set("large", grant));
-  reopened.waitForRetiredDecode("small", 8, (grant) => grants.set("small", grant));
-  reopened.waitForRetiredDecode("too large once small commits", 20, (grant) => grants.set("unfunded", grant));
+  reopened.waitForRelease("large", 16, (grant) => grants.set("large", grant));
+  reopened.waitForRelease("small", 8, (grant) => grants.set("small", grant));
+  reopened.waitForRelease("too large once small commits", 20, (grant) => grants.set("unfunded", grant));
   first();
   assert.deepEqual([...grants.keys()], ["small"]);
   assert.equal(reopened.bytes, 24);
@@ -157,6 +157,48 @@ test("a smaller replacement can claim the first release while a larger one stays
   grants.get("large")();
   reopened.dispose();
   assert.equal(allowance.bytes, 0);
+});
+
+test("ready bitmap eviction grants a waiting reopen while the old decode is still pending", () => {
+  const allowance = { budget: 24, bytes: 0 };
+  const old = createBoardBitmapCache({ allowance });
+  const finishOld = old.reserve("old decode", 8);
+  old.dispose();
+
+  const reopened = createBoardBitmapCache({ allowance });
+  let closed = 0;
+  reopened.reserve("kept", 16)({ close: () => closed++ }, true);
+  let retry;
+  assert.ok(reopened.waitForRelease("waiting", 8, (grant) => (retry = grant)));
+  assert.equal(retry, undefined);
+  reopened.retain(new Set());
+  assert.equal(closed, 1);
+  assert.equal(typeof retry, "function", "eviction grants the retry synchronously");
+  assert.equal(allowance.bytes, 16, "both the old decode and the grant are still charged");
+  finishOld();
+  retry();
+  reopened.dispose();
+  assert.equal(allowance.bytes, 0);
+});
+
+test("an ordinary live reservation can fund one waiting retry when it settles", () => {
+  const cache = createBoardBitmapCache({ budget: 24 });
+  const finish = cache.reserve("active decode", 24);
+  const grants = [];
+  assert.ok(cache.waitForRelease("waiting", 8, (grant) => grants.push(grant)));
+  assert.deepEqual(grants, []);
+  finish();
+  assert.equal(grants.length, 1);
+  assert.equal(typeof grants[0], "function");
+  grants[0]({ close() {} }, true);
+  assert.equal(
+    cache.waitForRelease("over budget", 24, () => assert.fail("unexpected retry")),
+    null,
+  );
+  cache.retain(new Set());
+  assert.equal(grants.length, 1);
+  cache.dispose();
+  assert.equal(cache.bytes, 0);
 });
 
 test("a failed retry passes its shared allowance to another wanted form", async (t) => {

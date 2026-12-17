@@ -95,7 +95,9 @@ export async function startHomeFixture({ pack = makePack(), status = 200, holdIn
       return sendIndex();
     }
     counts.assets++;
-    const path = decodeURIComponent((req.url ?? "").replace(/^\/v1\/board\/[a-f0-9]{64}\//, ""));
+    const prefix = `/v1/board/${pack.index.revision}/`;
+    if (!req.url?.startsWith(prefix)) return res.writeHead(404).end();
+    const path = req.url.slice(prefix.length);
     const bytes = pack.assets.get(path);
     return bytes
       ? res.writeHead(200, { "content-type": path.endsWith(".json") ? "application/json" : "image/png" }).end(bytes)

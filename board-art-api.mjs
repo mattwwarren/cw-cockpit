@@ -2,8 +2,8 @@ import { createBoardArtCache } from "./board-art-cache.mjs";
 import { isHash, safePath } from "./board-art-contract.mjs";
 import { parseArtOrigin } from "./board-art-transport.mjs";
 
-const INDEX_PATH = "/api/board-art/index.json";
 const PREFIX = "/api/board-art/";
+const INDEX_PATH = `${PREFIX}index.json`;
 
 /** @param {string} value */
 function failure(value) {
@@ -18,7 +18,8 @@ export function createBoardArtApi(artUrl) {
   return async (req, res, url) => {
     const raw = req.url ?? "";
     const rawPath = raw.split(/[?#]/, 1)[0] ?? "";
-    if (!rawPath.startsWith(PREFIX) && !url.pathname.startsWith(PREFIX)) return false;
+    const literalPrefix = rawPath.startsWith(PREFIX);
+    if (!literalPrefix && !url.pathname.startsWith(PREFIX)) return false;
     const headers = {
       "Content-Type": "text/plain; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
@@ -30,7 +31,7 @@ export function createBoardArtApi(artUrl) {
       res.end(body);
     };
     /** @type {RegExpExecArray|null} */
-    const parsed = /^\/api\/board-art\/([^/?#]+)\/([^?#]+)$/.exec(rawPath);
+    const parsed = literalPrefix ? /^([^/?#]+)\/([^?#]+)$/.exec(rawPath.slice(PREFIX.length)) : null;
     const index = rawPath === INDEX_PATH;
     const valid = index || Boolean(parsed && isHash(parsed[1]) && safePath(parsed[2] ?? ""));
     const query = raw.includes("?") ? raw.slice(raw.indexOf("?") + 1) : "";

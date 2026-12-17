@@ -84,4 +84,10 @@ test("board art HTTP adapter validates routes and returns verified pack bytes", 
     assert.equal(response.headers["x-content-type-options"], "nosniff");
   }
   assert.equal(home.counts.assets, upstreamAssets, "verified local asset reads do not fetch assets from Home");
+  const wrongHomeRevision = await rawRequest({
+    host,
+    port: Number(new URL(home.url).port),
+    path: `/v1/board/${"0".repeat(64)}/manifest.json`,
+  });
+  assert.equal(wrongHomeRevision.status, 404);
 });

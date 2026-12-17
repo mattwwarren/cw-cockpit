@@ -176,6 +176,7 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
   const { mixedFinalizeFrame } = await import("./replay/board-frames.mjs");
   for (const edge of ["left", "right", "dense"]) {
     const frame = mixedFinalizeFrame(edge);
+    const pulsing = edge === "dense" ? mixedFinalizeFrame(edge, { pulse: true }) : null;
     const tickets = new Map(frame.display.tickets.map((row) => [row.key, row]));
     const ordered = [...frame.placements].sort(ticketOrder);
     const stopsInOrder = ordered.filter(({ key }) => tickets.get(key).recommend === "STOP");
@@ -193,11 +194,15 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
     for (let ms = 0; ms <= 1500; ms += 10) {
       const now = ms / 1000;
       const options = { motion: true, art: (key) => art.get(key) };
-      const scene = projectScene({ ...frame, now }, options);
-      assert.deepEqual(
-        scene.bodies.map(({ key }) => key),
-        [...waits, ...stopsInOrder].map(({ key }) => key),
-      );
+      const sample = pulsing?.now === now ? pulsing : { ...frame, now };
+      const scene = projectScene(sample, options);
+      if (sample === pulsing) {
+        const [pulse] = sample.poses.values();
+        assert.equal(pulse.kind, "pulse");
+        const body = scene.bodies.find(({ key }) => key === pulse.key);
+        assert.deepEqual([body.ringFrom, body.ringTo, body.ringBurst], ["content", "dozing", pulse.ringBurst]);
+        assert.ok(body.ringBurst > 0);
+      }
       const bounds = new Map(scene.bodies.map(({ key, rect }) => [key, rect]));
       for (const box of waits) {
         const { multiplier, idleDigest } = art.get(box.key);
@@ -218,8 +223,12 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
             ),
           ),
         );
-        assert.ok(wins, `${key} has an exposed point at the ${edge} edge at ${ms} ms`);
+        assert.ok(wins, `${key} has an exposed point in the ${edge} layout at ${ms} ms`);
       }
+      assert.deepEqual(
+        scene.bodies.map(({ key }) => key),
+        [...waits, ...stopsInOrder].map(({ key }) => key),
+      );
     }
     const [placement] = waits;
     const pose = { ...placement, kind: "unfold", x: 20, y: 48, px: 40, spriteFrom: 0, spriteTo: 5, visible: true };

@@ -22,7 +22,7 @@ export function projectScene(
   const placements = new Map(frame.placements.map((p) => [p.key, p]));
   const backlog = new Set(frame.backlog.map((p) => p.key));
   const overflow = new Set(frame.overflow.map((p) => p.key));
-  const statics = [];
+  const resting = [];
   const poses = [];
   const departures = [];
   const needs = [];
@@ -74,9 +74,12 @@ export function projectScene(
   for (const placement of [...frame.placements].sort(ticketOrder)) {
     const ticket = tickets.get(placement.key);
     const pose = frame.poses.get(placement.key);
-    if (!motion || !pose) statics.push(body(placement, ticket, true));
-    else if (pose.visible && pose.kind !== FOLD) poses.push(body(pose, ticket, true, placement));
-    else if (pose.kind === HATCH || pose.kind === UNFOLD) {
+    if (!motion || !pose) resting.push(body(placement, ticket, true));
+    else if (pose.visible && pose.kind !== FOLD) {
+      // A ring-only pulse keeps the body's resting paint order.
+      const group = pose.kind === PULSE ? resting : poses;
+      group.push(body(pose, ticket, true, placement));
+    } else if (pose.kind === HATCH || pose.kind === UNFOLD) {
       // The first sample may round a growing body to zero pixels.
       demand(pose, collapseForm(pose.spriteFrom), collapseForm(pose.spriteTo));
       moving = true;
@@ -98,27 +101,19 @@ export function projectScene(
   }
 
   const stopsByClient = new Map();
-  function restingStopsLast(group) {
-    const ordinary = [];
-    const stops = [];
-    for (const body of group) {
-      const ticket = tickets.get(body.key);
-      if (
-        body.pickable &&
-        (!body.kind || body.kind === PULSE) &&
-        ticket?.stage === FINALIZE &&
-        ticket.recommend === RECOMMEND.STOP
-      ) {
-        stops.push(body);
-        if (!stopsByClient.has(ticket.client)) stopsByClient.set(ticket.client, []);
-        stopsByClient.get(ticket.client).push(body);
-      } else {
-        ordinary.push(body);
-      }
+  const ordinary = [];
+  const stops = [];
+  for (const body of resting) {
+    const ticket = tickets.get(body.key);
+    if (body.pickable && ticket?.stage === FINALIZE && ticket.recommend === RECOMMEND.STOP) {
+      stops.push(body);
+      if (!stopsByClient.has(ticket.client)) stopsByClient.set(ticket.client, []);
+      stopsByClient.get(ticket.client).push(body);
+    } else {
+      ordinary.push(body);
     }
-    return [...ordinary, ...stops];
   }
-  const bodies = [...restingStopsLast(statics), ...restingStopsLast(poses), ...departures];
+  const bodies = [...ordinary, ...stops, ...poses, ...departures];
   for (const group of stopsByClient.values()) {
     const fitted = spaceCrowdedBodies(group.map((body) => body.rect));
     group.forEach((body, i) => {

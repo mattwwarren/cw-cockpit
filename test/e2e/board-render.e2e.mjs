@@ -2,6 +2,7 @@
 // focuses its native row, preserves the disclosure on repeat and never opens a session.
 // All eight wear pips remain visible at the bottom of the egg band at both art sizes.
 // Four crowded STOP bodies stay individually pickable during gait at field edges and among WAIT neighbors.
+// A WAIT neighbor's ring pulse leaves all four STOP bodies individually pickable.
 // Resting STOP bodies paint over their ordinary peers, whose fitted positions stay intact.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -333,22 +334,25 @@ test("paint replay phases using the same scene and painter as the live board", a
   );
   for (const { edge, frame } of layouts) {
     const sampledBounds = new Set();
-    const crowded = { ...frame, waitByKey: null, poses: [] };
     for (const now of [0.06, 0.7, 1.3]) {
+      const sample = edge === "dense" && now === 1.3 ? mixedFinalizeFrame(edge, { pulse: true }) : frame;
       const { stopPainted, lastRings, picks } = await draw.evaluate((painter, data) => painter.draw(data, null, true), {
-        ...crowded,
+        ...sample,
+        waitByKey: null,
+        poses: sample.poses.values(),
         now,
       });
-      assert.deepEqual(lastRings, Array(4).fill("critical"));
-      assert.deepEqual(new Set(stopPainted.map(([, , px]) => px)), new Set([41, 68]));
-      sampledBounds.add(JSON.stringify(stopPainted));
       assert.equal(picks.length, 4);
       for (const { key, position } of picks) {
         assert.ok(position, `${key} has a winning canvas point at the ${edge} edge`);
         await page.locator(".board-canvas").click({ position });
         assert.equal(await draw.evaluate((painter) => painter.picked()), key);
       }
+      assert.deepEqual(lastRings, Array(4).fill("critical"));
+      assert.deepEqual(new Set(stopPainted.map(([, , px]) => px)), new Set([41, 68]));
+      sampledBounds.add(JSON.stringify(stopPainted));
       if (now === 0.06) await c.shot(`replay-crowded-finalize-${edge}`);
+      if (sample !== frame) await c.shot("replay-crowded-finalize-pulse");
     }
     assert.ok(sampledBounds.size > 1, "decoded family gait changes the painted bounds");
     await assertAccessible(page, `board-render-crowded-finalize-${edge}`);

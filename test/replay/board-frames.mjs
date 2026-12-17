@@ -60,7 +60,7 @@ export function crowdedFinalizeFrame() {
   return createBoardStep({ now: () => 0 }).advance({ requestOrdinal: 1, board: board({ tickets }) }).frame;
 }
 
-export function mixedFinalizeFrame(edge) {
+export function mixedFinalizeFrame(edge, { pulse = false } = {}) {
   if (edge === "dense") {
     const tickets = Array.from({ length: 547 }, (_, i) =>
       ticket({
@@ -70,7 +70,20 @@ export function mixedFinalizeFrame(edge) {
         recommend: i < 4 ? "STOP" : "WAIT",
       }),
     );
-    return createBoardStep({ now: () => 0 }).advance({ requestOrdinal: 1, board: board({ tickets }) }).frame;
+    const time = clock();
+    const step = createBoardStep({ now: time.now });
+    const { frame } = step.advance({ requestOrdinal: 1, board: board({ tickets }) });
+    if (!pulse) return frame;
+    time.set(1);
+    step.advance({
+      requestOrdinal: 2,
+      board: board({
+        sequence: 2,
+        tickets: tickets.map((row) => (row.ticketId === "244" ? { ...row, idleMin: 6 } : row)),
+      }),
+    });
+    time.set(1.3);
+    return step.sample();
   }
   const tickets = ["543", "544", "545", "546", "999"].map((ticketId) =>
     ticket({ ticketId, stage: "finalize", recommend: ticketId === "999" ? "WAIT" : "STOP" }),

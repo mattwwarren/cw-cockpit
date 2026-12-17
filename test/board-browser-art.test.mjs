@@ -146,50 +146,109 @@ test("a smaller replacement can claim the first release while a larger one stays
   const grants = new Map();
   reopened.waitForRetiredDecode("large", 16, (grant) => grants.set("large", grant));
   reopened.waitForRetiredDecode("small", 8, (grant) => grants.set("small", grant));
+  reopened.waitForRetiredDecode("too large once small commits", 20, (grant) => grants.set("unfunded", grant));
   first();
   assert.deepEqual([...grants.keys()], ["small"]);
   assert.equal(reopened.bytes, 24);
   grants.get("small")({ close() {} }, true);
+  assert.equal(grants.get("unfunded"), null);
   second();
-  assert.deepEqual([...grants.keys()], ["small", "large"]);
+  assert.deepEqual([...grants.keys()], ["small", "unfunded", "large"]);
   grants.get("large")();
   reopened.dispose();
   assert.equal(allowance.bytes, 0);
 });
 
-test("hiding a reopened pane returns a retry claim that has not reached decode", async (t) => {
-  const cost = 640 * 360 * 4;
-  const allowance = { budget: cost, bytes: 0 };
+test("a failed retry passes its shared allowance to another wanted form", async (t) => {
+  const cost = 16 * 16 * 4;
+  const allowance = { budget: 640 * 360 * 4 + cost, bytes: 0 };
   const old = createBoardBitmapCache({ allowance });
-  const release = old.reserve("background", cost);
+  const release = old.reserve("old form", cost);
   old.dispose();
 
   const fake = artDouble(renderArtPack());
+  const requests = (form) => fake.counts.requests.filter((path) => path.endsWith(`/${form}.png`));
+  const art = createBoardArt({ ...fake, allowance });
+  t.after(() => art.dispose());
+  art.demand([demand]);
+  art.setVisible(true);
+  await until(() => art.background() && requests(1).length === 1 && requests(2).length === 1);
+  const winner = fake.counts.requests
+    .find((path) => /\/[12]\.png$/.test(path))
+    .split("/")
+    .at(-1)[0];
+  const other = winner === "1" ? 2 : 1;
+  fake.miss(requests(winner)[0].split("/").slice(1).join("/"));
+  release();
+  await until(() => art.lookup(demand.key, 1, 2)?.images[other]);
+  assert.equal(requests(winner).length, 2);
+  assert.equal(requests(other).length, 2);
+  art.dispose();
+  assert.equal(allowance.bytes, 0);
+});
+
+test("hiding returns a retry claim and the resumed form can wait for another retired decode", async (t) => {
+  const cost = 16 * 16 * 4;
+  const backgroundCost = 640 * 360 * 4;
+  const allowance = { budget: backgroundCost + 2 * cost, bytes: 0 };
+  const pack = renderArtPack();
+  const previous = artDouble(pack);
+  previous.holdDecode(true);
+  const old = createBoardArt({ ...previous, allowance });
+  t.after(() => {
+    old.dispose();
+    for (const release of previous.held.splice(0)) release();
+  });
+  old.demand([demand]);
+  old.setVisible(true);
+  await until(() => previous.held.length === 3);
+  previous.held.shift()();
+  await until(() => old.background());
+  old.dispose();
+
+  const fake = artDouble(pack);
   let finishFetch;
-  let requests = 0;
+  let heldPath;
+  let aborted = false;
   const art = createBoardArt({
     ...fake,
     allowance,
     fetchArt: async (url, options) => {
-      if (url.includes("/background.png?") && ++requests === 2)
+      if (heldPath && url.includes(heldPath) && !finishFetch) {
+        options.signal.addEventListener("abort", () => (aborted = true), { once: true });
         await new Promise((resolve) => {
           finishFetch = resolve;
         });
+      }
       return fake.fetchArt(url, options);
     },
   });
   t.after(() => art.dispose());
+  art.demand([demand]);
   art.setVisible(true);
-  await until(() => fake.counts.requests.some((path) => path.endsWith("/background.png")));
-  release();
+  const forms = () => fake.counts.requests.filter((path) => /\/[12]\.png$/.test(path));
+  await until(() => art.background() && forms().length === 2);
+  [heldPath] = forms();
+  const held = Number(heldPath.split("/").at(-1)[0]);
+  const other = held === 1 ? 2 : 1;
+  previous.held.shift()();
   await until(() => finishFetch);
-  assert.equal(allowance.bytes, cost);
+  assert.equal(allowance.bytes, backgroundCost + 2 * cost);
   art.setVisible(false);
-  assert.equal(allowance.bytes, 0);
-  finishFetch();
+  assert.ok(aborted);
+  assert.equal(allowance.bytes, backgroundCost + cost);
   art.setVisible(true);
-  await until(() => art.background());
-  assert.equal(fake.counts.decode, 1);
+  await until(() => art.lookup(demand.key, 1, 2)?.images[other]);
+  finishFetch();
+  await until(() => forms().filter((path) => path === heldPath).length === 3);
+  assert.equal(art.lookup(demand.key, 1, 2)?.images[held], undefined);
+  previous.held.shift()();
+  await until(() => art.lookup(demand.key, 1, 2)?.images[held]);
+  assert.equal(forms().filter((path) => path === heldPath).length, 4);
+  assert.equal(fake.counts.decode, 3);
+  assert.equal(previous.counts.closed, 3);
+  art.dispose();
+  assert.equal(allowance.bytes, 0);
 });
 
 test("PNG decode concurrency is bounded and oversized sprites are rejected before decode", async () => {

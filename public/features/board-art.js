@@ -206,6 +206,7 @@ export function createBoardArt({
     } catch {
       if (!controller.signal.aborted) misses.add(path);
     } finally {
+      if (retry && !controller.signal.aborted) retried.add(path);
       settle?.(bitmap, keep);
       jobs.delete(path);
       if (visible && !disposed) {
@@ -258,10 +259,7 @@ export function createBoardArt({
       const retry = pendingRetries.get(path);
       if (jobs.has(path) || misses.has(path) || metadata.has(path) || cache.get(path)) continue;
       if (retry && !retry.settle) continue;
-      if (retry) {
-        pendingRetries.delete(path);
-        retried.add(path);
-      }
+      if (retry) pendingRetries.delete(path);
       const controller = new AbortController();
       jobs.set(path, controller);
       void load(path, controller, retry);
@@ -278,11 +276,9 @@ export function createBoardArt({
       visible = value;
       if (value) reconcile();
       else {
+        for (const retry of pendingRetries.values()) retry.cancel();
         for (const controller of jobs.values()) controller.abort();
-        for (const retry of pendingRetries.values()) {
-          retry.cancel();
-          retry.settle?.();
-        }
+        for (const retry of pendingRetries.values()) retry.settle?.();
         pendingRetries.clear();
       }
     },

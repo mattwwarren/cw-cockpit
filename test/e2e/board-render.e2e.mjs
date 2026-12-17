@@ -1,7 +1,7 @@
 // A visible board paints a selectable ticket. Pointer selection reveals and
 // focuses its native row, preserves the disclosure on repeat and never opens a session.
 // All eight wear pips remain visible at the bottom of the egg band at both art sizes.
-// Four edge-crowded STOP bodies stay individually pickable during gait with later WAIT art.
+// Four crowded STOP bodies stay individually pickable during gait at field edges and among WAIT neighbors.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -239,19 +239,29 @@ test("paint replay phases using the same scene and painter as the live board", a
             legends: scene.legends.length,
             bodies: scene.bodies.map((b) => b.kind),
             visibleWear: multiplier === null ? null : visibleWear(scene, palette.ink),
-            lastPainted: painted.slice(-5),
+            stopPainted: useLoaded ? painted.slice(0, 4) : [],
             picks: useLoaded
-              ? scene.bodies.slice(0, 4).map(({ key, rect }) => {
-                  const y = rect.y + 15;
-                  const x = Array.from({ length: rect.px }, (_, i) => rect.x + i).find((x) =>
-                    [0.5, 1.5, 2.5].every((dx) => sceneTarget(scene, x + dx, y)?.key === key),
-                  );
-                  return {
-                    key,
-                    position:
-                      x === undefined ? null : { x: view.x + (x + 1.5) * view.scale, y: view.y + y * view.scale },
-                  };
-                })
+              ? scene.bodies
+                  .filter(({ ringTo }) => ringTo === "critical")
+                  .map(({ key, rect }) => {
+                    const offsets = Array.from({ length: rect.px - 3 }, (_, i) => i + 2);
+                    let position = null;
+                    offsets.some((dy) =>
+                      offsets.some((dx) => {
+                        const x = rect.x + dx;
+                        const y = rect.y + dy;
+                        if (
+                          ![-1.5, 1.5].every((u) =>
+                            [-1.5, 1.5].every((v) => sceneTarget(scene, x + u, y + v)?.key === key),
+                          )
+                        )
+                          return false;
+                        position = { x: view.x + x * view.scale, y: view.y + y * view.scale };
+                        return true;
+                      }),
+                    );
+                    return { key, position };
+                  })
               : [],
           };
         },
@@ -309,33 +319,27 @@ test("paint replay phases using the same scene and painter as the live board", a
     await c.shot(`replay-egg-wear-${multiplier}`);
   }
   await assertAccessible(page, "board-render-egg-wear");
-  const crowded = { ...mixedFinalizeFrame("right"), waitByKey: null, poses: [] };
   const requests = ["a", "b"].map((family) =>
     countRequests(page, `**/api/board-art/${pack.index.revision}/${family}/3.png?*`),
   );
-  await draw.evaluate((painter, placements) => painter.load(placements), crowded.placements);
-  await until("both authored sprite families decoded", async () =>
-    (
-      await draw.evaluate(
-        (painter, keys) => painter.decoded(keys),
-        crowded.placements.map(({ key }) => key),
-      )
-    ).every((width) => width === 16),
+  const layouts = ["left", "right", "dense"].map((edge) => ({ edge, frame: mixedFinalizeFrame(edge) }));
+  const placements = layouts.flatMap(({ frame }) => frame.placements);
+  await draw.evaluate((painter, placements) => painter.load(placements), placements);
+  const keys = placements.map(({ key }) => key);
+  await until("all layout sprites decoded", async () =>
+    (await draw.evaluate((painter, keys) => painter.decoded(keys), keys)).every((width) => width === 16),
   );
-  assert.deepEqual(
-    requests.map((counter) => counter.count()),
-    [1, 1],
-  );
-  for (const edge of ["left", "right"]) {
+  for (const { edge, frame } of layouts) {
     const sampledBounds = new Set();
+    const crowded = { ...frame, waitByKey: null, poses: [] };
     for (const now of [0.06, 0.7, 1.3]) {
-      const { lastPainted, picks } = await draw.evaluate((painter, data) => painter.draw(data, null, true), {
+      const { stopPainted, picks } = await draw.evaluate((painter, data) => painter.draw(data, null, true), {
         ...crowded,
-        placements: mixedFinalizeFrame(edge).placements,
         now,
       });
-      assert.deepEqual(new Set(lastPainted.map(([, , px]) => px)), new Set([41, 68]));
-      sampledBounds.add(JSON.stringify(lastPainted));
+      assert.deepEqual(new Set(stopPainted.map(([, , px]) => px)), new Set([41, 68]));
+      sampledBounds.add(JSON.stringify(stopPainted));
+      assert.equal(picks.length, 4);
       for (const { key, position } of picks) {
         assert.ok(position, `${key} has a winning canvas point at the ${edge} edge`);
         await page.locator(".board-canvas").click({ position });
@@ -346,6 +350,10 @@ test("paint replay phases using the same scene and painter as the live board", a
     assert.ok(sampledBounds.size > 1, "decoded family gait changes the painted bounds");
     await assertAccessible(page, `board-render-crowded-finalize-${edge}`);
   }
+  assert.deepEqual(
+    requests.map((counter) => counter.count()),
+    [1, 1],
+  );
   await draw.evaluate((painter) => painter.close());
 });
 

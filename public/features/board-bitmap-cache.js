@@ -1,14 +1,18 @@
 const windowAllowance = { budget: 64 * 1024 * 1024, bytes: 0 };
-const retirements = new WeakMap();
+const retryPools = new WeakMap();
 
 // A reservation remains charged until the decoder settles, including after abort.
 export function createBoardBitmapCache({ budget = undefined, allowance = windowAllowance } = {}) {
   const usage = budget === undefined ? allowance : { budget, bytes: 0 };
-  if (!retirements.has(usage)) retirements.set(usage, { bytes: 0, waiters: new Set() });
-  const retired = retirements.get(usage);
+  if (!retryPools.has(usage)) retryPools.set(usage, { reclaimableBytes: 0, waiters: new Set() });
+  const pool = retryPools.get(usage);
   const ready = new Map();
   let reserved = 0;
   let disposed = false;
+  const canWait = (cost) => !disposed && cost <= usage.budget - usage.bytes + pool.reclaimableBytes;
+  const wakeWaiters = () => {
+    for (const wake of pool.waiters) wake();
+  };
 
   function drop(path) {
     const entry = ready.get(path);
@@ -18,15 +22,16 @@ export function createBoardBitmapCache({ budget = undefined, allowance = windowA
     usage.bytes -= entry.cost;
   }
 
-  function reserve(path, cost) {
+  function reserve(path, cost, claim = false) {
     if (disposed || cost > usage.budget - usage.bytes) return null;
     usage.bytes += cost;
-    reserved += cost;
+    if (claim) pool.reclaimableBytes += cost;
+    else reserved += cost;
     let settled = false;
     return (bitmap, keep) => {
       if (settled) throw new Error("bitmap reservation already settled");
       settled = true;
-      reserved -= cost;
+      if (!claim) reserved -= cost;
       if (keep && bitmap && !disposed) {
         drop(path);
         ready.set(path, { bitmap, cost });
@@ -34,9 +39,9 @@ export function createBoardBitmapCache({ budget = undefined, allowance = windowA
         bitmap?.close();
         usage.bytes -= cost;
       }
-      if (disposed) {
-        retired.bytes -= cost;
-        for (const wake of retired.waiters) wake();
+      if (claim || disposed) {
+        pool.reclaimableBytes -= cost;
+        wakeWaiters();
       }
     };
   }
@@ -50,23 +55,24 @@ export function createBoardBitmapCache({ budget = undefined, allowance = windowA
       for (const path of ready.keys()) if (!paths.has(path)) drop(path);
     },
     waitForRetiredDecode(path, cost, retry) {
-      // Only another pane's outstanding decode can defer a budget miss.
-      if (disposed || !retired.bytes || cost > usage.budget - usage.bytes + retired.bytes) return null;
+      // Retired decodes and provisional grants can both return their charged bytes.
+      if (!canWait(cost)) return null;
       const wake = () => {
-        const settle = reserve(path, cost);
-        if (!settle && retired.bytes > 0) return;
-        retired.waiters.delete(wake);
+        const settle = reserve(path, cost, true);
+        if (!settle && canWait(cost)) return;
+        pool.waiters.delete(wake);
         retry(settle);
       };
-      retired.waiters.add(wake);
-      return () => retired.waiters.delete(wake);
+      pool.waiters.add(wake);
+      return () => pool.waiters.delete(wake);
     },
     reserve,
     dispose() {
       if (disposed) return;
       disposed = true;
-      retired.bytes += reserved;
+      pool.reclaimableBytes += reserved;
       for (const path of ready.keys()) drop(path);
+      wakeWaiters();
     },
   };
 }

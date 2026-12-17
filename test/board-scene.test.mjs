@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ticketOrder } from "../public/lib/board/identity.js";
 import { createBoardStep } from "../public/lib/board/step.js";
 import { board, ticket } from "./board-fixtures.mjs";
 
@@ -167,11 +168,11 @@ test("four overlapping finalize STOP bodies keep individual fitted activation st
   assert.ok(sampledBounds.size > 1, "the fitted bodies still move through the gait cycle");
 });
 
-test("later WAIT art leaves four mixed-size STOP bodies pickable at both field edges", async () => {
+test("four mixed-size STOP bodies stay pickable at the field edges and in a dense A3 layout", async () => {
   const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
   const { bindArtIdentity } = await import("../public/lib/board/art-identity.js");
   const { mixedFinalizeFrame } = await import("./replay/board-frames.mjs");
-  for (const edge of ["left", "right"]) {
+  for (const edge of ["left", "right", "dense"]) {
     const frame = mixedFinalizeFrame(edge);
     const art = new Map();
     for (const { key, client, ticketId } of frame.placements) {
@@ -187,12 +188,19 @@ test("later WAIT art leaves four mixed-size STOP bodies pickable at both field e
       const scene = projectScene({ ...frame, now: ms / 1000 }, { motion: true, art: (key) => art.get(key) });
       assert.deepEqual(
         scene.bodies.map(({ key }) => key),
-        frame.placements.map(({ key }) => key),
+        [...frame.placements].sort(ticketOrder).map(({ key }) => key),
       );
-      assert.deepEqual(new Set(scene.bodies.slice(0, 4).map(({ rect }) => rect.px)), new Set([41, 68]));
-      for (const { key, rect } of scene.bodies.slice(0, 4)) {
-        const wins = Array.from({ length: rect.px }, (_, i) => rect.x + i + 0.5).some(
-          (x) => sceneTarget(scene, x, rect.y + 15)?.key === key,
+      const stops = scene.bodies.filter(({ ringTo }) => ringTo === "critical");
+      assert.equal(stops.length, 4);
+      assert.deepEqual(new Set(stops.map(({ rect }) => rect.px)), new Set([41, 68]));
+      for (const { key, rect } of stops) {
+        const positions = Array.from({ length: rect.px - 3 }, (_, i) => i + 0.25);
+        const wins = positions.some((dx) =>
+          positions.some((dy) =>
+            [0, 3.5].every((u) =>
+              [0, 3.5].every((v) => sceneTarget(scene, rect.x + dx + u, rect.y + dy + v)?.key === key),
+            ),
+          ),
         );
         assert.ok(wins, `${key} has an exposed point at the ${edge} edge at ${ms} ms`);
       }

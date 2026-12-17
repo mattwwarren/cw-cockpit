@@ -7,8 +7,8 @@ import { LIVE_STATUS, MOMENT_KIND } from "./moment-model.js";
 import {
   BOARD_HEIGHT,
   bodyMarks,
-  exposeCrowdedBody,
   fitBody,
+  fitPickStrips,
   ROSTER_HIT_TOP,
   spaceCrowdedBodies,
 } from "./scene-geometry.js";
@@ -122,13 +122,15 @@ export function projectScene(
     });
   }
   if (stops.size) {
-    const later = [];
-    for (let i = bodies.length - 1; i >= 0; i--) {
-      const body = bodies[i];
-      if (!body.pickable) continue;
-      if (stops.has(body)) body.rect = exposeCrowdedBody(body.rect, later);
-      later.push(body.rect);
-    }
+    const live = bodies.filter((body) => body.pickable);
+    const indices = new Set(live.flatMap((body, i) => (stops.has(body) ? [i] : [])));
+    const fitted = fitPickStrips(
+      live.map((body) => body.rect),
+      indices,
+    );
+    live.forEach((body, i) => {
+      body.rect = fitted[i];
+    });
   }
   for (const body of bodies) Object.freeze(Object.assign(body, bodyMarks(body.rect, tickets.get(body.key))));
   const hits = Object.freeze(bodies.filter((b) => b.pickable).map(({ key, rect }) => Object.freeze({ key, ...rect })));

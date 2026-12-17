@@ -61,6 +61,17 @@ export function crowdedFinalizeFrame() {
 }
 
 export function mixedFinalizeFrame(edge) {
+  if (edge === "dense") {
+    const tickets = Array.from({ length: 547 }, (_, i) =>
+      ticket({
+        ticketId: String(i).padStart(3, "0"),
+        client: i < 4 ? "cockpit" : i < 254 ? "alpha" : "zulu",
+        stage: "finalize",
+        recommend: i < 4 ? "STOP" : "WAIT",
+      }),
+    );
+    return createBoardStep({ now: () => 0 }).advance({ requestOrdinal: 1, board: board({ tickets }) }).frame;
+  }
   const tickets = ["543", "544", "545", "546", "999"].map((ticketId) =>
     ticket({ ticketId, stage: "finalize", recommend: ticketId === "999" ? "WAIT" : "STOP" }),
   );

@@ -129,22 +129,18 @@ test("sampled replay preserves pass order and continues through rounded motion",
 
 test("four overlapping finalize STOP bodies keep individual fitted activation strips", async () => {
   const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
-  const step = createBoardStep({ now: () => 0 });
-  const { frame } = step.advance({
-    requestOrdinal: 1,
-    board: board({
-      tickets: ["a", "b", "c", "d"].map((ticketId) => ticket({ ticketId, stage: "finalize", recommend: "STOP" })),
-    }),
-  });
-  const placements = frame.placements.map((placement, i) => ({ ...placement, x: 100 + i * 8, y: 45 }));
+  const { crowdedFinalizeFrame } = await import("./replay/board-frames.mjs");
+  const frame = crowdedFinalizeFrame();
   for (const multiplier of [0.75, 1.25]) {
-    const scene = projectScene({ ...frame, placements }, { art: () => ({ multiplier }) });
-    assert.equal(new Set(scene.bodies.map((body) => body.rect.x)).size, 4);
-    for (const body of scene.bodies) {
-      assert.equal(body.ringTo, "critical");
-      assert.equal(sceneTarget(scene, body.rect.x + 1, body.rect.y + 2)?.key, body.key);
+    const scene = projectScene(frame, { art: () => ({ multiplier }) });
+    const crowded = scene.bodies.slice(-4);
+    assert.equal(new Set(crowded.map((body) => body.rect.x)).size, 4);
+    for (const { key, rect, ringTo } of crowded) {
+      assert.equal(ringTo, "critical");
+      assert.equal(sceneTarget(scene, rect.x + 0.25, rect.y + 15)?.key, key);
     }
-    assert.equal(sceneTarget(scene, 140, scene.bodies[3].rect.y + 8)?.key, placements[3].key);
+    const last = crowded.at(-1);
+    assert.equal(sceneTarget(scene, last.rect.x + 1, last.rect.y + 15)?.key, last.key);
   }
 });
 

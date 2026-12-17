@@ -159,22 +159,17 @@ function showFocusedRow(pane, button, previousHeight) {
   }
 }
 
-export function renderBoardList(pane, renderInspection) {
+export function renderBoardList(pane, list, renderInspection) {
   if (pane.closed) return;
   const snapshot = pane.getSnapshot();
-  const rows = snapshot?._rows ?? [];
-  const gates = new Map((snapshot?._gates ?? []).map((gate) => [gate.name, gate]));
-  const clientsWithTickets = new Set(rows.map(({ ticket }) => ticket.client));
-  const gateOnly = [...gates].filter(([name]) => !clientsWithTickets.has(name));
-  const nextOrder = [...rows.map(({ key }) => key), ...gateOnly.map(([name]) => `gate:${name}`)];
-  const nextKeys = new Set(nextOrder);
+  const nextOrder = [...list.keys()];
   const outcome = pane.getOutcome();
   const previousOrder = pane.visibleOrder ?? [];
   const focused = document.activeElement;
   const focusedKey = [...pane.rowNodes].find(([, row]) => row.item.contains(focused))?.[0];
   const viewport = pane.body.getBoundingClientRect();
   const focusHeight = focusedKey ? visibleHeight(focused.getBoundingClientRect(), rowViewport(pane)) : 0;
-  const anchor = findScrollAnchor(pane, previousOrder, nextKeys, viewport);
+  const anchor = findScrollAnchor(pane, previousOrder, list, viewport);
   renderInspection();
   setText(pane.banner, pane.statusText(snapshot, outcome));
   pane.banner.hidden = !pane.banner.textContent;
@@ -184,17 +179,17 @@ export function renderBoardList(pane, renderInspection) {
   setText(pane.sourceStatus, pane.sourceText(snapshot));
   pane.sourceStatus.hidden = !pane.sourceStatus.textContent;
   const orderedItems = [];
-  for (const entry of rows) {
-    const gate = gates.get(entry.ticket.client) ?? (snapshot._gateDefaultsAvailable ? defaultGate : null);
-    orderedItems.push(updateRow(pane, entry, gate));
-  }
-  for (const [name, gate] of gateOnly) {
-    const key = `gate:${name}`;
+  for (const [key, entry] of list) {
+    const { gate } = entry;
+    if (entry.ticket) {
+      orderedItems.push(updateRow(pane, entry, gate ?? (snapshot._gateDefaultsAvailable ? defaultGate : null)));
+      continue;
+    }
     const row = pane.rowNodes.get(key) ?? rowFor(pane, key, true);
     const selected = pane.selected === key;
     setExpanded(row, selected);
     updateValues(row.fields, [
-      name,
+      gate.name,
       "Client gate",
       staleValue(gate.attention, gate.stale),
       gate.laneCap ? staleValue("Lane cap", gate.stale) : "Status",
@@ -203,7 +198,7 @@ export function renderBoardList(pane, renderInspection) {
     orderedItems.push(row.item);
   }
   for (const [key, row] of pane.rowNodes) {
-    if (nextKeys.has(key)) continue;
+    if (list.has(key)) continue;
     pane.actionStatus.delete(key);
     row.item.remove();
     pane.rowNodes.delete(key);
@@ -218,10 +213,10 @@ export function renderBoardList(pane, renderInspection) {
     pane.body.scrollTop += anchor.item.getBoundingClientRect().top - viewport.top - anchor.offset;
   }
   if (focusedKey) {
-    const survives = nextKeys.has(focusedKey);
+    const survives = list.has(focusedKey);
     const focusKey = survives
       ? focusedKey
-      : previousOrder.slice(previousOrder.indexOf(focusedKey) + 1).find((key) => nextKeys.has(key));
+      : previousOrder.slice(previousOrder.indexOf(focusedKey) + 1).find((key) => list.has(key));
     const button = pane.rowNodes.get(focusKey)?.button;
     if (!survives || document.activeElement !== focused) (button ?? pane.heading).focus({ preventScroll: true });
     if (focusHeight > 0 && button) showFocusedRow(pane, button, survives ? focusHeight : Infinity);

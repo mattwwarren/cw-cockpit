@@ -7,6 +7,15 @@ export const ROSTER_HIT_TOP = FIELD.bottom - 10;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const rect = (x, y, px) => Object.freeze({ x, y, px });
 
+function fitRestingX(x, base, offset, left, right) {
+  // Spread the edge correction over one body width so adjacent placements keep their order.
+  const start = FIELD.left + offset;
+  const end = BOARD_WIDTH - base + offset;
+  const push = Math.max(0, left - start) * clamp(1 - (x - start) / base, 0, 1);
+  const pull = Math.max(0, end - right) * clamp(1 - (end - x) / base, 0, 1);
+  return x + push - pull;
+}
+
 export function fitBody(box, { placement = null, ticket = null, multiplier = 1, idle = { x: 0, y: 0 } } = {}) {
   const { FOLD, UNFOLD, SHIFT } = MOMENT_KIND;
   const gutter = box.kind === FOLD || box.kind === UNFOLD;
@@ -20,7 +29,10 @@ export function fitBody(box, { placement = null, ticket = null, multiplier = 1, 
   const bottom = BAND_BOTTOMS[tier] - px - (ticket && px > box.px ? 3 : 0);
   let y = box.y + offset + idle.y;
   if ((resting || gutter || box.kind === SHIFT || idle.y) && bottom >= top) y = clamp(y, top, bottom);
-  return rect(clamp(box.x + offset + idle.x, left, BOARD_WIDTH - px), y, px);
+  const right = BOARD_WIDTH - px;
+  const x = box.x + offset;
+  const fittedX = resting ? fitRestingX(x, box.px, offset, left, right) : x;
+  return rect(clamp(fittedX + idle.x, left, right), y, px);
 }
 
 export function bodyMarks(box, ticket) {

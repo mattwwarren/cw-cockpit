@@ -1,5 +1,4 @@
-import { RECOMMEND } from "../kinds.js";
-import { conditionOf, isEgg, PENDING } from "./evolution.js";
+import { isEgg, PENDING } from "./evolution.js";
 import { ticketOrder } from "./identity.js";
 import { collapseForm, idleOffset } from "./idle.js";
 import { bodyAt, FIELD, rosterClientAt, tallyAt } from "./layout.js";
@@ -8,6 +7,8 @@ import { BOARD_HEIGHT, bodyMarks, fitBody, ROSTER_HIT_TOP } from "./scene-geomet
 import { CONNECTION, FRESHNESS } from "./snapshot.js";
 
 const { ASCEND, EVOLVE, FOLD, HATCH, PULSE, UNFOLD } = MOMENT_KIND;
+export const SCENE_TARGET = Object.freeze({ BODY: "body", ROSTER: "roster", TALLY: "tally" });
+const isGatedStatus = (status) => status === "blocked_on_user" || status === "awaiting_operator_signoff";
 /** @type {(key: string, from: number, to: number) => { multiplier?: number, gaits?: string[], idleDigest?: Uint8Array, images?: Record<number, ImageBitmap> } | null} */
 const noArt = () => null;
 
@@ -48,10 +49,7 @@ export function projectScene(
       pose.ringColorT === 1;
     moving ||= Boolean(drift || (pose && !held));
     const rect = fitBody(box, { placement, ticket, multiplier: assets?.multiplier, idle });
-    const cocoon =
-      !pose &&
-      (ticket?.status === PENDING ||
-        conditionOf({ status: ticket?.status, recommend: RECOMMEND.WAIT, idleMin: 0 }) === "agitated");
+    const cocoon = !pose && (ticket?.status === PENDING || isGatedStatus(ticket?.status));
     return Object.freeze({
       key: box.key,
       rect,
@@ -124,12 +122,13 @@ export function projectScene(
 // The source reserves the roster strip starting ten pixels above the field edge.
 export function sceneTarget(scene, x, y) {
   const waiters = tallyAt(scene, x, y);
-  if (waiters.length) return { kind: "tally", stage: scene.tallies.find((t) => t.tickets === waiters).stage };
+  if (waiters.length)
+    return { kind: SCENE_TARGET.TALLY, stage: scene.tallies.find((t) => t.tickets === waiters).stage };
   if (x >= FIELD.left && y >= ROSTER_HIT_TOP && y < BOARD_HEIGHT) {
     const name = rosterClientAt(scene, x);
-    return name === null ? null : { kind: "roster", name };
+    return name === null ? null : { kind: SCENE_TARGET.ROSTER, name };
   }
   if (x < FIELD.left || x >= FIELD.right || y < FIELD.top || y >= FIELD.bottom) return null;
   const hit = bodyAt(scene, x, y);
-  return hit ? { kind: "body", key: hit.key } : null;
+  return hit ? { kind: SCENE_TARGET.BODY, key: hit.key } : null;
 }

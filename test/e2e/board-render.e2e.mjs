@@ -1,6 +1,8 @@
 // A visible board paints a selectable ticket. Pointer selection reveals and
 // focuses its native row, preserves the disclosure on repeat and never opens a session.
+// A gate-only selection clears when a ticket replaces the gate row.
 // All eight wear pips remain visible at the bottom of the egg band at both art sizes.
+// Edge-crowded finalize bodies paint their individually selectable bounds at both sizes.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,7 +12,7 @@ import { bindArtIdentity } from "../../public/lib/board/art-identity.js";
 import { createBoardStep } from "../../public/lib/board/step.js";
 import { startHomeFixture } from "../board-art-fixtures.mjs";
 import { board, cwResponse, ticket } from "../board-fixtures.mjs";
-import { boardFrames, interactionFrame } from "../replay/board-frames.mjs";
+import { boardFrames, crowdedFinalizeFrame, interactionFrame } from "../replay/board-frames.mjs";
 import { renderArtPack } from "../replay/board-render-art.mjs";
 import { assertAccessible } from "./axe.mjs";
 import { boardPollState, countRequests } from "./board-kit.mjs";
@@ -186,6 +188,12 @@ test("paint replay phases using the same scene and painter as the live board", a
       canvas.width = Math.round(width * view.deviceScale);
       canvas.height = Math.round(height * view.deviceScale);
       const ctx = canvas.getContext("2d");
+      const drawImage = ctx.drawImage;
+      const painted = [];
+      ctx.drawImage = function (image, ...args) {
+        painted.push(args);
+        Reflect.apply(drawImage, this, [image, ...args]);
+      };
       return {
         draw(data, multiplier = null) {
           const lookup = new Map(data.poses.map((pose) => [pose.key, pose]));
@@ -198,12 +206,14 @@ test("paint replay phases using the same scene and painter as the live board", a
             }),
           });
           const palette = boardPalette(canvas);
+          painted.length = 0;
           paintBoardScene(ctx, scene, palette, view, canvas.width, canvas.height);
           return {
             pixels: canvas.toDataURL(),
             legends: scene.legends.length,
             bodies: scene.bodies.map((b) => b.kind),
             visibleWear: multiplier === null ? null : visibleWear(scene, palette.ink),
+            lastPainted: painted.slice(-4),
           };
         },
         close() {
@@ -259,6 +269,17 @@ test("paint replay phases using the same scene and painter as the live board", a
     await c.shot(`replay-egg-wear-${multiplier}`);
   }
   await assertAccessible(page, "board-render-egg-wear");
+  const crowded = { ...crowdedFinalizeFrame(), waitByKey: null, poses: [] };
+  for (const multiplier of [0.75, 1.25]) {
+    const { lastPainted } = await draw.evaluate(
+      (painter, { crowded, multiplier }) => painter.draw(crowded, multiplier),
+      { crowded, multiplier },
+    );
+    assert.equal(new Set(lastPainted.map(([x]) => x)).size, 4);
+    assert.ok(lastPainted.every(([x, , px]) => x + px <= 640));
+    await c.shot(`replay-crowded-finalize-${multiplier}`);
+  }
+  await assertAccessible(page, "board-render-crowded-finalize");
   await draw.evaluate((painter) => painter.close());
 });
 
@@ -293,4 +314,38 @@ test("keyboard backlog inspection exposes the exact waiting count and preserves 
   assert.equal(launches.count(), 0);
   await assertAccessible(page, "board-render-backlog");
   await c.shot("board-render-backlog");
+});
+
+test("a ticket replacing a selected gate-only row clears the selection", async (t) => {
+  const c = await launchCockpit();
+  t.after(() => c.close());
+  const pending = ticket({ client: "alpha" });
+  const initial = board({ tickets: [pending] });
+  initial.clients[0].tickets = [];
+  initial.clients[0].attention = "blocked";
+  let response = cwResponse(initial);
+  await c.page.route("**/api/cw*", (route) => route.fulfill({ json: response }));
+  await c.page.locator("#addtab").click();
+  await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
+  const pane = c.page.locator(".squad-board");
+  const gate = pane.locator(".board-row").filter({ hasText: "Client gate" });
+  await gate.focus();
+  await c.page.keyboard.press("Enter");
+  assert.equal(await gate.getAttribute("aria-expanded"), "true");
+
+  const withTicket = board({ sequence: 2, tickets: [pending] });
+  withTicket.clients[0].attention = "blocked";
+  response = cwResponse(withTicket);
+  await gate.waitFor({ state: "detached" });
+  assert.equal(
+    await c.page.evaluate(async () => {
+      const source = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
+      const { state } = await import(new URL("core/state.js", source).href);
+      return state.boardSelection;
+    }),
+    null,
+  );
+  assert.equal(await pane.getByRole("heading").evaluate((el) => el.matches(":focus-visible")), true);
+  await assertAccessible(c.page, "board-gate-replaced-by-ticket");
+  await c.shot("board-gate-replaced-by-ticket");
 });

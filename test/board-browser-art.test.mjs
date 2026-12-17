@@ -75,6 +75,34 @@ test("bitmap reservations share the same budget with ready handles", () => {
   assert.equal(closed, 2);
 });
 
+test("reopening with a held decode keeps its reservation until the late bitmap closes", async () => {
+  const allowance = { budget: 640 * 360 * 4 + 16 * 16 * 4, bytes: 0 };
+  const previous = artDouble(renderArtPack());
+  previous.holdDecode(true);
+  const old = createBoardArt({ ...previous, allowance });
+  old.setVisible(true);
+  await until(() => previous.held.length === 1);
+  old.dispose();
+
+  const next = artDouble(renderArtPack());
+  const reopened = createBoardArt({ ...next, allowance });
+  reopened.demand([{ ...demand, to: 1 }]);
+  reopened.setVisible(true);
+  await until(() => reopened.lookup(demand.key, 1, 1)?.images[1]);
+  assert.equal(next.counts.decode, 1);
+  assert.equal(reopened.background(), undefined);
+  assert.equal(previous.counts.closed, 0);
+
+  previous.held.shift()();
+  await until(() => previous.counts.closed === 1);
+  reopened.demand([demand]);
+  await until(() => reopened.lookup(demand.key, 1, 2)?.images[2]);
+  assert.equal(next.counts.requests.filter((path) => path === "index.json").length, 1);
+  reopened.dispose();
+  assert.equal(next.counts.closed, 2);
+  assert.equal(allowance.bytes, 0);
+});
+
 test("PNG decode concurrency is bounded and oversized sprites are rejected before decode", async () => {
   const pack = renderArtPack();
   const { family } = await bindArtIdentity(demand.client, demand.ticketId, ["a", "b"]);
@@ -83,11 +111,13 @@ test("PNG decode concurrency is bounded and oversized sprites are rejected befor
   const fake = artDouble(pack);
   fake.holdDecode(true);
   const art = createBoardArt(fake);
-  art.demand([demand, { ...demand, from: 0, to: 3 }, { ...demand, key: "other", ticketId: "64", from: 2, to: 3 }]);
+  const first = [demand, { ...demand, from: 0, to: 3 }];
+  art.demand(first);
   art.setVisible(true);
+  await until(() => fake.counts.requests.includes(`${pack.index.revision}/${family}/0.png`));
+  art.demand([...first, { ...demand, key: "other", ticketId: "64", from: 2, to: 3 }]);
   await until(() => fake.held.length >= 4);
   assert.equal(fake.held.length, 4);
-  assert.ok(fake.counts.requests.includes(`${pack.index.revision}/${family}/0.png`));
   art.dispose();
   for (const release of fake.held.splice(0)) release();
   await until(() => fake.counts.closed === 4);

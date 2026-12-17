@@ -184,3 +184,13 @@ export function listClients(state) {
   const stale = !clientStatusIsFresh(state);
   return [...state.clients.values()].map((gate) => ({ ...gate, stale }));
 }
+
+export function projectListRows(tickets = [], clientGates = []) {
+  const gates = new Map(clientGates.map((gate) => [gate.name, gate]));
+  const rows = new Map(tickets.map((row) => [row.key, { ...row, gate: gates.get(row.ticket.client) }]));
+  const clientsWithTickets = new Set(tickets.map(({ ticket }) => ticket.client));
+  for (const [name, gate] of gates) {
+    if (!clientsWithTickets.has(name)) rows.set(`gate:${name}`, { gate });
+  }
+  return rows;
+}

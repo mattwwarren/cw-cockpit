@@ -1,28 +1,30 @@
+const windowAllowance = { budget: 64 * 1024 * 1024, bytes: 0 };
+
 // A reservation remains charged until the decoder settles, including after abort.
-export function createBoardBitmapCache({ budget = 64 * 1024 * 1024 } = {}) {
+export function createBoardBitmapCache({ budget = undefined, allowance = windowAllowance } = {}) {
+  const usage = budget === undefined ? allowance : { budget, bytes: 0 };
   const ready = new Map();
-  let bytes = 0;
   let disposed = false;
 
   function drop(path) {
     const entry = ready.get(path);
     if (!entry) return;
     ready.delete(path);
-    bytes -= entry.cost;
     entry.bitmap.close();
+    usage.bytes -= entry.cost;
   }
 
   return {
     get: (path) => ready.get(path)?.bitmap,
     get bytes() {
-      return bytes;
+      return usage.bytes;
     },
     retain(paths) {
       for (const path of ready.keys()) if (!paths.has(path)) drop(path);
     },
     reserve(path, cost) {
-      if (disposed || cost > budget - bytes) return null;
-      bytes += cost;
+      if (disposed || cost > usage.budget - usage.bytes) return null;
+      usage.bytes += cost;
       let settled = false;
       return (bitmap, keep) => {
         if (settled) throw new Error("bitmap reservation already settled");
@@ -31,8 +33,8 @@ export function createBoardBitmapCache({ budget = 64 * 1024 * 1024 } = {}) {
           drop(path);
           ready.set(path, { bitmap, cost });
         } else {
-          bytes -= cost;
           bitmap?.close();
+          usage.bytes -= cost;
         }
       };
     },

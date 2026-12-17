@@ -8,8 +8,10 @@ import {
   isAuthoritativeBoard,
   listClients,
   listRows,
+  projectListRows,
   waiting as waitingFor,
 } from "../lib/board/list.js";
+import { SCENE_TARGET } from "../lib/board/scene.js";
 import { createBoardStep } from "../lib/board/step.js";
 import {
   AGENTS_POLLED_EVENT,
@@ -42,6 +44,7 @@ function createReservation() {
   let lastBoardOrdinal = 0;
   let boardTick;
   let snapshot = null;
+  let list = new Map();
   let scene = null;
   let navigation = null;
   let dirty = true;
@@ -74,7 +77,8 @@ function createReservation() {
           _rows: listRows(poll),
         }
       : null;
-    if (result.selected && isAuthoritativeBoard(snapshot, outcome) && !selectionExists(result.selected)) {
+    list = projectListRows(snapshot?._rows, snapshot?._gates);
+    if (result.selected && isAuthoritativeBoard(snapshot, outcome) && !list.has(result.selected)) {
       const ticket =
         poll.departed.find((row) => row.key === result.selected) ?? result.rowNodes.get(result.selected)?.ticket;
       loss = {
@@ -144,6 +148,7 @@ function createReservation() {
       state.boardSelection = value;
     },
     getSnapshot: () => snapshot,
+    hasRow: (key) => list.has(key),
     invalidate: invalidateList,
     actionStatus: new Map(),
     getOutcome: () => state.boardPoll.outcome,
@@ -191,7 +196,7 @@ function createReservation() {
         snapshot: result.getSnapshot,
         canShow: () => !result.closed && state.activeTab === result.tab && !document.hidden,
         refresh: flushList,
-        target: (target) => (target.kind === "body" ? pick(target.key) : inspection.show(target)),
+        target: (target) => (target.kind === SCENE_TARGET.BODY ? pick(target.key) : inspection.show(target)),
         legends: inspection.showLegends,
       });
       window.addEventListener(CW_BOARD_POLLED_EVENT, update);
@@ -226,14 +231,8 @@ function createReservation() {
     if (!result.closed && result.tab) focusPane(result, false);
   };
 
-  function selectionExists(key) {
-    return (
-      snapshot?._rows.some((row) => row.key === key) || snapshot?._gates.some((gate) => `gate:${gate.name}` === key)
-    );
-  }
-
   function pick(key) {
-    if (!scene?.isVisible() || !selectionExists(key)) return;
+    if (!scene?.isVisible() || !list.has(key)) return;
     if (result.selected !== key)
       window.dispatchEvent(new CustomEvent(BOARD_SELECT_EVENT, { detail: { pane: result, key } }));
     const button = result.rowNodes.get(key)?.button;
@@ -243,7 +242,7 @@ function createReservation() {
   function flushList() {
     if (!dirty) return;
     dirty = false;
-    renderBoardList(result, () => inspection.update(boardFrame, snapshot));
+    renderBoardList(result, list, () => inspection.update(boardFrame, snapshot));
     if (loss?.hidden) {
       recoveryFocus = loss.order.slice(loss.order.indexOf(loss.key) + 1).find((key) => result.rowNodes.has(key));
     }

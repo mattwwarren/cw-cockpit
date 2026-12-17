@@ -52,3 +52,10 @@ export function interactionFrame() {
   time.advance(0.2);
   return step.sample();
 }
+
+export function crowdedFinalizeFrame() {
+  const tickets = Array.from({ length: 547 }, (_, i) =>
+    ticket({ ticketId: String(i).padStart(3, "0"), stage: "finalize", recommend: i >= 543 ? "STOP" : "WAIT" }),
+  );
+  return createBoardStep({ now: () => 0 }).advance({ requestOrdinal: 1, board: board({ tickets }) }).frame;
+}

@@ -1,6 +1,9 @@
 import { el } from "../core/dom.js";
+import { SCENE_TARGET } from "../lib/board/scene.js";
 import { plural } from "../lib/values.js";
 import { stageLabel } from "./board-layers.js";
+
+const inspectionKey = (kind, label) => `${kind}:${label}`;
 
 export function createBoardInspection(root, select) {
   const roster = el("div", "board-disclosures");
@@ -78,7 +81,7 @@ export function createBoardInspection(root, select) {
       replaceGroups(
         roster,
         [...clients].map(([name, members]) => {
-          const key = `roster:${name}`;
+          const key = inspectionKey(SCENE_TARGET.ROSTER, name);
           live.add(key);
           const gate = gates.get(name);
           const status = gate
@@ -94,7 +97,7 @@ export function createBoardInspection(root, select) {
       replaceGroups(
         backlog,
         (frame?.tallies ?? []).map(({ stage, count, tickets }) => {
-          const key = `tally:${stage}`;
+          const key = inspectionKey(SCENE_TARGET.TALLY, stage);
           live.add(key);
           return drawGroup(key, `${stageLabel(stage)} · ${count} waiting`, "", tickets);
         }),
@@ -102,7 +105,8 @@ export function createBoardInspection(root, select) {
       for (const key of groups.keys()) if (!live.has(key)) groups.delete(key);
     },
     show(target) {
-      const group = groups.get(target.kind === "roster" ? `roster:${target.name}` : `tally:${target.stage}`);
+      const label = target.kind === SCENE_TARGET.ROSTER ? target.name : target.stage;
+      const group = groups.get(inspectionKey(target.kind, label));
       if (!group) return;
       group.details.open = true;
       group.summary.focus({ preventScroll: true });

@@ -220,7 +220,7 @@ export function initBoardNavigation(pane) {
   const select = (event) => {
     if (event.detail?.pane !== pane || pane.closed) return;
     const key = event.detail.key;
-    if (!pane.rowNodes.has(key)) return;
+    if (!pane.hasRow(key)) return;
     pane.selectionEpoch = (pane.selectionEpoch ?? 0) + 1;
     pane.actionToken = null;
     pane.selected = pane.selected === key ? null : key;

@@ -121,8 +121,9 @@ export function createBoardArt({
   decode = globalThis.createImageBitmap,
   changed = () => {},
   budget = undefined,
+  allowance = undefined,
 } = {}) {
-  const cache = createBoardBitmapCache({ budget });
+  const cache = createBoardBitmapCache({ budget, allowance });
   const jobs = new Map();
   const misses = new Set();
   const metadata = new Map();

@@ -120,6 +120,7 @@ Binding until contradicted by code at ticket hardening. Product direction change
 - **Sprint:** 1
 - **Depends on:** none
 - **Context:** Reuse #73 transport and validation. Implement the file cache in #79 and a thin API adapter in #75. Keep server.mjs within budget.
+- **#79 cache interface:** The #75 adapter owns one `createBoardArtCache({ artUrl?, transport?, cacheBase? })` instance per server. `index()` returns a verified schema-1 index or `null`; call it before `read(revision, path)`, which returns verified bytes or `null` and never fetches. An aborted publication or same-revision missing blob is retried on the next `index()` demand. Construction and disabled origins perform no cache I/O.
 - **Scope:** D-8, D-9
 - **Acceptance:**
   - Test disabled and invalid origins, cold start, warm offline use, origin switch, interrupted update, concurrent demand, corrupt or missing files and best-effort cleanup with temp roots.

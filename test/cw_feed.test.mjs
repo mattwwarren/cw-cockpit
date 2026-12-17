@@ -1,8 +1,85 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
+import { createBoardArtLive, liveIdentity } from "../board-art-live.mjs";
 import { createFeed } from "../cw_feed.mjs";
 import { captured, fakeRun, makeAttemptGates } from "./cw-captures.mjs";
 import { makeLinkCandidates } from "./cw-link-fixtures.mjs";
+
+test("live art keeps backoff and checks accepted mints after healthy feed refreshes", async () => {
+  const data = captured();
+  const gates = makeAttemptGates();
+  let feedNow = 0;
+  let liveNow = 0;
+  const { run } = fakeRun({ peek: gates.overrides.peek });
+  const feed = createFeed({ run, now: () => feedNow });
+  gates.arm("peek").resolve(data.peek);
+  const { board } = await feed.get({ wait: true });
+  const [busy, accepted] = board.clients
+    .flatMap(({ tickets }) => tickets)
+    .map(({ client, ticketId }) => liveIdentity(client, ticketId).alias);
+  assert.ok(busy && accepted);
+  const calls = [];
+  const live = createBoardArtLive({
+    feed,
+    now: () => liveNow,
+    identify(client, ticketId) {
+      const identity = liveIdentity(client, ticketId);
+      return identity?.alias === busy || identity?.alias === accepted ? identity : null;
+    },
+    cache: {
+      lookup: async () => "miss",
+      read: async () => null,
+      publish: async () => false,
+    },
+    profiles: async () => ["a"],
+    transport: {
+      async mint(alias, _profile, options) {
+        assert.ok(options.current());
+        calls.push([alias, "mint"]);
+        return alias === busy ? 503 : 202;
+      },
+      async familyStatus(alias) {
+        calls.push([alias, "status"]);
+        return { state: "queued", reason: null };
+      },
+      async familyAsset() {
+        throw new Error("unexpected asset request");
+      },
+    },
+  });
+  async function beat(at) {
+    liveNow = at;
+    assert.deepEqual(live.demand("pane", true), []);
+    await settle();
+  }
+  async function refresh(at) {
+    feedNow += 20_000;
+    const peek = gates.arm("peek");
+    const pending = feed.refreshDue();
+    await pending.tasks;
+    const sent = calls.length;
+    await beat(at);
+    assert.equal(calls.length, sent);
+    peek.resolve(data.peek);
+    await Promise.all(Object.values(pending));
+  }
+  const steps = (alias) => calls.filter(([id]) => id === alias).map(([, step]) => step);
+  await beat(0);
+  await refresh(5_000);
+  await beat(14_999);
+  assert.deepEqual(steps(busy), ["mint"]);
+  assert.deepEqual(steps(accepted), ["mint", "status"]);
+  await beat(15_000);
+  assert.deepEqual(steps(busy), ["mint", "mint"]);
+  await refresh(30_000);
+  await beat(44_999);
+  assert.deepEqual(steps(busy), ["mint", "mint"]);
+  await beat(45_000);
+  assert.deepEqual(steps(busy), ["mint", "mint", "mint"]);
+  assert.deepEqual(steps(accepted), ["mint", "status", "status", "status", "status"]);
+  live.demand("pane", false);
+});
 
 // ---- feed (cache, in-flight guard, per-source degrade) ----
 

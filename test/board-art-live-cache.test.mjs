@@ -4,11 +4,14 @@ import fs, { readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
 import { createBoardArtCache } from "../board-art-cache.mjs";
-import { liveIdentity } from "../board-art-live.mjs";
+import { createBoardArtLive, liveIdentity } from "../board-art-live.mjs";
 import { createLiveCache, requestFingerprint } from "../board-art-live-cache.mjs";
 import { validatePng } from "../board-art-png.mjs";
+import { createFeed } from "../cw_feed.mjs";
 import { deferred, makeLiveFamily, makePack, makePng } from "./board-art-fixtures.mjs";
+import { captured, fakeRun, makeAttemptGates } from "./cw-captures.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
 
 const temp = useTempDir();
@@ -153,6 +156,80 @@ test("pruning preserves a family that becomes eligible before eviction", async (
   assert.equal(await small.publish(binding("other"), replacement, current, () => protect), true);
   assert.equal(indexWrites, 2);
   assert.deepEqual(await small.read(ticket, "3.png"), original.get("3.png"));
+});
+
+test("pruning protects the committed roster while a live feed refresh is unpaired", { timeout: 3000 }, async () => {
+  const gates = makeAttemptGates();
+  const data = captured();
+  let now = 0;
+  const feed = createFeed({ run: fakeRun({ peek: gates.overrides.peek }).run, now: () => now });
+  gates.arm("peek").resolve(data.peek);
+  const { board } = await feed.get({ wait: true });
+  const [kept, incoming] = board.clients
+    .flatMap(({ tickets }) => tickets)
+    .map(({ client, ticketId }) => binding(client, ticketId));
+  const disk = diskAt(temp.fresh());
+  const original = makeLiveFamily();
+  await createLiveCache(disk).publish(kept, original, current, none);
+  const indexed = deferred();
+  const resume = deferred();
+  const finished = deferred();
+  const cache = createLiveCache(
+    {
+      ...disk,
+      async write(name, bytes, guard) {
+        const saved = await disk.write(name, bytes, guard);
+        if (name === "live-index.json") {
+          indexed.resolve();
+          await resume.promise;
+        }
+        return saved;
+      },
+    },
+    { targetBytes: 0 },
+  );
+  const replacement = makeLiveFamily();
+  replacement.set("3.png", makePng({ width: 29 }));
+  const live = createBoardArtLive({
+    feed,
+    now: () => now,
+    identify(client, ticketId) {
+      const identity = liveIdentity(client, ticketId);
+      return identity?.alias === kept.alias || identity?.alias === incoming.alias ? identity : null;
+    },
+    cache: {
+      ...cache,
+      lookup: async (ticket) => (ticket.alias === incoming.alias ? "miss" : "conflict"),
+      async publish(...args) {
+        const result = await cache.publish(...args);
+        finished.resolve(result);
+        return result;
+      },
+    },
+    profiles: async () => ["a"],
+    transport: {
+      async mint(_alias, _profile, options) {
+        assert.ok(options.current());
+        return 202;
+      },
+      familyStatus: async () => ({ state: "ready", reason: null }),
+      familyAsset: async (_alias, path) => replacement.get(path),
+    },
+  });
+  live.demand("pane", true);
+  await settle();
+  live.demand("pane", true);
+  await indexed.promise;
+  now += 20_000;
+  const peek = gates.arm("peek");
+  const pending = feed.refreshDue();
+  await pending.tasks;
+  resume.resolve();
+  assert.equal(await finished.promise, false);
+  assert.deepEqual(await cache.read(kept, "3.png"), original.get("3.png"));
+  peek.resolve(data.peek);
+  await Promise.all(Object.values(pending));
+  live.demand("pane", false);
 });
 
 test("a GET misses if the indexed descriptor changes during a verified byte read", async () => {

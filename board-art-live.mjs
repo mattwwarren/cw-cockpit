@@ -126,7 +126,7 @@ export function createBoardArtLive({
   /** @type {Map<string,{entry:Entry, controller:AbortController}>} */ const flights = new Map();
   /** @type {ReturnType<typeof setTimeout>|undefined} */ let timer;
   /** @type {(() => void)|undefined} */ let unsubscribe;
-  /** @type {{instanceId:string,sequence:number,authorized:boolean}|null} */ let generation = null;
+  /** @type {{instanceId:string,sequence:number}|null} */ let generation = null;
   let ordinal = 0;
   let visibilityEpoch = 0;
 
@@ -135,36 +135,33 @@ export function createBoardArtLive({
     for (const [lease, expiry] of leases) if (expiry <= at) leases.delete(lease);
     const board = feed.snapshot().board;
     const authorized = authoritative(board);
-    if (
-      generation?.instanceId !== board.instanceId ||
-      generation.sequence !== board.sequence ||
-      generation.authorized !== authorized
-    ) {
+    // Keep the last healthy cohort's progress and eviction protection through a gap.
+    if (authorized && (generation?.instanceId !== board.instanceId || generation.sequence !== board.sequence)) {
       const sameInstance = generation?.instanceId === board.instanceId;
       /** @type {Map<string,Entry>} */ const next = new Map();
       for (const ticket of selectTickets(board, identify)) {
         const previous = sameInstance ? entries.get(ticket.alias) : undefined;
-        // During a gap, retain only terminal decisions for the committed roster.
-        if (previous?.ticket.fingerprint === ticket.fingerprint && (authorized || previous.phase === "terminal")) {
+        if (previous?.ticket.fingerprint === ticket.fingerprint) {
           next.set(ticket.alias, previous);
-        } else if (authorized) {
+        } else {
           next.set(ticket.alias, { ticket, phase: "mint", ready: false, delay: RETRY_MS, due: 0, started: 0 });
         }
       }
-      generation = { instanceId: board.instanceId, sequence: board.sequence, authorized };
+      generation = { instanceId: board.instanceId, sequence: board.sequence };
       entries = next;
     }
     for (const [alias, flight] of flights) {
-      if (!leases.size || entries.get(alias) !== flight.entry) flight.controller.abort();
+      if (!authorized || !leases.size || entries.get(alias) !== flight.entry) flight.controller.abort();
     }
+    if (!authorized || !leases.size) visibilityEpoch++;
     if (!leases.size) {
-      visibilityEpoch++;
       for (const entry of entries.values()) entry.ready = false;
     }
     if (!leases.size && !entries.size && unsubscribe) {
       unsubscribe();
       unsubscribe = undefined;
     }
+    return authorized;
   }
 
   function scheduleExpiry() {
@@ -191,10 +188,7 @@ export function createBoardArtLive({
     const { ticket } = entry;
     const { alias } = ticket;
     const { signal } = controller;
-    const current = () => {
-      reconcile();
-      return !signal.aborted && leases.size > 0 && entries.get(alias) === entry;
-    };
+    const current = () => reconcile() && !signal.aborted && leases.size > 0 && entries.get(alias) === entry;
     const options = { signal, current };
     try {
       const cached = await cache.lookup(ticket);
@@ -292,11 +286,12 @@ export function createBoardArtLive({
         scheduleExpiry();
         return [];
       }
-      reconcile();
+      const authorized = reconcile();
       if (leases.size >= MAX_LEASES && !leases.has(lease)) return null;
       leases.set(lease, now() + LEASE_MS);
       unsubscribe ??= feed.onRosterSettlement(reconcile);
       scheduleExpiry();
+      if (!authorized) return [];
       startDue();
       return [...entries.values()]
         .filter((entry) => entry.ready)
@@ -309,12 +304,12 @@ export function createBoardArtLive({
 
     /** @param {string} alias @param {string} path */
     async read(alias, path) {
-      reconcile();
+      if (!reconcile()) return null;
       const entry = entries.get(alias);
       if (!leases.size || !entry?.ready) return null;
       const epoch = visibilityEpoch;
       const bytes = await cache.read(entry.ticket, path);
-      reconcile();
+      if (!reconcile()) return null;
       if (!leases.size || visibilityEpoch !== epoch || entries.get(alias) !== entry || !entry.ready) return null;
       if (!bytes) entry.ready = false;
       return bytes;

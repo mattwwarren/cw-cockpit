@@ -19,6 +19,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { createBoardArtApi } from "./board-art-api.mjs";
 import { createSystemAgentsReader, verifyUpgradeIdentity, withValidatedCwSessionIds } from "./claude-agents.mjs";
 import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
@@ -39,7 +40,6 @@ import { createTerminalsApi } from "./terminals-api.mjs";
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
 /** @typedef {import("ws").WebSocket} PtySocket */
-
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 4777);
 // Bind address. Default is loopback. For LAN/phone use, set COCKPIT_HOST to the
@@ -49,7 +49,6 @@ const TOKEN = process.env.COCKPIT_TOKEN ?? randomBytes(16).toString("hex");
 // Host allowlist (blocks DNS rebinding) and the matching same-origin set.
 const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
-
 const CONFIG_PATH = process.env.COCKPIT_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "config.json");
 const SERVER_CONFIG_PATH =
   process.env.COCKPIT_SERVER_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "servers.json");
@@ -61,10 +60,8 @@ const SHELL_ACCESS = IS_LOOPBACK || process.env.COCKPIT_ALLOW_LAN_LAUNCH === "1"
 // A 64KB config as JSON-escaped text; the default 4KB body cap would reject real configs.
 const CONFIG_BODY_MAX = 256 * 1024;
 const tmux = createTmux({ socket: TMUX_SOCKET, conf: join(HERE, "tmux.conf") });
-
 /** Absolute paths, resolved once at startup: a missing dependency fails loudly here, not as a 404 later. */
 const STATIC = staticFiles(HERE);
-
 /** @param {unknown} candidate */
 function tokenOk(candidate) {
   if (typeof candidate !== "string") return false;
@@ -72,7 +69,6 @@ function tokenOk(candidate) {
   const b = Buffer.from(TOKEN);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-
 const { list: listAgents } = createSystemAgentsReader();
 // All viewers share the demand-driven feed.
 const cwFeed = createFeed({
@@ -166,7 +162,6 @@ const terminalsApi = createTerminalsApi({
   ...httpDeps,
 });
 terminalsApi.startRecording();
-
 const filesApi = createFilesApi({ ...httpDeps, configPath: CONFIG_PATH, isAllowed: () => SHELL_ACCESS });
 
 // Launcher API. Returns true when it handled the request.
@@ -253,8 +248,13 @@ async function handleLauncherApi(req, res, url) {
   return true;
 }
 
+const boardArtApi = createBoardArtApi(process.env.COCKPIT_ART_URL);
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
+  const url = URL.parse(req.url ?? "/", `http://${HOST}:${PORT}`);
+  if (!url) {
+    res.writeHead(400).end("bad request");
+    return;
+  }
   // Matched on the raw request path: URL parsing would already have collapsed "/../".
   const moduleMatch = MODULE_ROUTE.exec((req.url ?? "").split(/[?#]/, 1)[0] ?? "");
   if (moduleMatch && req.method === "GET" && ALLOWED_HOSTS.has(req.headers.host ?? "")) {
@@ -265,6 +265,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(403).end("forbidden");
     return;
   }
+  if (await boardArtApi(req, res, url)) return;
   if (url.pathname === "/api/agents") {
     try {
       return sendJson(res, 200, await listAgents({ fresh: url.searchParams.get("fresh") === "1" }));
@@ -307,7 +308,6 @@ const server = createServer(async (req, res) => {
 });
 
 const wss = new WebSocketServer({ noServer: true });
-
 server.on("upgrade", async (req, socket, head) => {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
   const id = url.searchParams.get("id") ?? "";

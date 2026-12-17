@@ -17,12 +17,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { rawRequest } from "./http-fixtures.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TOKEN = randomBytes(8).toString("hex");
@@ -54,15 +54,7 @@ const get = (path) => fetch(`http://127.0.0.1:${port}${path}`);
  * @param {string} path
  * @returns {Promise<number | undefined>}
  */
-const rawStatus = (path) =>
-  new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path, method: "GET" }, (res) => {
-      res.resume();
-      resolve(res.statusCode);
-    });
-    req.on("error", reject);
-    req.end();
-  });
+const rawStatus = async (path) => (await rawRequest({ host: "127.0.0.1", port, path })).status;
 
 before(async () => {
   tmp = mkdtempSync(join(tmpdir(), "cockpit-static-"));
@@ -153,18 +145,13 @@ test("static modules: the token must be right, and is checked before anything is
 });
 
 test("static modules: a foreign Host header is refused even with the right token", async () => {
-  const status = await new Promise((resolve, reject) => {
-    const req = request(
-      { host: "127.0.0.1", port, path: `/m/${TOKEN}/app.js`, headers: { host: "evil.example" } },
-      (res) => {
-        res.resume();
-        resolve(res.statusCode);
-      },
-    );
-    req.on("error", reject);
-    req.end();
+  const response = await rawRequest({
+    host: "127.0.0.1",
+    port,
+    path: `/m/${TOKEN}/app.js`,
+    headers: { host: "evil.example" },
   });
-  assert.equal(status, 403);
+  assert.equal(response.status, 403);
 });
 
 test("static modules: a traversal to a real .js file outside public/ is refused by the containment check", async () => {

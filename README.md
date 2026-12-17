@@ -42,6 +42,25 @@ stripped `PATH`; the PTY bridge on Python 3.9 (the macOS system version) in a co
 unavailable" while sessions and the launcher keep working (the feed's failure handling is
 tested; running the app without cw is not).
 
+## Optional board art
+
+Set `COCKPIT_ART_URL` to a trusted HTTP(S) origin (scheme and host, with an optional
+port and base path) when starting the desktop app or server. Cockpit contacts that
+origin only after an authorized `GET /api/board-art/index.json?t=<token>` request;
+ordinary startup and terminal use do not download art. A verified warm cache remains
+available offline. When art is unavailable, board silhouettes remain the fallback.
+
+The index is schema 1 and lists every asset in ASCII path order. Each descriptor has
+`path`, exact positive byte length, and lowercase SHA-256. Its revision hashes the
+UTF-8 descriptor lines `path<TAB>bytes<TAB>sha256<LF>` in that order. Packs contain
+7–322 descriptors and at most 64 families; JSON files are limited to 1 MiB, PNG files
+to 4 MiB, and the pack to 64 MiB. Cockpit stores the verified pack under
+`cw-cockpit/board-art/<origin-hash>` beneath absolute `$XDG_CACHE_HOME`, or the
+platform cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux).
+
+To remove it, stop Cockpit, unset `COCKPIT_ART_URL`, and remove that board-art cache
+directory under the applicable cache root.
+
 ## A Dock / application-menu launcher
 
 `npm install -g` gives you a terminal command only. To get an app with the cockpit icon that you can

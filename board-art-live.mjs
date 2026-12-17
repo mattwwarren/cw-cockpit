@@ -46,12 +46,13 @@ const RETRY_MS = 15_000;
 const MAX_RETRY_MS = 120_000;
 
 /** @typedef {ReturnType<ReturnType<typeof import("./cw_feed.mjs").createFeed>["snapshot"]>["board"]} FeedBoard */
-/** @typedef {Pick<FeedBoard["sources"]["tasks"],"settledAt"|"dataAt"|"ok"|"stale">} Source */
+/** @typedef {Pick<FeedBoard["sources"]["tasks"],"attemptAt"|"settledAt"|"dataAt"|"ok"|"stale">} Source */
+/** @typedef {Pick<NonNullable<FeedBoard["latestSettlements"]["tasks"]>,"attemptAt"|"settledAt"|"ok">} Settlement */
 /**
  * @typedef {Pick<FeedBoard,"instanceId"|"sequence"|"roster"> & {
  *  clients:Array<{tickets:Array<{client:string,ticketId:string}>}>,
  *  sources:Record<"tasks"|"peek",Source>,
- *  latestSettlements:Record<"tasks"|"peek",{ok:boolean}|null>
+ *  latestSettlements:Record<"tasks"|"peek",Settlement|null>
  * }} Board
  */
 /** @typedef {{snapshot:()=>{board:Board},onRosterSettlement:(observer:()=>void)=>()=>void}} Feed */
@@ -62,19 +63,22 @@ const MAX_RETRY_MS = 120_000;
 
 /** @param {Board} board */
 function authoritative(board) {
-  // Match isFreshPair in the board client, with the still-settling pair's failures included.
+  // Live art also requires both latest settlements to belong to the committed pair.
   return (
     board.roster.state === ROSTER_STATE.PAIRED &&
     !board.roster.stale &&
     Number.isFinite(board.roster.publishedAt) &&
     /** @type {const} */ (["tasks", "peek"]).every((name) => {
       const source = board.sources[name];
+      const latest = board.latestSettlements[name];
       return (
         source.ok &&
         !source.stale &&
         Number.isFinite(source.settledAt) &&
         Number.isFinite(source.dataAt) &&
-        board.latestSettlements[name]?.ok !== false
+        latest?.ok === true &&
+        latest.attemptAt === source.attemptAt &&
+        latest.settledAt === source.settledAt
       );
     })
   );
@@ -122,7 +126,7 @@ export function createBoardArtLive({
   /** @type {Map<string,{entry:Entry, controller:AbortController}>} */ const flights = new Map();
   /** @type {ReturnType<typeof setTimeout>|undefined} */ let timer;
   /** @type {(() => void)|undefined} */ let unsubscribe;
-  /** @type {{instanceId:string,sequence:number}|null} */ let generation = null;
+  /** @type {{instanceId:string,sequence:number,authorized:boolean}|null} */ let generation = null;
   let ordinal = 0;
   let visibilityEpoch = 0;
 
@@ -130,22 +134,24 @@ export function createBoardArtLive({
     const at = now();
     for (const [lease, expiry] of leases) if (expiry <= at) leases.delete(lease);
     const board = feed.snapshot().board;
-    if (!authoritative(board)) {
-      generation = null;
-      entries.clear();
-    } else if (generation?.instanceId !== board.instanceId || generation.sequence !== board.sequence) {
+    const authorized = authoritative(board);
+    if (
+      generation?.instanceId !== board.instanceId ||
+      generation.sequence !== board.sequence ||
+      generation.authorized !== authorized
+    ) {
       const sameInstance = generation?.instanceId === board.instanceId;
       /** @type {Map<string,Entry>} */ const next = new Map();
       for (const ticket of selectTickets(board, identify)) {
         const previous = sameInstance ? entries.get(ticket.alias) : undefined;
-        next.set(
-          ticket.alias,
-          previous?.ticket.fingerprint === ticket.fingerprint
-            ? previous
-            : { ticket, phase: "mint", ready: false, delay: RETRY_MS, due: 0, started: 0 },
-        );
+        // During a gap, retain only terminal decisions for the committed roster.
+        if (previous?.ticket.fingerprint === ticket.fingerprint && (authorized || previous.phase === "terminal")) {
+          next.set(ticket.alias, previous);
+        } else if (authorized) {
+          next.set(ticket.alias, { ticket, phase: "mint", ready: false, delay: RETRY_MS, due: 0, started: 0 });
+        }
       }
-      generation = { instanceId: board.instanceId, sequence: board.sequence };
+      generation = { instanceId: board.instanceId, sequence: board.sequence, authorized };
       entries = next;
     }
     for (const [alias, flight] of flights) {

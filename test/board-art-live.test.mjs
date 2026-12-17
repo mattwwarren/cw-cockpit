@@ -40,7 +40,7 @@ const betaAlias = liveIdentity(beta.client, beta.ticketId).alias;
  * tickets?:Array<typeof alpha>, identify?:typeof liveIdentity,
  * mint?:LiveOptions["transport"]["mint"], status?:()=>ReturnType<LiveOptions["transport"]["familyStatus"]>,
  * lookup?:LiveOptions["cache"]["lookup"], asset?:LiveOptions["transport"]["familyAsset"],
- * profiles?:LiveOptions["profiles"]
+ * profiles?:LiveOptions["profiles"], sourceFeed?:LiveOptions["feed"]
  * }} [options] */
 function harness({
   tickets = [alpha],
@@ -50,6 +50,7 @@ function harness({
   lookup = async (_ticket) => "miss",
   asset = async (_alias, path) => makeLiveFamily().get(path),
   profiles = async () => ["a", "b", "c"],
+  sourceFeed,
 } = {}) {
   let now = 0;
   let sequence = 1;
@@ -68,7 +69,7 @@ function harness({
           roster: { state, stale: state !== "paired", publishedAt: 0 },
           clients: [{ tickets }],
           sources: { tasks: good, peek: good, status: { ok: false }, sessions: { ok: false } },
-          latestSettlements: { tasks: { ok: !recentFailure }, peek: { ok: true } },
+          latestSettlements: { tasks: recentFailure ? { ...good, ok: false } : good, peek: good },
         },
       };
     },
@@ -78,7 +79,7 @@ function harness({
     },
   };
   const live = createBoardArtLive({
-    feed,
+    feed: sourceFeed ?? feed,
     identify,
     now: () => now,
     profiles,
@@ -300,6 +301,19 @@ test("an uncertain POST checks status, a forgotten alias can retry, and terminal
   invalid.clock(121_000);
   await invalid.beat();
   assert.equal(invalid.calls.length, 1);
+  for (const terminal of [h, invalid]) {
+    const calls = terminal.calls.length;
+    terminal.roster([alpha], { failedLeg: true });
+    terminal.roster([alpha], { freshness: "retained" });
+    assert.deepEqual(await terminal.beat(), []);
+    terminal.roster([alpha]);
+    await terminal.beat();
+    assert.equal(terminal.calls.length, calls);
+    terminal.roster([]);
+    terminal.roster([alpha]);
+    await terminal.beat();
+    assert.equal(terminal.calls.length, calls + 1);
+  }
 });
 
 test("a conflict discovered after profile bootstrap prevents the first Home request", { timeout: 2000 }, async () => {
@@ -327,50 +341,60 @@ test("a conflict discovered after profile bootstrap prevents the first Home requ
   assert.deepEqual(h.calls, []);
 });
 
-test("a failed source in an actual feed cancels a flight before its pair settles", async () => {
-  const data = captured();
-  const gates = makeAttemptGates();
-  const arms = () => Object.fromEntries(Object.keys(data).map((name) => [name, gates.arm(name)]));
-  let now = 0;
-  const { run, calls } = fakeRun(gates.overrides);
-  const feed = createFeed({ run, now: () => now++ });
-  const first = arms();
-  const initial = feed.get({ wait: true });
-  for (const [name, gate] of Object.entries(first)) gate.resolve(data[name]);
-  const { board } = await initial;
-  assert.notEqual(board.sources.tasks.attemptAt, board.sources.peek.attemptAt);
-  const signals = [];
-  const hold = deferred();
-  const live = createBoardArtLive({
-    feed,
-    now: () => now,
-    profiles: async () => ["a"],
-    cache: { lookup: async () => "miss", read: async () => null, publish: async () => false },
-    transport: {
-      familyStatus: async () => null,
-      familyAsset: async () => Buffer.alloc(0),
-      async mint(_alias, _profile, { signal }) {
-        signals.push(signal);
-        await hold.promise;
-        return 202;
-      },
-    },
-  });
-  live.demand("pane", true);
-  await settle();
-  assert.ok(signals.length > 0);
-  assert.equal(calls.length, 4);
-  now += 20_000;
-  const next = arms();
-  const pending = feed.refreshDue();
-  next.tasks.reject(new Error("tasks down"));
-  await pending.tasks;
-  assert.ok(signals.every((signal) => signal.aborted));
-  assert.equal(feed.snapshot().board.roster.state, "paired");
-  hold.resolve();
-  next.peek.resolve(data.peek);
-  next.status.resolve(data.status);
-  next.sessions.resolve(data.sessions);
-  await Promise.all(Object.values(pending));
-  assert.equal(feed.snapshot().board.roster.state, "retained");
-});
+for (const firstSource of ["tasks", "peek"]) {
+  for (const failure of [null, "tasks"]) {
+    test(`the real feed suspends live art when ${firstSource} settles first (failure: ${failure})`, async () => {
+      const data = captured();
+      const gates = makeAttemptGates();
+      const arms = () => Object.fromEntries(Object.keys(data).map((name) => [name, gates.arm(name)]));
+      let now = 0;
+      const { run, calls } = fakeRun(gates.overrides);
+      const feed = createFeed({ run, now: () => now++ });
+      const first = arms();
+      const initial = feed.get({ wait: true });
+      for (const [name, gate] of Object.entries(first)) gate.resolve(data[name]);
+      const { board } = await initial;
+      assert.notEqual(board.sources.tasks.attemptAt, board.sources.peek.attemptAt);
+      const { client, ticketId } = board.clients.flatMap(({ tickets }) => tickets)[0];
+      const { alias } = liveIdentity(client, ticketId);
+      const signals = [];
+      const hold = deferred();
+      const h = harness({
+        sourceFeed: feed,
+        lookup: async (ticket) => (ticket.alias === alias ? "ready" : "miss"),
+        mint: async (_alias, _profile, { signal }) => {
+          signals.push(signal);
+          await hold.promise;
+          return 202;
+        },
+      });
+      await h.beat();
+      assert.ok(signals.length > 0);
+      assert.deepEqual(await h.beat(), [{ client, ticketId, alias }]);
+      assert.equal(calls.length, 4);
+      now += 20_000;
+      const next = arms();
+      const pending = feed.refreshDue();
+      const settleSource = (source) => {
+        if (source === failure) next[source].reject(new Error(`${source} down`));
+        else next[source].resolve(data[source]);
+      };
+      settleSource(firstSource);
+      await pending[firstSource];
+      assert.ok(signals.every((signal) => signal.aborted));
+      assert.equal(await h.live.read(alias, "0.png"), null);
+      hold.resolve();
+      await settle();
+      const sent = signals.length;
+      assert.deepEqual(await h.beat(), []);
+      assert.equal(signals.length, sent);
+      settleSource(firstSource === "tasks" ? "peek" : "tasks");
+      for (const name of ["status", "sessions"]) settleSource(name);
+      await Promise.all(Object.values(pending));
+      assert.equal(feed.snapshot().board.roster.state, failure ? "retained" : "paired");
+      await h.beat();
+      assert.deepEqual(await h.beat(), failure ? [] : [{ client, ticketId, alias }]);
+      h.live.demand("pane", false);
+    });
+  }
+}

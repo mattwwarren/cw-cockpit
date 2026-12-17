@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { createBoardArtTransport, parseArtOrigin } from "../board-art-transport.mjs";
-import { makePack } from "./board-art-fixtures.mjs";
+import { createBoardArtTransport, LiveRequestSkipped, parseArtOrigin } from "../board-art-transport.mjs";
+import { deferred, makeLiveFamily, makePack } from "./board-art-fixtures.mjs";
 
 test("origin accepts only literal HTTP(S) authorities with one optional trailing slash", () => {
   assert.equal(parseArtOrigin("https://home.example:8443/"), "https://home.example:8443");
@@ -224,4 +224,144 @@ test("Node fetch reads Home from an ephemeral loopback origin", async (t) => {
     status: 200,
     bytes: pack.assets.get("manifest.json"),
   });
+});
+
+const alias = "4169cd04d087978f";
+
+test("live Home requests only disclose the fixed alias and verified profile", async () => {
+  const calls = [];
+  const options = { signal: new AbortController().signal, current: () => true };
+  const transport = createBoardArtTransport({
+    artUrl: "http://home.example",
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      if (init?.method === "POST") return new Response("unused", { status: 202 });
+      if (url.endsWith("/status")) return Response.json({ state: "ready", reason: null });
+      return new Response(Uint8Array.from(makeLiveFamily().get("0.png")), { headers: { "content-type": "image/png" } });
+    },
+  });
+  assert.equal(await transport.mint(alias, "ordered_profile-1", options), 202);
+  assert.deepEqual(await transport.familyStatus(alias, options), { state: "ready", reason: null });
+  assert.deepEqual(await transport.familyAsset(alias, "0.png", options), makeLiveFamily().get("0.png"));
+  await assert.rejects(transport.mint("alpha:42", "ordered_profile-1", options));
+  await assert.rejects(transport.mint(alias, "p&token=secret", options));
+  await assert.rejects(transport.familyAsset(alias, "../status", options));
+  assert.deepEqual(
+    calls.map(({ url, init }) => [url, init.method]),
+    [
+      [`http://home.example/mint/${alias}?profile=ordered_profile-1`, "POST"],
+      [`http://home.example/family/${alias}/status`, "GET"],
+      [`http://home.example/family/${alias}/0.png`, "GET"],
+    ],
+  );
+  for (const { init } of calls) {
+    assert.deepEqual(init.headers, { "accept-encoding": "identity" });
+    assert.equal(init.body, undefined);
+    assert.equal(init.redirect, "error");
+  }
+});
+
+test("base and live requests share four slots and queued authority is checked before fetch", async () => {
+  const pack = makePack();
+  const hold = deferred();
+  const entered = deferred();
+  const calls = [];
+  const transport = createBoardArtTransport({
+    artUrl: "http://home.example",
+    fetchImpl: async (url) => {
+      calls.push(url);
+      if (calls.length === 4) entered.resolve();
+      await hold.promise;
+      return url.endsWith("index.json")
+        ? new Response(Uint8Array.from(pack.indexBytes), { headers: { "content-type": "application/json" } })
+        : new Response(null, { status: 202 });
+    },
+  });
+  const first = [transport.index(), ...Array.from({ length: 3 }, () => transport.mint(alias, "a", {}))];
+  await entered.promise;
+  const controller = new AbortController();
+  const aborted = assert.rejects(transport.mint(alias, "aborted", { signal: controller.signal }));
+  let current = true;
+  const skipped = assert.rejects(transport.mint(alias, "skipped", { current: () => current }), LiveRequestSkipped);
+  const admitted = transport.mint(alias, "admitted", {});
+  controller.abort();
+  await aborted;
+  current = false;
+  assert.equal(calls.length, 4);
+  hold.resolve();
+  await Promise.all([...first, skipped]);
+  assert.equal(await admitted, 202);
+  assert.equal(calls.length, 5);
+  assert.ok(calls[4].endsWith("profile=admitted"));
+});
+
+test("live response timeouts cover headers and bodies and release their slot", async () => {
+  const header = deferred();
+  let call = 0;
+  let cancelled = false;
+  const transport = createBoardArtTransport({
+    artUrl: "http://home.example",
+    timeoutMs: 25,
+    fetchImpl: async () => {
+      switch (++call) {
+        case 1:
+          await header.promise;
+          return new Response(null, { status: 202 });
+        case 2:
+          return new Response(
+            new ReadableStream({
+              cancel() {
+                cancelled = true;
+              },
+            }),
+            {
+              headers: { "content-type": "application/json" },
+            },
+          );
+        default:
+          return Response.json({ state: "queued", reason: null });
+      }
+    },
+  });
+  await assert.rejects(transport.mint(alias, "a", {}), /timed out/);
+  header.resolve();
+  await assert.rejects(transport.familyStatus(alias, {}), /timed out/);
+  assert.equal(cancelled, true);
+  assert.deepEqual(await transport.familyStatus(alias, {}), { state: "queued", reason: null });
+});
+
+test("live responses handle Home outcomes and reject invalid status payloads", async () => {
+  const responses = [
+    new Response("ignored", { status: 400 }),
+    new Response("ignored", { status: 503 }),
+    new Response("ignored", { status: 404 }),
+    Response.json({ state: "ready" }),
+    Response.json({ state: "unexpected", reason: null }),
+    Response.json({ state: "failed", reason: "fixture failure" }),
+  ];
+  const transport = createBoardArtTransport({
+    artUrl: "http://home.example",
+    fetchImpl: async () => responses.shift(),
+  });
+  assert.equal(await transport.mint(alias, "a", {}), 400);
+  assert.equal(await transport.mint(alias, "a", {}), 503);
+  assert.equal(await transport.familyStatus(alias, {}), null);
+  await assert.rejects(transport.familyStatus(alias, {}), /invalid live status/);
+  await assert.rejects(transport.familyStatus(alias, {}), /invalid live status/);
+  assert.deepEqual(await transport.familyStatus(alias, {}), { state: "failed", reason: "fixture failure" });
+});
+
+test("live transport refuses loopback redirects", async (t) => {
+  let followed = false;
+  const server = createServer((req, res) => {
+    if (req.url === "/elsewhere") followed = true;
+    res.writeHead(302, { Location: "/elsewhere" }).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(undefined)));
+  t.after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const transport = createBoardArtTransport({ artUrl: `http://127.0.0.1:${address.port}` });
+  await assert.rejects(transport.familyStatus(alias, {}));
+  assert.equal(followed, false);
 });

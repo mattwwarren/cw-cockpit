@@ -147,7 +147,8 @@ test("settled fast roster results reach the rail before the pair barrier", async
   const gates = makeAttemptGates();
   const gates0 = Object.fromEntries(["tasks", "peek", "status", "sessions"].map((name) => [name, gates.arm(name)]));
   let now = 0;
-  const feed = createFeed({ run: fakeRun(gates.overrides).run, now: () => now, intervalMs: 20_000 });
+  const { run, calls } = fakeRun(gates.overrides);
+  const feed = createFeed({ run, now: () => now, intervalMs: 20_000 });
   const started = feed.refreshDue();
   const data = captured();
   gates0.tasks.resolve(data.tasks);
@@ -155,7 +156,12 @@ test("settled fast roster results reach the rail before the pair barrier", async
   gates0.status.resolve(data.status);
   gates0.sessions.resolve(data.sessions);
   await Promise.all(Object.values(started));
-  const baseline = (await feed.get()).board;
+  const settled = [];
+  const unsubscribe = feed.onRosterSettlement((name) => settled.push(name));
+  feed.onRosterSettlement(() => {
+    throw new Error("observer");
+  });
+  const baseline = feed.snapshot().board;
   const first = baseline.sequence;
   const baselineTickets = baseline.clients
     .flatMap((client) => client.tickets)
@@ -169,9 +175,18 @@ test("settled fast roster results reach the rail before the pair barrier", async
   const partial = await feed.get();
   assert.ok(partial.clients.flatMap((client) => client.tickets).some((ticket) => ticket.ticketId === "fast"));
   assert.equal(partial.board.sequence, first);
+  now = 40_001;
+  const callCount = calls.length;
+  assert.equal(feed.snapshot().board.sequence, first);
+  assert.deepEqual(settled, ["peek"]);
+  assert.equal(calls.length, callCount);
+  const during = feed.refreshDue();
+  assert.equal(during.tasks, next.tasks);
+  assert.equal(during.peek, undefined, "a fast leg cannot start while its partner is pending");
+  assert.equal(calls.length, callCount);
   gates1.tasks.reject(new Error("tasks unavailable"));
   await next.tasks;
-  const retained = (await feed.get()).board;
+  const retained = feed.snapshot().board;
   assert.equal(retained.sequence, first + 1);
   assert.equal(retained.roster.state, "retained");
   assert.deepEqual(
@@ -182,9 +197,21 @@ test("settled fast roster results reach the rail before the pair barrier", async
     baselineTickets,
   );
   assert.equal(retained.sources.tasks.error, "tasks unavailable");
+  assert.equal(retained.sources.peek.ok, true);
+  assert.deepEqual(settled, ["peek", "tasks"]);
+  unsubscribe();
   gates1.status.resolve(data.status);
   gates1.sessions.resolve(data.sessions);
   await Promise.all([next.status, next.sessions]);
+  now = 40_002;
+  const retry = Object.fromEntries(["tasks", "peek", "status", "sessions"].map((name) => [name, gates.arm(name)]));
+  const recovery = feed.get({ wait: true });
+  for (const [name, gate] of Object.entries(retry)) gate.resolve(data[name]);
+  const healthy = (await recovery).board;
+  assert.equal(healthy.sequence, first + 2);
+  assert.equal(healthy.roster.state, "paired");
+  assert.notEqual(createFeed({ run }).snapshot().board.instanceId, healthy.instanceId);
+  assert.deepEqual(settled, ["peek", "tasks"]);
 });
 
 test("a board projection error preserves the preceding pair and the successful command outcomes", async (t) => {

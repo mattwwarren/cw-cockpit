@@ -46,6 +46,30 @@ export function makePng({ width = 1, height = 1, background = false, filter = 0,
   return Buffer.concat([SIGNATURE, chunk("IHDR", header), ...dataChunks, chunk("IEND", Buffer.alloc(0))]);
 }
 
+/** @template T @returns {{promise:Promise<T>,resolve:(value?:T)=>void}} */
+export function deferred() {
+  /** @type {(value?:T)=>void} */ let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve: (value) => resolve(value) };
+}
+export function makeLiveFamily() {
+  const gaits = ["rookie", "champion", "ultimate", "mega"].map((stage) => [
+    stage,
+    { gait_key: "biped", gait: "fixture hover" },
+  ]);
+  const metadata = {
+    generator_version: "fixture",
+    render_profile: "board",
+    stage_gaits: Object.fromEntries(gaits),
+    size_multiplier: 1,
+  };
+  const assets = new Map([["metadata.json", Buffer.from(JSON.stringify(metadata))]]);
+  for (let tier = 0; tier < 4; tier++) assets.set(`${tier}.png`, makePng({ width: tier + 1 }));
+  return assets;
+}
+
 export function makePack() {
   const manifest = Buffer.from(
     `${JSON.stringify({
@@ -65,13 +89,24 @@ export function makePack() {
   const files = [...assets]
     .map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: sha256(bytes) }))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  const index = { schema: 1, revision: computeRevision(files), files };
+  const index = { schema: /** @type {const} */ (1), revision: computeRevision(files), files };
   return { index, indexBytes: Buffer.from(JSON.stringify(index)), assets };
 }
 
-/** Start a counted loopback Home fixture, optionally holding its first index reply. */
-export async function startHomeFixture({ pack = makePack(), status = 200, holdIndex = false } = {}) {
+/** Start a counted loopback Home fixture, optionally holding replies.
+ * @param {{pack?:ReturnType<typeof makePack>,status?:number,holdIndex?:boolean,holdMint?:boolean,mintStatus?:(alias:string)=>number}} [options]
+ */
+export async function startHomeFixture({
+  pack = makePack(),
+  status = 200,
+  holdIndex = false,
+  holdMint = false,
+  mintStatus = () => 202,
+} = {}) {
   const counts = { index: 0, assets: 0 };
+  /** @type {string[]} */ const liveRequests = [];
+  const mintGate = deferred();
+  const family = makeLiveFamily();
   /** @type {(() => void) | undefined} */
   let heldReply;
   const releaseIndex = () => {
@@ -94,6 +129,26 @@ export async function startHomeFixture({ pack = makePack(), status = 200, holdIn
       }
       return sendIndex();
     }
+    const target = req.url ?? "";
+    const mint = /^\/mint\/([a-f0-9]{16})\?profile=[A-Za-z0-9_-]+$/.exec(target);
+    if (mint && req.method === "POST") {
+      liveRequests.push(target);
+      const reply = () => res.writeHead(mintStatus(mint[1])).end();
+      if (holdMint) void mintGate.promise.then(reply);
+      else reply();
+      return;
+    }
+    const live = /^\/family\/[a-f0-9]{16}\/(status|metadata\.json|[0-3]\.png)$/.exec(target);
+    if (live && req.method === "GET") {
+      liveRequests.push(target);
+      if (live[1] === "status")
+        return res.writeHead(200, { "content-type": "application/json" }).end('{"state":"ready","reason":null}');
+      return res
+        .writeHead(200, {
+          "content-type": live[1].endsWith(".json") ? "application/json" : "image/png",
+        })
+        .end(family.get(live[1]));
+    }
     counts.assets++;
     const prefix = `/v1/board/${pack.index.revision}/`;
     if (!req.url?.startsWith(prefix)) return res.writeHead(404).end();
@@ -109,12 +164,16 @@ export async function startHomeFixture({ pack = makePack(), status = 200, holdIn
   return {
     url: `http://127.0.0.1:${address.port}`,
     counts,
+    liveRequests,
+    releaseMint: () => mintGate.resolve(),
     get indexHeld() {
       return heldReply !== undefined;
     },
     releaseIndex,
     close: () => {
       releaseIndex();
+      mintGate.resolve();
+      if (!server.listening) return Promise.resolve();
       return new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve(undefined))));
     },
   };

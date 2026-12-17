@@ -248,7 +248,7 @@ async function handleLauncherApi(req, res, url) {
   return true;
 }
 
-const boardArtApi = createBoardArtApi(process.env.COCKPIT_ART_URL);
+const boardArtApi = createBoardArtApi(process.env.COCKPIT_ART_URL, cwFeed, httpDeps);
 const server = createServer(async (req, res) => {
   const url = URL.parse(req.url ?? "/", `http://${HOST}:${PORT}`);
   if (!url) {

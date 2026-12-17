@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { createBoardArtCache } from "../board-art-cache.mjs";
 import { computeRevision, sha256 } from "../board-art-contract.mjs";
-import { makePack, makePng } from "./board-art-fixtures.mjs";
+import { deferred, makePack, makePng } from "./board-art-fixtures.mjs";
 import { useTempDir } from "./launcher-fixture.mjs";
 
 const temp = useTempDir();
@@ -21,14 +21,6 @@ function mockOpen(t, replacement) {
   });
 }
 
-/** @template T @returns {{promise:Promise<T>,resolve:(value?:T)=>void}} */
-function deferred() {
-  /** @type {(value?:T)=>void} */ let resolve;
-  const promise = new Promise((done) => {
-    resolve = done;
-  });
-  return { promise, resolve: (value) => resolve(value) };
-}
 function transport(pack, calls = { index: 0, asset: 0 }, transportOrigin = origin) {
   return {
     origin: transportOrigin,

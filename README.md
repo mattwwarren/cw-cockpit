@@ -46,9 +46,9 @@ tested; running the app without cw is not).
 
 Set `COCKPIT_ART_URL` to a trusted HTTP(S) origin (scheme and host, with an optional
 port and trailing slash) when starting the desktop app or server. Cockpit contacts that
-origin only after an authorized `GET /api/board-art/index.json?t=<token>` request;
-ordinary startup and terminal use do not download art. A verified warm cache remains
-available offline. When art is unavailable, board silhouettes remain the fallback.
+origin only on authorized base-pack requests or visible-pane demand for fresh active
+tickets. Ordinary startup and terminal use do not download art. A verified warm
+cache remains available offline. When art is unavailable, the board uses silhouettes.
 
 The index is schema 1 and lists every asset in ASCII path order. Each descriptor has
 `path`, exact positive byte length, and lowercase SHA-256. Its revision hashes the
@@ -57,6 +57,31 @@ UTF-8 descriptor lines `path<TAB>bytes<TAB>sha256<LF>` in that order. Packs cont
 to 4 MiB, and the pack to 64 MiB. Cockpit stores the verified pack under
 `cw-cockpit/board-art/<origin-hash>` beneath absolute `$XDG_CACHE_HOME`, or the
 platform cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux).
+
+A visible board pane sends a same-origin JSON `POST /api/board-art/demand?t=<token>`
+with `{"lease":"<lowercase UUIDv4>","visible":true}`. Use a new lease ID per pane
+and renew it every 15 seconds while visible. Send the same ID with `visible:false`
+on hide or close. The server expires a lease 45 seconds after its last renewal
+and starts with no leases after a restart. A new lease may receive HTTP 429 when
+all 64 slots are occupied. Existing panes can still renew or release.
+
+A valid demand returns HTTP 200 promptly with a body such as
+`{"ready":[{"client":"alpha","ticketId":"42","alias":"4169cd04d087978f"}]}`.
+A release, disabled art, or unavailable roster yields `{"ready":[]}`. For a ready
+tuple still on the board, request
+`GET /api/board-art/family/<alias>/<file>?t=<token>` with `metadata.json` or one
+of `0.png` through `3.png`. A live family read returns verified local bytes or
+HTTP 404. Keep using base art on a miss and check the next visible heartbeat for
+readiness. Cockpit handles Home's mint and status requests internally. It backs
+off on service unavailability and falls back to base art for terminal failures,
+ambiguous identities, or conflicting cached aliases.
+
+Base and live art share a 256 MiB soft target per origin. Cockpit opportunistically
+removes obsolete files after successful publication and may exceed the target to
+preserve current content. Processes using the same cache can race and cause a
+recoverable miss. A later eligible demand can download the missing art. Home
+retains families by 64-bit alias. After total local cache loss, an alias collision
+with a retained Home family can display the wrong decorative art.
 
 To remove it, stop Cockpit, unset `COCKPIT_ART_URL`, and remove that board-art cache
 directory under the applicable cache root.

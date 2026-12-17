@@ -6,6 +6,7 @@ export const BOARD_HEIGHT = 360;
 export const ROSTER_HIT_TOP = FIELD.bottom - 10;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const rect = (x, y, px) => Object.freeze({ x, y, px });
+const PICK_STRIP = 4;
 
 function fitRestingX(x, base, offset, left, right) {
   // Spread the edge correction over one body width so adjacent placements keep their order.
@@ -52,7 +53,7 @@ export function spaceCrowdedBodies(rectangles) {
       .slice(start, end)
       .map(({ index }) => index)
       .sort((a, b) => a - b);
-    const gap = Math.min(4, (FIELD.right - FIELD.left - width) / Math.max(1, group.length - 1));
+    const gap = Math.min(PICK_STRIP, (FIELD.right - FIELD.left - width) / Math.max(1, group.length - 1));
     let limit = FIELD.right;
     for (let i = group.length - 1; i >= 0; i--) {
       const index = group[i];
@@ -64,6 +65,32 @@ export function spaceCrowdedBodies(rectangles) {
     start = end;
   }
   return fitted;
+}
+
+export function exposeCrowdedBody(box, later) {
+  const { x, y, px } = box;
+  const strip = Math.min(PICK_STRIP, px);
+  const blockers = later.filter((other) => other.y < y + px && y < other.y + other.px).sort((a, b) => a.x - b.x);
+  /** @type {number} */
+  let start = FIELD.left;
+  let best = x;
+  let distance = Infinity;
+  // A gap can expose either side of the body. Keep its fitted position if a gap already does.
+  for (const blocker of [...blockers, { x: FIELD.right, px: 0 }]) {
+    const end = Math.min(blocker.x, FIELD.right);
+    if (end - start >= strip) {
+      const lo = Math.max(FIELD.left, start + strip - px);
+      const hi = Math.min(FIELD.right - px, end - strip);
+      const candidate = clamp(x, lo, hi);
+      if (Math.abs(candidate - x) < distance) {
+        best = candidate;
+        distance = Math.abs(candidate - x);
+      }
+      if (distance === 0) return box;
+    }
+    start = Math.max(start, blocker.x + blocker.px);
+  }
+  return best === x ? box : rect(best, y, px);
 }
 
 export function bodyMarks(box, ticket) {

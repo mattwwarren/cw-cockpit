@@ -149,10 +149,20 @@ export function createBoardArt({
     return bytes;
   }
 
-  async function load(path, controller) {
+  async function load(path, controller, retry) {
     let notify = false;
+    let settle = retry?.settle;
+    let bitmap;
+    let keep = false;
+    const releaseClaim = () => {
+      settle?.();
+      settle = null;
+    };
+    if (retry) controller.signal.addEventListener("abort", releaseClaim, { once: true });
     try {
-      const value = await read(path, controller);
+      const value = await read(path, controller).finally(() =>
+        controller.signal.removeEventListener("abort", releaseClaim),
+      );
       if (controller.signal.aborted) return;
       if (path === indexPath) index = readIndex(value);
       else if (path === manifestPath) families = readFamilies(value, index.files);
@@ -169,34 +179,34 @@ export function createBoardArt({
       } else {
         const { width, height } = dimensions(value, path === backgroundPath);
         const cost = width * height * 4;
-        const settle = cache.reserve(path, cost);
+        if (retry && retry.cost !== cost) throw new Error("Board PNG dimensions changed on retry");
+        settle ??= cache.reserve(path, cost);
         if (!settle) {
-          const cancel =
+          const pending = { cost, settle: null, cancel: null };
+          pending.cancel =
             !retried.has(path) &&
-            cache.waitForRetiredDecode(cost, () => {
-              pendingRetries.delete(path);
-              retried.add(path);
+            cache.waitForRetiredDecode(path, cost, (grant) => {
+              if (grant) pending.settle = grant;
+              else {
+                pendingRetries.delete(path);
+                misses.add(path);
+              }
               queueMicrotask(reconcile);
             });
-          if (cancel) pendingRetries.set(path, cancel);
+          if (pending.cancel) pendingRetries.set(path, pending);
           else misses.add(path);
           return;
         }
-        let bitmap;
-        let keep = false;
-        try {
-          bitmap = await decode(new Blob([value], { type: "image/png" }));
-          if (controller.signal.aborted) return;
-          if (bitmap.width !== width || bitmap.height !== height) throw new Error("Board decode dimensions changed");
-          keep = wanted.has(path);
-          notify = keep;
-        } finally {
-          settle(bitmap, keep);
-        }
+        bitmap = await decode(new Blob([value], { type: "image/png" }));
+        if (controller.signal.aborted) return;
+        if (bitmap.width !== width || bitmap.height !== height) throw new Error("Board decode dimensions changed");
+        keep = wanted.has(path);
+        notify = keep;
       }
     } catch {
       if (!controller.signal.aborted) misses.add(path);
     } finally {
+      settle?.(bitmap, keep);
       jobs.delete(path);
       if (visible && !disposed) {
         if (notify) changed();
@@ -237,18 +247,24 @@ export function createBoardArt({
     wanted = paths;
     cache.retain(paths);
     for (const [path, controller] of jobs) if (!paths.has(path)) controller.abort();
-    for (const [path, cancel] of pendingRetries) {
+    for (const [path, retry] of pendingRetries) {
       if (paths.has(path)) continue;
-      cancel();
+      retry.cancel();
+      retry.settle?.();
       pendingRetries.delete(path);
     }
     for (const path of paths) {
       if (jobs.size >= 4) break;
-      if (jobs.has(path) || misses.has(path) || pendingRetries.has(path) || metadata.has(path) || cache.get(path))
-        continue;
+      const retry = pendingRetries.get(path);
+      if (jobs.has(path) || misses.has(path) || metadata.has(path) || cache.get(path)) continue;
+      if (retry && !retry.settle) continue;
+      if (retry) {
+        pendingRetries.delete(path);
+        retried.add(path);
+      }
       const controller = new AbortController();
       jobs.set(path, controller);
-      void load(path, controller);
+      void load(path, controller, retry);
     }
   }
 
@@ -263,7 +279,10 @@ export function createBoardArt({
       if (value) reconcile();
       else {
         for (const controller of jobs.values()) controller.abort();
-        for (const cancel of pendingRetries.values()) cancel();
+        for (const retry of pendingRetries.values()) {
+          retry.cancel();
+          retry.settle?.();
+        }
         pendingRetries.clear();
       }
     },

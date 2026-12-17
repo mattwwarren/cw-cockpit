@@ -59,3 +59,18 @@ export function crowdedFinalizeFrame() {
   );
   return createBoardStep({ now: () => 0 }).advance({ requestOrdinal: 1, board: board({ tickets }) }).frame;
 }
+
+export function mixedFinalizeFrame(edge) {
+  const tickets = ["543", "544", "545", "546", "999"].map((ticketId) =>
+    ticket({ ticketId, stage: "finalize", recommend: ticketId === "999" ? "WAIT" : "STOP" }),
+  );
+  const { frame } = createBoardStep({ now: () => 0 }).advance({ requestOrdinal: 1, board: board({ tickets }) });
+  return {
+    ...frame,
+    placements: frame.placements.map((box, i) => ({
+      ...box,
+      x: edge === "left" ? 40 + i : 586 - Math.abs(i - 3),
+      y: 48,
+    })),
+  };
+}

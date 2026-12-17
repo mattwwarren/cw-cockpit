@@ -1,13 +1,22 @@
-import { RECOMMEND } from "../kinds.js";
+import { RECOMMEND, STAGES } from "../kinds.js";
 import { conditionOf, isEgg, PENDING } from "./evolution.js";
 import { ticketOrder } from "./identity.js";
 import { collapseForm, idleOffset } from "./idle.js";
 import { bodyAt, FIELD, rosterClientAt, tallyAt } from "./layout.js";
 import { LIVE_STATUS, MOMENT_KIND } from "./moment-model.js";
-import { BOARD_HEIGHT, bodyMarks, fitBody, ROSTER_HIT_TOP, spaceCrowdedBodies } from "./scene-geometry.js";
+import {
+  BOARD_HEIGHT,
+  bodyMarks,
+  exposeCrowdedBody,
+  fitBody,
+  ROSTER_HIT_TOP,
+  spaceCrowdedBodies,
+} from "./scene-geometry.js";
 import { CONNECTION, FRESHNESS } from "./snapshot.js";
 
 const { ASCEND, EVOLVE, FOLD, HATCH, PULSE, UNFOLD } = MOMENT_KIND;
+const FINALIZE = STAGES.at(-1);
+const isGatedStatus = (status) => conditionOf({ status }) === "agitated";
 export const SCENE_TARGET = Object.freeze({ BODY: "body", ROSTER: "roster", TALLY: "tally" });
 /** @type {(key: string, from: number, to: number) => { multiplier?: number, gaits?: string[], idleDigest?: Uint8Array, images?: Record<number, ImageBitmap> } | null} */
 const noArt = () => null;
@@ -50,7 +59,7 @@ export function projectScene(
     moving ||= Boolean(drift || (pose && !held));
     const rect = fitBody(box, { placement, ticket, multiplier: assets?.multiplier, idle });
     const status = ticket?.status;
-    const cocoon = !pose && (status === PENDING || conditionOf({ status }) === "agitated");
+    const cocoon = !pose && (status === PENDING || isGatedStatus(status));
     return {
       key: box.key,
       rect,
@@ -97,10 +106,12 @@ export function projectScene(
 
   const bodies = [...statics, ...poses, ...departures];
   const stopsByClient = new Map();
+  const stops = new Set();
   for (const body of bodies) {
     if (!body.pickable || (body.kind && body.kind !== PULSE)) continue;
     const ticket = tickets.get(body.key);
-    if (ticket?.stage !== "finalize" || ticket.recommend !== RECOMMEND.STOP) continue;
+    if (!ticket || ticket.stage !== FINALIZE || ticket.recommend !== RECOMMEND.STOP) continue;
+    stops.add(body);
     if (!stopsByClient.has(ticket.client)) stopsByClient.set(ticket.client, []);
     stopsByClient.get(ticket.client).push(body);
   }
@@ -109,6 +120,15 @@ export function projectScene(
     group.forEach((body, i) => {
       body.rect = fitted[i];
     });
+  }
+  if (stops.size) {
+    const later = [];
+    for (let i = bodies.length - 1; i >= 0; i--) {
+      const body = bodies[i];
+      if (!body.pickable) continue;
+      if (stops.has(body)) body.rect = exposeCrowdedBody(body.rect, later);
+      later.push(body.rect);
+    }
   }
   for (const body of bodies) Object.freeze(Object.assign(body, bodyMarks(body.rect, tickets.get(body.key))));
   const hits = Object.freeze(bodies.filter((b) => b.pickable).map(({ key, rect }) => Object.freeze({ key, ...rect })));

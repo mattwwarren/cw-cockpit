@@ -5,6 +5,8 @@ import { CONNECTION, FRESHNESS, isFreshPair, isFreshSource, sameGeneration } fro
 import { WAIT_KIND } from "./waiting.js";
 
 export const isAuthoritativeBoard = (board, outcome) => outcome?.status === POLL_STATUS.SUCCESS && isFreshPair(board);
+const GATE_ROW_PREFIX = "gate:";
+export const isGateRowKey = (key) => key.startsWith(GATE_ROW_PREFIX);
 
 export const createBoardPoll = () => ({
   rows: new Map(),
@@ -190,7 +192,7 @@ export function projectListRows(tickets = [], clientGates = []) {
   const rows = new Map(tickets.map((row) => [row.key, { ...row, gate: gates.get(row.ticket.client) }]));
   const clientsWithTickets = new Set(tickets.map(({ ticket }) => ticket.client));
   for (const [name, gate] of gates) {
-    if (!clientsWithTickets.has(name)) rows.set(`gate:${name}`, { gate });
+    if (!clientsWithTickets.has(name)) rows.set(`${GATE_ROW_PREFIX}${name}`, { gate });
   }
   return rows;
 }

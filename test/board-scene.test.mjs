@@ -167,6 +167,39 @@ test("four overlapping finalize STOP bodies keep individual fitted activation st
   assert.ok(sampledBounds.size > 1, "the fitted bodies still move through the gait cycle");
 });
 
+test("later WAIT art leaves four mixed-size STOP bodies pickable at both field edges", async () => {
+  const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
+  const { bindArtIdentity } = await import("../public/lib/board/art-identity.js");
+  const { mixedFinalizeFrame } = await import("./replay/board-frames.mjs");
+  for (const edge of ["left", "right"]) {
+    const frame = mixedFinalizeFrame(edge);
+    const art = new Map();
+    for (const { key, client, ticketId } of frame.placements) {
+      const { family, idleDigest } = await bindArtIdentity(client, ticketId, ["a", "b"]);
+      art.set(key, {
+        multiplier: family === "a" ? 0.75 : 1.25,
+        idleDigest,
+        gaits: [null, null, null, "biped"],
+        images: { 3: {} },
+      });
+    }
+    for (let ms = 0; ms <= 1500; ms += 10) {
+      const scene = projectScene({ ...frame, now: ms / 1000 }, { motion: true, art: (key) => art.get(key) });
+      assert.deepEqual(
+        scene.bodies.map(({ key }) => key),
+        frame.placements.map(({ key }) => key),
+      );
+      assert.deepEqual(new Set(scene.bodies.slice(0, 4).map(({ rect }) => rect.px)), new Set([41, 68]));
+      for (const { key, rect } of scene.bodies.slice(0, 4)) {
+        const wins = Array.from({ length: rect.px }, (_, i) => rect.x + i + 0.5).some(
+          (x) => sceneTarget(scene, x, rect.y + 15)?.key === key,
+        );
+        assert.ok(wins, `${key} has an exposed point at the ${edge} edge at ${ms} ms`);
+      }
+    }
+  }
+});
+
 test("a static completed legend schedules just its expiry", async () => {
   const { projectScene } = await import("../public/lib/board/scene.js");
   const { boardFrames } = await import("./replay/board-frames.mjs");

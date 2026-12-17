@@ -6,6 +6,7 @@ import {
   boardStatus,
   clientStatusIsFresh,
   isAuthoritativeBoard,
+  isGateRowKey,
   listClients,
   listRows,
   projectListRows,
@@ -81,7 +82,7 @@ function createReservation() {
     if (
       result.selected &&
       !list.has(result.selected) &&
-      (result.selected.startsWith("gate:") || isAuthoritativeBoard(snapshot, outcome))
+      (isGateRowKey(result.selected) || isAuthoritativeBoard(snapshot, outcome))
     ) {
       const ticket =
         poll.departed.find((row) => row.key === result.selected) ?? result.rowNodes.get(result.selected)?.ticket;

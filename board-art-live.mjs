@@ -153,8 +153,8 @@ export function createBoardArtLive({
     for (const [alias, flight] of flights) {
       if (!authorized || !leases.size || entries.get(alias) !== flight.entry) flight.controller.abort();
     }
-    if (!authorized || !leases.size) visibilityEpoch++;
-    if (!leases.size) {
+    if (!authorized || !leases.size) {
+      visibilityEpoch++;
       for (const entry of entries.values()) entry.ready = false;
     }
     if (!leases.size && !entries.size && unsubscribe) {

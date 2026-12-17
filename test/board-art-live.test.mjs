@@ -195,12 +195,10 @@ test("visibility, roster gaps, conflicts and a replaced feed suppress stale work
       return makeLiveFamily().get(path);
     },
   });
-  h.roster([], { freshness: "empty" });
-  await h.beat();
-  h.roster([alpha], { freshness: "provisional" });
-  await h.beat();
-  h.roster([alpha], { freshness: "retained" });
-  await h.beat();
+  for (const freshness of ["empty", "provisional", "retained"]) {
+    h.roster(freshness === "empty" ? [] : [alpha], { freshness });
+    await h.beat();
+  }
   assert.deepEqual(h.calls, []);
   h.roster([alpha]);
   await h.beat();
@@ -212,10 +210,7 @@ test("visibility, roster gaps, conflicts and a replaced feed suppress stale work
   heldFile.resolve();
   await settle();
   assert.equal(h.calls.filter(([type]) => type === "asset").length, 1);
-  assert.equal(
-    h.calls.some(([type]) => type === "published"),
-    false,
-  );
+  assert.ok(!h.calls.some(([type]) => type === "published"));
   await h.beat();
   assert.equal(h.calls.at(-1)[0], "mint");
   h.live.demand("pane", false);
@@ -355,13 +350,16 @@ for (const firstSource of ["tasks", "peek"]) {
       for (const [name, gate] of Object.entries(first)) gate.resolve(data[name]);
       const { board } = await initial;
       assert.notEqual(board.sources.tasks.attemptAt, board.sources.peek.attemptAt);
-      const { client, ticketId } = board.clients.flatMap(({ tickets }) => tickets)[0];
+      const tickets = board.clients.flatMap(({ tickets }) => tickets).slice(0, 2);
+      const [{ client, ticketId }] = tickets;
       const { alias } = liveIdentity(client, ticketId);
       const signals = [];
       const hold = deferred();
       const h = harness({
         sourceFeed: feed,
+        identify: (c, id) => (tickets.some((t) => t.client === c && t.ticketId === id) ? liveIdentity(c, id) : null),
         lookup: async (ticket) => (ticket.alias === alias ? "ready" : "miss"),
+        status: async () => Promise.reject(new Error("Home unavailable")),
         mint: async (_alias, _profile, { signal }) => {
           signals.push(signal);
           await hold.promise;
@@ -392,8 +390,9 @@ for (const firstSource of ["tasks", "peek"]) {
       for (const name of ["status", "sessions"]) settleSource(name);
       await Promise.all(Object.values(pending));
       assert.equal(feed.snapshot().board.roster.state, failure ? "retained" : "paired");
-      await h.beat();
+      assert.deepEqual(await h.beat(), []);
       assert.deepEqual(await h.beat(), failure ? [] : [{ client, ticketId, alias }]);
+      assert.ok(h.calls.every(([, requested]) => requested !== alias));
       h.live.demand("pane", false);
     });
   }

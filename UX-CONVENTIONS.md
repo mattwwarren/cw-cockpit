@@ -261,13 +261,20 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   to New Tab. (`test/e2e/board-pane.e2e.mjs`)
 - The board retains its place during shared cw updates. Loading, partial,
   stale, disconnected, and empty states use text labels; unavailable facts are
-  written as “Unavailable”. A reader at the top sees newly added status
-  banners. When rows change above a scrolled reader, the first surviving visible
-  row keeps its position. The board scrolls only as far as needed to keep a
+  written as “Unavailable”. The feed status stays visible while scrolling.
+  When rows change above a scrolled reader, the first surviving visible row
+  keeps its position. The board scrolls only as far as needed to keep a
   visible focused row or its successor in view. Shared polls preserve text
   selected in an unchanged disclosure. Client status changes leave ticket order
   and focus in place
   (`test/e2e/board-pane.e2e.mjs`, `test/e2e/board-list.e2e.mjs`).
+- Picking a creature on the board focuses and scrolls to its ticket button,
+  then opens its details. A repeat pick keeps those details open. Roster and
+  waiting groups use native disclosures with exact counts and ticket buttons.
+  Those buttons reach the same ticket details and keep session attachment on
+  the explicit Open controls (`test/e2e/board-render.e2e.mjs`).
+- A background, minimized or closed board stops drawing and resumes from the
+  latest accepted poll (`test/e2e/board-render-lifecycle.e2e.mjs`).
 - Ticket selection shows session actions without attaching. Verified Open requires its own refresh results
   and the latest board and Claude observations to confirm the same full session identity. It waits for
   overlapping refreshes before focusing or placing a pane. The previous roster remains visible

@@ -51,6 +51,19 @@ export function verifiedPaneAvailability(target) {
   return { existing };
 }
 
+export function updateManualOpenAvailability(button, pane) {
+  if (button) button.disabled = pane.closed || !pane.mounted || pane.ws?.readyState !== WebSocket.OPEN;
+}
+
+export function clearUnlinkedTicketActions(row) {
+  const actions = row?.actions;
+  if (!actions?.manualLabel || manualLinks.has(row.ticket?.client)) return;
+  actions.manualLabel.remove();
+  actions.manualOpen.remove();
+  actions.change.remove();
+  actions.unlink.remove();
+}
+
 export function updateTicketActions(pane, row) {
   const { details } = row;
   let actions = row.actions;
@@ -144,23 +157,21 @@ export function updateTicketActions(pane, row) {
     }
     actions.manualLabel.textContent = `Linked by you: ${linked.label}`;
     actions.manualOpen.textContent = `Open linked pane: ${linked.label}`;
-    actions.manualOpen.disabled =
-      linked.pane.closed || !linked.pane.mounted || linked.pane.ws?.readyState !== WebSocket.OPEN;
+    updateManualOpenAvailability(actions.manualOpen, linked.pane);
     actions.manualLabel.hidden = details.hidden;
     actions.change.hidden = details.hidden;
     actions.unlink.hidden = details.hidden;
     if (!actions.manualLabel.isConnected)
       actions.value.append(actions.manualLabel, actions.manualOpen, actions.change, actions.unlink);
   } else {
-    actions.manualLabel?.remove();
-    actions.manualOpen?.remove();
-    actions.change?.remove();
-    actions.unlink?.remove();
+    clearUnlinkedTicketActions(row);
   }
 }
 
 export function setTicketActionStatus(pane, key, text) {
-  const status = pane.rowNodes.get(key)?.actions?.status;
-  if (status) status.textContent = text;
-  if (pane.selected === key) pane.live.textContent = text;
+  if (pane.closed) return;
+  if (text) pane.actionStatus.set(key, text);
+  else pane.actionStatus.delete(key);
+  if (pane.selected === key) pane.actionNotice = text;
+  pane.invalidate();
 }

@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createBoardStep } from "../public/lib/board/step.js";
+import { board, ticket } from "./board-fixtures.mjs";
+
+test("paint order and fitted picks share the live field, with roster precedence in the overlap", async () => {
+  const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
+  const step = createBoardStep({ now: () => 0 });
+  const { frame } = step.advance({
+    requestOrdinal: 1,
+    board: board({ tickets: [ticket({ stage: null, attempts: 9 })] }),
+  });
+  const placement = { ...frame.placements[0], x: 50, y: 302, px: 10 };
+  const scene = projectScene({ ...frame, placements: [placement] });
+  assert.equal(scene.bodies[0].pips.length, 8);
+  assert.deepEqual(sceneTarget(scene, 52, 307), { kind: "body", key: placement.key });
+  assert.deepEqual(sceneTarget(scene, 52, 308), { kind: "roster", name: placement.client });
+  assert.equal(sceneTarget(scene, 39, 310), null);
+  assert.ok(Object.isFrozen(scene.bodies[0].rect));
+});
+
+test("scaled boxes share exact fitted bounds and wear remains independent of the sprite", async () => {
+  const { boardPoint, boardViewport, fitBody } = await import("../public/lib/board/scene-geometry.js");
+  const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
+  const step = createBoardStep({ now: () => 0 });
+  const { frame } = step.advance({
+    requestOrdinal: 1,
+    board: board({
+      tickets: [0, 1, 9, 2].map((attempts, i) =>
+        ticket({ ticketId: String(i), stage: "finalize", recommend: "STOP", attempts }),
+      ),
+    }),
+  });
+  for (const multiplier of [0.75, 1.25]) {
+    const scene = projectScene(frame, { art: () => ({ multiplier }) });
+    assert.deepEqual(
+      scene.bodies.map((b) => b.pips.length),
+      [0, 1, 8, 2],
+    );
+    for (const { key, rect, pips } of scene.bodies) {
+      assert.equal(rect.px, Math.round(54 * multiplier));
+      assert.equal(sceneTarget(scene, rect.x + 2, rect.y + 2)?.key, key);
+      assert.ok(pips.every((pip) => pip.y === rect.y + rect.px + 2));
+    }
+  }
+  const oversized = fitBody({ kind: "fold", x: 20, y: 110, px: 54, spriteTo: 0 }, { multiplier: 1.25 });
+  assert.deepEqual(oversized, { x: 13, y: 103, px: 68 });
+  const view = boardViewport(512, 360, 5);
+  assert.equal(view.deviceScale, 2);
+  assert.equal(boardPoint(view, 20, 35), null);
+  assert.deepEqual(boardPoint(view, 40, 76), { x: 50, y: 50 });
+});
+
+test("sampled replay preserves pass order and continues through rounded motion", async () => {
+  const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
+  const { boardFrames, interactionFrame } = await import("./replay/board-frames.mjs");
+  const frames = await boardFrames();
+  const reversed = await boardFrames({ reverse: true });
+  const render = (frame) => projectScene(frame, { motion: true });
+  const capture = frames.map(render);
+  assert.deepEqual(
+    reversed.map(render).map(({ bodies }) => bodies),
+    capture.map(({ bodies }) => bodies),
+  );
+  assert.deepEqual(render(frames[5]), capture[5]);
+  const fold = capture.flatMap((scene) => scene.bodies).find(({ kind, rect }) => kind === "fold" && rect.x < 40);
+  assert.ok(fold);
+  assert.equal(fold.pickable, false);
+  assert.ok(render(interactionFrame()).interactions[0]?.progress > 0);
+  assert.ok(capture.some((scene) => scene.legends.length));
+  const evolve = frames.find((frame) =>
+    frame.poses.values().some((p) => p.kind === "evolve" && p.flash === 1 && p.reveal === 0),
+  );
+  const active = evolve.poses.values().find((p) => p.kind === "evolve");
+  const isolate = (pose, status) => ({
+    ...evolve,
+    display: {
+      ...evolve.display,
+      tickets: evolve.display.tickets.map((row) => (row.key === pose.key ? { ...row, status } : row)),
+    },
+    poses: { values: () => [pose], get: (key) => (key === pose.key ? pose : null) },
+    interactions: [],
+    legends: [],
+  });
+  const hold = isolate({ ...active, flash: 1, reveal: 0, ringBurst: 0, ringColorT: 1 }, "reviewing");
+  assert.equal(render(hold).next, Infinity);
+  const release = isolate({ ...active, flash: 1, reveal: 0, ringBurst: 0, ringColorT: 1 }, "running");
+  assert.equal(render(release).next, release.now);
+  const walk = isolate({ ...active, flash: 0, reveal: 0, ringBurst: 0, ringColorT: 1 }, "reviewing");
+  assert.equal(render(walk).next, walk.now);
+  assert.deepEqual(render(walk).bodies, render({ ...walk, now: walk.now + 0.01 }).bodies);
+  const hatching = isolate({ ...active, kind: "hatch", visible: false, px: 0 }, "running");
+  const hatch = render(hatching);
+  assert.equal(hatch.next, hatching.now);
+  assert.ok(hatch.needs.some(({ key }) => key === active.key));
+  assert.ok(!hatch.placements.some(({ key }) => key === active.key));
+  const livePlacement = walk.placements.find((placement) => placement.key === active.key);
+  const unfold = { ...active, kind: "unfold", x: 28, y: livePlacement.y, px: 26, flash: 1, reveal: 1 };
+  const unfolding = render(isolate(unfold, "running"));
+  assert.equal(sceneTarget(unfolding, 38, unfold.y + 1), null);
+  assert.equal(sceneTarget(unfolding, 44, unfold.y + 1)?.key, active.key);
+});
+
+test("four overlapping finalize STOP bodies keep individual fitted activation strips", async () => {
+  const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
+  const step = createBoardStep({ now: () => 0 });
+  const { frame } = step.advance({
+    requestOrdinal: 1,
+    board: board({
+      tickets: ["a", "b", "c", "d"].map((ticketId) => ticket({ ticketId, stage: "finalize", recommend: "STOP" })),
+    }),
+  });
+  const placements = frame.placements.map((placement, i) => ({ ...placement, x: 100 + i * 8, y: 45 }));
+  for (const multiplier of [0.75, 1.25]) {
+    const scene = projectScene({ ...frame, placements }, { art: () => ({ multiplier }) });
+    assert.equal(new Set(scene.bodies.map((body) => body.rect.x)).size, 4);
+    for (const body of scene.bodies) {
+      assert.equal(body.ringTo, "critical");
+      assert.equal(sceneTarget(scene, body.rect.x + 1, body.rect.y + 2)?.key, body.key);
+    }
+    assert.equal(sceneTarget(scene, 140, scene.bodies[3].rect.y + 8)?.key, placements[3].key);
+  }
+});
+
+test("a static completed legend schedules just its expiry", async () => {
+  const { projectScene } = await import("../public/lib/board/scene.js");
+  const { boardFrames } = await import("./replay/board-frames.mjs");
+  const frame = (await boardFrames()).find((item) => item.legends.length);
+  const [legend] = frame.legends;
+  const scene = projectScene(frame);
+  assert.equal(scene.next, legend.at + 90);
+  const expired = projectScene({ ...frame, now: legend.at + 90, legends: [{ ...legend, ageFraction: 1 }] });
+  assert.equal(expired.next, Infinity);
+  assert.equal(expired.legends.length, 0);
+});

@@ -1,7 +1,7 @@
 // Window-side projection for retained board rows and remembered client gates.
 import { ATTENTION, BOARD_ROLES, POLL_STATUS, ROSTER_STATE, UNSETTLED_POLL } from "../kinds.js";
 import { keyOf, ticketOrder } from "./identity.js";
-import { adaptBoard, CONNECTION, FRESHNESS, isFreshPair, isFreshSource, sameGeneration } from "./snapshot.js";
+import { CONNECTION, FRESHNESS, isFreshPair, isFreshSource, sameGeneration } from "./snapshot.js";
 import { WAIT_KIND } from "./waiting.js";
 
 export const isAuthoritativeBoard = (board, outcome) => outcome?.status === POLL_STATUS.SUCCESS && isFreshPair(board);
@@ -68,7 +68,6 @@ export function projectBoardList(previous, { board, outcome, selectedKey = null 
   next.latest = {
     requestOrdinal: ordinal,
     board,
-    display: adaptBoard(board),
     tickSeconds: board.tickSeconds,
   };
   const replaceMembership = isFreshPair(board) && !sameGeneration(next.authoritativeGeneration, board);

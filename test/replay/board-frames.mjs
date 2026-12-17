@@ -1,0 +1,54 @@
+import { readFile } from "node:fs/promises";
+import { createFeed } from "../../cw_feed.mjs";
+import { createBoardStep, createReplayBoardStep } from "../../public/lib/board/step.js";
+import { board, clock, ticket } from "../board-fixtures.mjs";
+import { fakeRun } from "../cw-captures.mjs";
+
+export async function boardFrames({ reverse = false } = {}) {
+  const source = JSON.parse(await readFile(new URL("./transitions_demo.json", import.meta.url), "utf8"));
+  let selectedPoll = source[0];
+  const ms = clock(0);
+  const { run } = fakeRun({
+    tasks: () => selectedPoll.tasks,
+    peek: () => selectedPoll.peek,
+    status: () => selectedPoll.status,
+    sessions: () => [],
+  });
+  const feed = createFeed({ run, now: ms.now, intervalMs: 1000 });
+  const step = createReplayBoardStep({ now: () => ms.now() / 1000 });
+  const frames = [];
+  for (let i = 0; i < source.length; i++) {
+    ms.set(i * 2250);
+    const record = source[i];
+    selectedPoll = {
+      tasks: reverse ? [...record.tasks].reverse() : record.tasks,
+      peek: reverse ? [...record.peek].reverse() : record.peek,
+      status: record.status,
+    };
+    const response = await feed.get({ wait: true });
+    const result = step.advance({ requestOrdinal: i + 1, board: response.board });
+    for (let j = 0; j < 9; j++) {
+      if (j) {
+        ms.set(i * 2250 + j * 250);
+      }
+      const frame = j ? step.sample() : result.frame;
+      frames.push(frame);
+    }
+  }
+  return frames;
+}
+
+// A same-client, same-tier neighbor makes the evolution interaction visible.
+export function interactionFrame() {
+  const time = clock();
+  const step = createBoardStep({ now: time.now });
+  const neighbor = ticket({ ticketId: "other" });
+  step.advance({ requestOrdinal: 1, board: board({ tickets: [ticket(), neighbor] }) });
+  time.advance(1);
+  step.advance({
+    requestOrdinal: 2,
+    board: board({ sequence: 2, tickets: [ticket({ stage: "review" }), neighbor] }),
+  });
+  time.advance(0.2);
+  return step.sample();
+}

@@ -1,7 +1,6 @@
 // Keyed local ticket-list rendering for the one Squad board pane.
 import { el } from "../core/dom.js";
 import { conditionOf } from "../lib/board/evolution.js";
-import { isAuthoritativeBoard } from "../lib/board/list.js";
 import { BOARD_SELECT_EVENT } from "../lib/events.js";
 import { ATTENTION, ticketAttention } from "../lib/kinds.js";
 import { updateTicketActions } from "./board-ticket-actions.js";
@@ -12,6 +11,7 @@ const ticketLabels = [
   "Ticket",
   "Status",
   "Stage",
+  "Furthest stage",
   "Attention",
   "Attempts",
   "Condition",
@@ -108,6 +108,7 @@ function updateRow(pane, { key, ticket, generation, roles, stale }, gate) {
       ticket.ticketId,
       status,
       stage,
+      staleValue(ticket.stageHighWater, stale),
       attention,
       attempts,
       condition,
@@ -123,6 +124,7 @@ function updateRow(pane, { key, ticket, generation, roles, stale }, gate) {
     ]);
   }
   updateTicketActions(pane, refs);
+  if (refs.actions?.status) setText(refs.actions.status, pane.actionStatus.get(key) ?? "");
   return refs.item;
 }
 
@@ -140,8 +142,15 @@ function findScrollAnchor(pane, previousOrder, nextKeys, viewport) {
   return null;
 }
 
-function showFocusedRow(body, button, previousHeight) {
-  const viewport = body.getBoundingClientRect();
+function rowViewport(pane) {
+  const { top, bottom } = pane.body.getBoundingClientRect();
+  const banner = pane.banner.hidden ? null : pane.banner.getBoundingClientRect();
+  return { top: banner && banner.top <= top + 1 ? banner.bottom : top, bottom };
+}
+
+function showFocusedRow(pane, button, previousHeight) {
+  const { body } = pane;
+  const viewport = rowViewport(pane);
   const bounds = button.getBoundingClientRect();
   if (visibleHeight(bounds, viewport) >= previousHeight) return;
   if (bounds.top < viewport.top) body.scrollTop += bounds.top - viewport.top;
@@ -150,7 +159,7 @@ function showFocusedRow(body, button, previousHeight) {
   }
 }
 
-export function renderBoardList(pane) {
+export function renderBoardList(pane, renderInspection) {
   if (pane.closed) return;
   const snapshot = pane.getSnapshot();
   const rows = snapshot?._rows ?? [];
@@ -164,10 +173,14 @@ export function renderBoardList(pane) {
   const focused = document.activeElement;
   const focusedKey = [...pane.rowNodes].find(([, row]) => row.item.contains(focused))?.[0];
   const viewport = pane.body.getBoundingClientRect();
-  const focusHeight = focusedKey ? visibleHeight(focused.getBoundingClientRect(), viewport) : 0;
+  const focusHeight = focusedKey ? visibleHeight(focused.getBoundingClientRect(), rowViewport(pane)) : 0;
   const anchor = findScrollAnchor(pane, previousOrder, nextKeys, viewport);
+  renderInspection();
   setText(pane.banner, pane.statusText(snapshot, outcome));
   pane.banner.hidden = !pane.banner.textContent;
+  const clearance = `${pane.banner.offsetHeight}px`;
+  if (pane.body.style.getPropertyValue("--board-banner-clearance") !== clearance)
+    pane.body.style.setProperty("--board-banner-clearance", clearance);
   setText(pane.sourceStatus, pane.sourceText(snapshot));
   pane.sourceStatus.hidden = !pane.sourceStatus.textContent;
   const orderedItems = [];
@@ -189,10 +202,9 @@ export function renderBoardList(pane) {
     if (selected) updateValues(row.facts, gateValues(gate));
     orderedItems.push(row.item);
   }
-  const removed = [];
   for (const [key, row] of pane.rowNodes) {
     if (nextKeys.has(key)) continue;
-    removed.push({ key, row });
+    pane.actionStatus.delete(key);
     row.item.remove();
     pane.rowNodes.delete(key);
   }
@@ -200,14 +212,6 @@ export function renderBoardList(pane) {
   for (const item of orderedItems) {
     if (item !== cursor) pane.rows.insertBefore(item, cursor);
     cursor = item.nextElementSibling;
-  }
-  const authoritative = isAuthoritativeBoard(snapshot, outcome);
-  const selectedLoss = authoritative ? removed.find(({ key }) => pane.selected === key) : null;
-  if (selectedLoss) {
-    const ticket = selectedLoss.row.ticket;
-    pane.live.textContent = ticket ? `Ticket ${ticket.ticketId} for ${ticket.client} is no longer on the board.` : "";
-    pane.selected = null;
-    pane.setSelection(null);
   }
   pane.visibleOrder = nextOrder;
   if (anchor) {
@@ -220,6 +224,6 @@ export function renderBoardList(pane) {
       : previousOrder.slice(previousOrder.indexOf(focusedKey) + 1).find((key) => nextKeys.has(key));
     const button = pane.rowNodes.get(focusKey)?.button;
     if (!survives || document.activeElement !== focused) (button ?? pane.heading).focus({ preventScroll: true });
-    if (focusHeight > 0 && button) showFocusedRow(pane.body, button, survives ? focusHeight : Infinity);
+    if (focusHeight > 0 && button) showFocusedRow(pane, button, survives ? focusHeight : Infinity);
   }
 }

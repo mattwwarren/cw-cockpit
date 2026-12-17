@@ -27,6 +27,7 @@ export const BOARD_MANUAL_ACTION = Object.freeze({
   UNLINK: "unlink",
   OPEN: "manual-open",
 });
+export const WORK_TAB_ACTIVATED_EVENT = "cockpit:work-tab-activated";
 export const WORK_TAB_DEACTIVATED_EVENT = "cockpit:work-tab-deactivated";
 export const PANE_DISPOSED_EVENT = "cockpit:pane-disposed";
 export const PANE_CONNECTION_EVENT = "cockpit:pane-connection";

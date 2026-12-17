@@ -13,11 +13,12 @@ import {
 import { KIND_CLAUDE, KIND_TMUX, POLL_STATUS } from "../lib/kinds.js";
 import { leavesOf } from "../lib/layout.js";
 import { dotClass } from "../lib/sessions.js";
-import { renderBoardList } from "./board-list.js";
 import {
+  clearUnlinkedTicketActions,
   currentAgentMatch,
   manualLinks,
   setTicketActionStatus,
+  updateManualOpenAvailability,
   verifiedPaneAvailability,
 } from "./board-ticket-actions.js";
 import { showActionMenu } from "./menu.js";
@@ -218,12 +219,13 @@ export function initBoardNavigation(pane) {
   const select = (event) => {
     if (event.detail?.pane !== pane || pane.closed) return;
     const key = event.detail.key;
+    if (!pane.rowNodes.has(key)) return;
     pane.selectionEpoch = (pane.selectionEpoch ?? 0) + 1;
     pane.actionToken = null;
     pane.selected = pane.selected === key ? null : key;
     state.boardSelection = pane.selected;
     window.dispatchEvent(new Event("cockpit:board-selection-changed"));
-    renderBoardList(pane);
+    pane.invalidate();
     pane.rowNodes.get(key)?.button.focus({ preventScroll: true });
   };
   const action = (event) => {
@@ -257,16 +259,20 @@ export function initBoardNavigation(pane) {
     pane.actionToken = null;
     setTicketActionStatus(pane, key, "");
   };
-  const manualChanged = () => renderBoardList(pane);
+  // Keep the selected shortcut current while background board rendering is deferred.
+  const manualChanged = () => {
+    pane.invalidate();
+    clearUnlinkedTicketActions(pane.rowNodes.get(pane.selected));
+  };
   const connectionChanged = (event) => {
     const changed = event.detail?.pane;
-    const parent = pane.rowNodes.get(pane.selected)?.ticket?.links?.targets?.parent;
-    if (
-      changed &&
-      (manualLinks.get(selectedClient(pane))?.pane === changed ||
-        (changed.kind === KIND_CLAUDE && parent?.surfaceRef === changed.sid))
-    )
-      renderBoardList(pane);
+    if (!changed) return;
+    const row = pane.rowNodes.get(pane.selected);
+    const linked = manualLinks.get(row?.ticket?.client);
+    const parent = row?.ticket?.links?.targets?.parent;
+    if (linked?.pane === changed) updateManualOpenAvailability(row.actions?.manualOpen, changed);
+    if (linked?.pane === changed || (changed.kind === KIND_CLAUDE && parent?.surfaceRef === changed.sid))
+      pane.invalidate();
   };
   window.addEventListener(BOARD_SELECT_EVENT, select);
   window.addEventListener(BOARD_ACTION_EVENT, action);

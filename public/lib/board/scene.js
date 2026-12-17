@@ -1,0 +1,130 @@
+import { isEgg, PENDING } from "./evolution.js";
+import { ticketOrder } from "./identity.js";
+import { collapseForm, idleOffset } from "./idle.js";
+import { bodyAt, FIELD, rosterClientAt, tallyAt } from "./layout.js";
+import { LIVE_STATUS, MOMENT_KIND } from "./moment-model.js";
+import { BOARD_HEIGHT, bodyMarks, fitBody, ROSTER_HIT_TOP } from "./scene-geometry.js";
+import { CONNECTION, FRESHNESS } from "./snapshot.js";
+
+const { ASCEND, EVOLVE, FOLD, HATCH, PULSE, UNFOLD } = MOMENT_KIND;
+/** @type {(key: string, from: number, to: number) => { multiplier?: number, gaits?: string[], idleDigest?: Uint8Array, images?: Record<number, ImageBitmap> } | null} */
+const noArt = () => null;
+
+export function projectScene(
+  frame,
+  { art = noArt, motion = false, gates = Object.freeze([]), gatesFresh = false, background = null } = {},
+) {
+  const tickets = new Map((frame.display?.tickets ?? []).map((t) => [t.key, t]));
+  const placements = new Map(frame.placements.map((p) => [p.key, p]));
+  const backlog = new Set(frame.backlog.map((p) => p.key));
+  const overflow = new Set(frame.overflow.map((p) => p.key));
+  const statics = [];
+  const poses = [];
+  const departures = [];
+  const needs = [];
+  let moving = false;
+
+  function demand(box, from, to) {
+    needs.push(Object.freeze({ key: box.key, ticketId: box.ticketId, client: box.client, from, to }));
+  }
+
+  function body(box, ticket, pickable, placement) {
+    const pose = box.kind ? box : null;
+    const from = collapseForm(pose?.spriteFrom ?? box.tier);
+    const to = collapseForm(pose?.spriteTo ?? box.tier);
+    const assets = art(box.key, from, to);
+    demand(box, from, to);
+    const form = pose?.reveal > 0 ? to : from;
+    const gait = !pose || pose.kind === PULSE ? assets?.gaits?.[form] : null;
+    const drift = motion && gait && assets?.idleDigest && assets.images?.[form];
+    const idle = drift ? idleOffset(gait, assets.idleDigest, frame.now) : undefined;
+    const held =
+      pose?.kind === EVOLVE &&
+      pose.flash === 1 &&
+      pose.reveal === 0 &&
+      ticket?.status !== LIVE_STATUS &&
+      !pose.ringBurst &&
+      pose.ringColorT === 1;
+    moving ||= Boolean(drift || (pose && !held));
+    const rect = fitBody(box, { placement, ticket, multiplier: assets?.multiplier, idle });
+    return Object.freeze({
+      key: box.key,
+      rect,
+      ...bodyMarks(rect, ticket),
+      fromImage: motion || !pose ? assets?.images?.[from] : assets?.images?.[to],
+      toImage: assets?.images?.[to],
+      egg: ticket ? isEgg(ticket) && !pose : false,
+      cocoon: !pose && [PENDING, "blocked_on_user", "awaiting_operator_signoff"].includes(ticket?.status),
+      kind: pose?.kind ?? null,
+      reveal: pose?.reveal ?? 1,
+      flash: pose?.flash ?? 0,
+      ringFrom: pose?.ringOverride ?? pose?.ringFrom ?? ticket?.condition,
+      ringTo: pose?.ringOverride ?? pose?.ringTo ?? ticket?.condition,
+      ringMix: pose?.ringOverride ? 1 : (pose?.ringColorT ?? 1),
+      ringBurst: pose?.ringBurst ?? 0,
+      pickable: pickable && rect.px >= 2,
+    });
+  }
+
+  for (const placement of [...frame.placements].sort(ticketOrder)) {
+    const ticket = tickets.get(placement.key);
+    const pose = frame.poses.get(placement.key);
+    if (!motion || !pose) statics.push(body(placement, ticket, true));
+    else if (pose.visible && pose.kind !== FOLD) poses.push(body(pose, ticket, true, placement));
+    else if (pose.kind === HATCH || pose.kind === UNFOLD) {
+      // The first sample may round a growing body to zero pixels.
+      demand(pose, collapseForm(pose.spriteFrom), collapseForm(pose.spriteTo));
+      moving = true;
+    }
+  }
+  if (motion) {
+    for (const pose of frame.poses.values()) {
+      if (!pose.visible || overflow.has(pose.key)) continue;
+      if (pose.kind === FOLD || (!placements.has(pose.key) && !backlog.has(pose.key) && !tickets.has(pose.key)))
+        departures.push(body(pose, tickets.get(pose.key), false));
+    }
+  } else {
+    // Request both forms before motion is enabled, including a visible FOLD or departure.
+    for (const pose of frame.poses.values()) {
+      if (overflow.has(pose.key) || (backlog.has(pose.key) && pose.kind !== FOLD)) continue;
+      if (pose.visible || pose.kind === HATCH || pose.kind === UNFOLD)
+        demand(pose, collapseForm(pose.spriteFrom), collapseForm(pose.spriteTo));
+    }
+  }
+
+  const bodies = Object.freeze([...statics, ...poses, ...departures]);
+  const hits = Object.freeze(bodies.filter((b) => b.pickable).map(({ key, rect }) => Object.freeze({ key, ...rect })));
+  const ascending = new Set(departures.filter((b) => b.kind === ASCEND).map((b) => b.key));
+  const legends = frame.legends.filter((l) => l.ageFraction < 1 && !ascending.has(l.key));
+  const interactions = motion ? frame.interactions : [];
+  const expiry = Math.min(Infinity, ...frame.legends.filter((l) => l.ageFraction < 1).map((l) => l.at + 90));
+  return Object.freeze({
+    bodies,
+    placements: hits,
+    needs: Object.freeze(needs),
+    rosterStrip: frame.rosterStrip,
+    tallies: frame.tallies,
+    gates,
+    gatesFresh,
+    background,
+    legends: Object.freeze(legends),
+    interactions: Object.freeze(interactions),
+    stale:
+      frame.connection === CONNECTION.DISCONNECTED ||
+      Boolean(frame.display && frame.display.freshness !== FRESHNESS.FRESH),
+    next: motion && (moving || interactions.length || legends.length) ? frame.now : expiry,
+  });
+}
+
+// The source reserves the roster strip starting ten pixels above the field edge.
+export function sceneTarget(scene, x, y) {
+  const waiters = tallyAt(scene, x, y);
+  if (waiters.length) return { kind: "tally", stage: scene.tallies.find((t) => t.tickets === waiters).stage };
+  if (x >= FIELD.left && y >= ROSTER_HIT_TOP && y < BOARD_HEIGHT) {
+    const name = rosterClientAt(scene, x);
+    return name === null ? null : { kind: "roster", name };
+  }
+  if (x < FIELD.left || x >= FIELD.right || y < FIELD.top || y >= FIELD.bottom) return null;
+  const hit = bodyAt(scene, x, y);
+  return hit ? { kind: "body", key: hit.key } : null;
+}

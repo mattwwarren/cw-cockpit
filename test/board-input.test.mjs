@@ -9,6 +9,7 @@ import {
   settleAgentsPoll,
   settleCwPoll,
 } from "../public/lib/board/input.js";
+import { adaptBoard } from "../public/lib/board/snapshot.js";
 import { agentsResponse, board, cwResponse, ticket } from "./board-fixtures.mjs";
 
 test("agents validation preserves fallback identities and rejects unusable rows", () => {
@@ -70,10 +71,11 @@ test("poll settlement keeps independent watermarks and retains prior usable data
   assert.deepEqual(cw.boardPoll.outcome, { status: "success", requestOrdinal: 1, error: null });
   const { latest } = cw.boardPoll;
   assert.equal(latest.tickSeconds, initial.tickSeconds);
-  assert.equal(latest.display.tickets[0].ticketId, "64");
-  assert.notEqual(latest.display.clients[0].detail, initial.clients[0].detail);
-  assert.notEqual(latest.display.sources.tasks, initial.sources.tasks);
-  assert.equal("extra" in latest.display.tickets[0], false);
+  assert.equal(latest.board.clients[0].tickets[0].ticketId, "64");
+  const display = adaptBoard(latest.board);
+  assert.notEqual(display.clients[0].detail, initial.clients[0].detail);
+  assert.notEqual(display.sources.tasks, initial.sources.tasks);
+  assert.equal("extra" in display.tickets[0], false);
   const badBoard = board();
   badBoard.roster.publishedAt = null;
   const separate = settleCwPoll(cw, { requestOrdinal: 2, body: cwResponse(badBoard) });
@@ -108,7 +110,7 @@ test("board adaptation ignores deep JSON extensions in display records", () => {
   );
   assert.equal(result.cwPoll.status, "success");
   assert.equal(result.boardPoll.outcome.status, "success");
-  const { display } = result.boardPoll.latest;
+  const display = adaptBoard(result.boardPoll.latest.board);
   for (const record of [display.roster, display.sources.tasks, display.latestSettlements.tasks, display.tickets[0]])
     assert.equal("extra" in record, false);
   assert.deepEqual(display.tickets[0].links.historical.parent, { label: "old parent", cwSessionId: "parent" });
@@ -122,6 +124,7 @@ test("an unexpected board projection failure commits rail and preserves the acce
   );
   const candidate = board({ sequence: 2, tickets: [ticket()] });
   const detail = candidate.clients[0].detail;
+  candidate.clients[0].tag = "maintenance";
   detail[Symbol.iterator] = () => {
     throw new Error("projection failed");
   };
@@ -143,7 +146,7 @@ test("an unexpected board projection failure commits rail and preserves the acce
   candidate.clients[0].detail = [];
   const recovered = settleCwPoll(failed, { requestOrdinal: 3, body });
   assert.equal(recovered.boardPoll.outcome.status, "success");
-  assert.equal(recovered.boardPoll.latest.display.generation.sequence, 2);
+  assert.equal(recovered.boardPoll.latest.board.sequence, 2);
 });
 
 test("cw commits rail responses independently of repeated and obsolete board generations", () => {

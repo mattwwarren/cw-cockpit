@@ -37,6 +37,8 @@
   --term-fg: #1b1b1d;
   --term-selection: #2a5ac84d; /* accent at 30%: xterm's default (white at 30%) vanishes on --term-bg */
   --on-accent: #fff; /* text on accent, warn and bad fills */
+  --board-flash: #fff;
+  --board-whiteout-filter: brightness(0) invert(1);
 
   --shadow-menu: 4px 4px 0 rgba(0, 0, 0, 0.25);
   --backdrop: rgba(0, 0, 0, 0.58); /* behind modal dialogs */

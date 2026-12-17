@@ -6,6 +6,7 @@ import {
   BOARD_MANUAL_ACTION,
   BOARD_MANUAL_CHANGED_EVENT,
   BOARD_SELECT_EVENT,
+  BOARD_SELECTION_CHANGED_EVENT,
   PANE_CONNECTION_EVENT,
   PANE_DISPOSED_EVENT,
   WORK_TAB_DEACTIVATED_EVENT,
@@ -224,7 +225,7 @@ export function initBoardNavigation(pane) {
     pane.actionToken = null;
     pane.selected = pane.selected === key ? null : key;
     state.boardSelection = pane.selected;
-    window.dispatchEvent(new Event("cockpit:board-selection-changed"));
+    window.dispatchEvent(new Event(BOARD_SELECTION_CHANGED_EVENT));
     pane.invalidate();
     pane.rowNodes.get(key)?.button.focus({ preventScroll: true });
   };

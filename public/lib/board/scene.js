@@ -1,4 +1,5 @@
-import { isEgg, PENDING } from "./evolution.js";
+import { RECOMMEND } from "../kinds.js";
+import { conditionOf, isEgg, PENDING } from "./evolution.js";
 import { ticketOrder } from "./identity.js";
 import { collapseForm, idleOffset } from "./idle.js";
 import { bodyAt, FIELD, rosterClientAt, tallyAt } from "./layout.js";
@@ -47,6 +48,10 @@ export function projectScene(
       pose.ringColorT === 1;
     moving ||= Boolean(drift || (pose && !held));
     const rect = fitBody(box, { placement, ticket, multiplier: assets?.multiplier, idle });
+    const cocoon =
+      !pose &&
+      (ticket?.status === PENDING ||
+        conditionOf({ status: ticket?.status, recommend: RECOMMEND.WAIT, idleMin: 0 }) === "agitated");
     return Object.freeze({
       key: box.key,
       rect,
@@ -54,7 +59,7 @@ export function projectScene(
       fromImage: motion || !pose ? assets?.images?.[from] : assets?.images?.[to],
       toImage: assets?.images?.[to],
       egg: ticket ? isEgg(ticket) && !pose : false,
-      cocoon: !pose && [PENDING, "blocked_on_user", "awaiting_operator_signoff"].includes(ticket?.status),
+      cocoon,
       kind: pose?.kind ?? null,
       reveal: pose?.reveal ?? 1,
       flash: pose?.flash ?? 0,

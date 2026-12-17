@@ -1,11 +1,13 @@
 // A visible board paints a selectable ticket. Pointer selection reveals and
 // focuses its native row, preserves the disclosure on repeat and never opens a session.
+// All eight wear pips remain visible at the bottom of the egg band at both art sizes.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { bindArtIdentity } from "../../public/lib/board/art-identity.js";
+import { createBoardStep } from "../../public/lib/board/step.js";
 import { startHomeFixture } from "../board-art-fixtures.mjs";
 import { board, cwResponse, ticket } from "../board-fixtures.mjs";
 import { boardFrames, interactionFrame } from "../replay/board-frames.mjs";
@@ -180,33 +182,48 @@ test("paint replay phases using the same scene and painter as the live board", a
       canvas.setAttribute("aria-hidden", "true");
       existing.replaceWith(canvas);
       const { width, height } = canvas.getBoundingClientRect();
-      canvas.width = Math.round(width);
-      canvas.height = Math.round(height);
+      const view = boardViewport(width, height, 2);
+      canvas.width = Math.round(width * view.deviceScale);
+      canvas.height = Math.round(height * view.deviceScale);
+      const ctx = canvas.getContext("2d");
       return {
-        draw(data) {
+        draw(data, multiplier = null) {
           const lookup = new Map(data.poses.map((pose) => [pose.key, pose]));
           const frame = { ...data, poses: { get: (key) => lookup.get(key), values: () => data.poses } };
           const scene = projectScene(frame, {
             motion: true,
             art: (key, from, to) => ({
-              multiplier: key.codePointAt(2) % 2 ? 0.75 : 1.25,
+              multiplier: multiplier ?? (key.codePointAt(2) % 2 ? 0.75 : 1.25),
               images: { [from]: images[from], [to]: images[to] },
             }),
           });
-          paintBoardScene(
-            canvas.getContext("2d"),
-            scene,
-            boardPalette(canvas),
-            boardViewport(width, height),
-            canvas.width,
-            canvas.height,
-          );
-          return { pixels: canvas.toDataURL(), legends: scene.legends.length, bodies: scene.bodies.map((b) => b.kind) };
+          const palette = boardPalette(canvas);
+          paintBoardScene(ctx, scene, palette, view, canvas.width, canvas.height);
+          return {
+            pixels: canvas.toDataURL(),
+            legends: scene.legends.length,
+            bodies: scene.bodies.map((b) => b.kind),
+            visibleWear: multiplier === null ? null : visibleWear(scene, palette.ink),
+          };
         },
         close() {
           for (const image of images) image.close();
         },
       };
+
+      function visibleWear(scene, color) {
+        const inkSample = document.createElement("canvas").getContext("2d");
+        inkSample.fillStyle = color;
+        inkSample.fillRect(0, 0, 1, 1);
+        const ink = inkSample.getImageData(0, 0, 1, 1).data;
+        return scene.bodies
+          .flatMap((body) => body.pips)
+          .filter(({ x, y, px }) => {
+            const dx = Math.floor((view.x + (x + px / 2) * view.scale) * view.deviceScale);
+            const dy = Math.floor((view.y + (y + px / 2) * view.scale) * view.deviceScale);
+            return ctx.getImageData(dx, dy, 1, 1).data.every((channel, i) => channel === ink[i]);
+          }).length;
+      }
     },
     { pngs: [0, 1, 2, 3].map((form) => [...assets.get(`a/${form}.png`)]) },
   );
@@ -221,6 +238,27 @@ test("paint replay phases using the same scene and painter as the live board", a
   }
   assert.deepEqual(await draw.evaluate((painter, data) => painter.draw(data), sample(12)), first);
   await assertAccessible(page, "board-render-replay");
+  const { frame } = createBoardStep({ now: () => 0 }).advance({
+    requestOrdinal: 1,
+    board: board({
+      tickets: [0, 9].map((attempts, i) =>
+        ticket({ ticketId: String(i + 1), status: "pending", stage: "harden", stageHighWater: "harden", attempts }),
+      ),
+    }),
+  });
+  const eggBand = { ...frame, waitByKey: null, poses: [] };
+  for (const multiplier of [0.75, 1.25]) {
+    const { visibleWear } = await draw.evaluate(
+      (painter, { eggBand, multiplier }) => painter.draw(eggBand, multiplier),
+      {
+        eggBand,
+        multiplier,
+      },
+    );
+    assert.equal(visibleWear, 8, `visible bottom egg-band wear pips at ${multiplier}×`);
+    await c.shot(`replay-egg-wear-${multiplier}`);
+  }
+  await assertAccessible(page, "board-render-egg-wear");
   await draw.evaluate((painter) => painter.close());
 });
 

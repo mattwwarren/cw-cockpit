@@ -3,6 +3,32 @@ import { test } from "node:test";
 import { createBoardStep } from "../public/lib/board/step.js";
 import { board, ticket } from "./board-fixtures.mjs";
 
+test("static cocoons follow gated statuses independently of ticket recommendations", async () => {
+  const { projectScene } = await import("../public/lib/board/scene.js");
+  const step = createBoardStep({ now: () => 0 });
+  const { frame } = step.advance({
+    requestOrdinal: 1,
+    board: board({
+      tickets: [
+        ticket({ ticketId: "1", status: "blocked_on_user", recommend: "STOP" }),
+        ticket({ ticketId: "2", status: "awaiting_operator_signoff" }),
+        ticket({ ticketId: "3", status: "pending" }),
+        ticket({ ticketId: "4", recommend: "PEEK" }),
+      ],
+    }),
+  });
+  const { bodies } = projectScene(frame);
+  assert.deepEqual(
+    bodies.map(({ cocoon, ringTo }) => [cocoon, ringTo]),
+    [
+      [true, "critical"],
+      [true, "agitated"],
+      [true, "content"],
+      [false, "agitated"],
+    ],
+  );
+});
+
 test("paint order and fitted picks share the live field, with roster precedence in the overlap", async () => {
   const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
   const step = createBoardStep({ now: () => 0 });

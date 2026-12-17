@@ -1,3 +1,5 @@
+import { MOMENT_KIND } from "../lib/board/moment-model.js";
+
 function silhouette(ctx, { x, y, px }, egg, palette, whiteout) {
   ctx.beginPath();
   ctx.ellipse(x + px / 2, y + px / 2, px * (egg ? 0.32 : 0.42), px * 0.42, 0, 0, 2 * Math.PI);
@@ -29,10 +31,11 @@ export function paintBoardBodies(ctx, scene, palette) {
     const from = palette[ringFrom] ?? palette.outline;
     const to = palette[ringTo] ?? from;
     const ring = ringMix >= 1 ? to : `color-mix(in srgb, ${from} ${100 * (1 - ringMix)}%, ${to})`;
+    const sinking = body.kind === MOMENT_KIND.SINK;
     ctx.save();
-    if (body.kind === "sink") ctx.globalAlpha = reveal;
+    if (sinking) ctx.globalAlpha = reveal;
     image(ctx, fromImage, rect, body.egg, palette, body.cocoon);
-    if (fromImage !== toImage && reveal > 0 && body.kind !== "sink") {
+    if (fromImage !== toImage && reveal > 0 && !sinking) {
       ctx.globalAlpha = reveal;
       image(ctx, toImage, rect, body.egg, palette);
       ctx.globalAlpha = 1;

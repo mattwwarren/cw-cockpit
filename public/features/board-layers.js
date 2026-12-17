@@ -31,6 +31,8 @@ export function paintBoardField(ctx, scene, palette) {
   ctx.fillStyle = palette.field;
   ctx.fillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
   if (scene.background) ctx.drawImage(scene.background, 0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+  ctx.fillStyle = palette.substrate;
+  ctx.fillRect(0, FIELD.bottom, BOARD_WIDTH, BOARD_HEIGHT - FIELD.bottom);
   ctx.font = palette.labelFont;
   ctx.textBaseline = "middle";
   for (let tier = 0; tier < BAND_TOPS.length; tier++) {
@@ -55,8 +57,6 @@ export function paintBoardField(ctx, scene, palette) {
 }
 
 export function paintBoardOverlay(ctx, scene, palette) {
-  ctx.fillStyle = palette.substrate;
-  ctx.fillRect(0, FIELD.bottom, BOARD_WIDTH, BOARD_HEIGHT - FIELD.bottom);
   ctx.font = palette.rosterFont;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";

@@ -14,6 +14,7 @@ import { createBoardStep } from "../lib/board/step.js";
 import {
   AGENTS_POLLED_EVENT,
   BOARD_SELECT_EVENT,
+  BOARD_SELECTION_CHANGED_EVENT,
   CW_BOARD_POLLED_EVENT,
   LAYOUT_RESTORED_EVENT,
   SHOW_SQUAD_BOARD_EVENT,
@@ -84,7 +85,7 @@ function createReservation() {
       };
       result.selected = null;
       result.setSelection(null);
-      window.dispatchEvent(new Event("cockpit:board-selection-changed"));
+      window.dispatchEvent(new Event(BOARD_SELECTION_CHANGED_EVENT));
     }
   }
 

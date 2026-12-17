@@ -45,7 +45,7 @@ tested; running the app without cw is not).
 ## Optional board art
 
 Set `COCKPIT_ART_URL` to a trusted HTTP(S) origin (scheme and host, with an optional
-port and base path) when starting the desktop app or server. Cockpit contacts that
+port and trailing slash) when starting the desktop app or server. Cockpit contacts that
 origin only after an authorized `GET /api/board-art/index.json?t=<token>` request;
 ordinary startup and terminal use do not download art. A verified warm cache remains
 available offline. When art is unavailable, board silhouettes remain the fallback.

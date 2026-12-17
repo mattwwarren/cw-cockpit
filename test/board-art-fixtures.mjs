@@ -69,14 +69,30 @@ export function makePack() {
   return { index, indexBytes: Buffer.from(JSON.stringify(index)), assets };
 }
 
-/** Start a counted loopback Home fixture serving a pack or a fixed status. */
-export async function startHomeFixture({ pack = makePack(), status = 200 } = {}) {
+/** Start a counted loopback Home fixture, optionally holding its first index reply. */
+export async function startHomeFixture({ pack = makePack(), status = 200, holdIndex = false } = {}) {
   const counts = { index: 0, assets: 0 };
+  /** @type {(() => void) | undefined} */
+  let heldReply;
+  const releaseIndex = () => {
+    heldReply?.();
+    heldReply = undefined;
+  };
   const server = createServer((req, res) => {
     if (req.url === "/v1/board/index.json") {
       counts.index++;
-      if (status !== 200) return res.writeHead(status).end();
-      return res.writeHead(200, { "content-type": "application/json" }).end(pack.indexBytes);
+      const sendIndex = () => {
+        if (status !== 200) return res.writeHead(status).end();
+        return res.writeHead(200, { "content-type": "application/json" }).end(pack.indexBytes);
+      };
+      if (holdIndex && counts.index === 1) {
+        heldReply = sendIndex;
+        res.once("close", () => {
+          heldReply = undefined;
+        });
+        return;
+      }
+      return sendIndex();
     }
     counts.assets++;
     const path = decodeURIComponent((req.url ?? "").replace(/^\/v1\/board\/[a-f0-9]{64}\//, ""));
@@ -91,6 +107,13 @@ export async function startHomeFixture({ pack = makePack(), status = 200 } = {})
   return {
     url: `http://127.0.0.1:${address.port}`,
     counts,
-    close: () => new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve(undefined)))),
+    get indexHeld() {
+      return heldReply !== undefined;
+    },
+    releaseIndex,
+    close: () => {
+      releaseIndex();
+      return new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve(undefined))));
+    },
   };
 }

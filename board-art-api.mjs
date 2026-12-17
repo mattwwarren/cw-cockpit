@@ -19,7 +19,11 @@ export function createBoardArtApi(artUrl) {
     const raw = req.url ?? "";
     const rawPath = raw.split(/[?#]/, 1)[0] ?? "";
     if (!rawPath.startsWith(PREFIX) && !url.pathname.startsWith(PREFIX)) return false;
-    const headers = { "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" };
+    const headers = {
+      "Content-Type": "text/plain; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+    };
     /** @param {number} status @param {Buffer} body @param {import('node:http').OutgoingHttpHeaders} [extra] */
     const reply = (status, body, extra = {}) => {
       res.writeHead(status, { ...headers, ...extra });

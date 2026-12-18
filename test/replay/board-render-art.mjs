@@ -47,6 +47,6 @@ export function renderArtPack() {
     const bytes = assets.get(path);
     return { path, bytes: bytes.length, sha256: sha256(bytes) };
   });
-  const index = { schema: 1, revision: computeRevision(files), files };
+  const index = { schema: /** @type {const} */ (1), revision: computeRevision(files), files };
   return { assets, index, indexBytes: Buffer.from(JSON.stringify(index)) };
 }

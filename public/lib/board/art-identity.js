@@ -63,5 +63,9 @@ export async function bindArtIdentity(client, ticketId, families, hash = digest)
     hash(idleIdentityBytes(client, ticketId)),
   ]);
   const start = new DataView(familyDigest.buffer, familyDigest.byteOffset, 8).getBigUint64(0);
-  return { family: families[Number(start % BigInt(families.length))], idleDigest };
+  return {
+    family: families[Number(start % BigInt(families.length))],
+    idleDigest,
+    alias: start.toString(16).padStart(16, "0"),
+  };
 }

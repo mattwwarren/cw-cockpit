@@ -3,16 +3,8 @@ import { test } from "node:test";
 import { createBoardArt } from "../public/features/board-art.js";
 import { createBoardBitmapCache } from "../public/features/board-bitmap-cache.js";
 import { bindArtIdentity } from "../public/lib/board/art-identity.js";
-import { artDouble } from "./board-browser-art-fixtures.mjs";
+import { artDouble, until } from "./board-browser-art-fixtures.mjs";
 import { renderArtPack } from "./replay/board-render-art.mjs";
-
-async function until(check) {
-  for (let i = 0; i < 200; i++) {
-    if (check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  assert.fail("Board art did not settle");
-}
 
 const demand = { key: '["63","cockpit"]', ticketId: "63", client: "cockpit", from: 1, to: 2 };
 

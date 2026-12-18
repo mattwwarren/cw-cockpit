@@ -277,6 +277,10 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   the explicit Open controls (`test/e2e/board-render.e2e.mjs`).
 - A background, minimized or closed board stops drawing and resumes from the
   latest accepted poll (`test/e2e/board-render-lifecycle.e2e.mjs`).
+- Cosmetic live art takes effect at an actual evolution, with immediate
+  selection at the event for reduced motion. Hidden views release live art
+  demand. Art delivery and failure preserve native ticket controls, focus
+  and access to existing sessions (`test/e2e/board-live-art.e2e.mjs`).
 - Ticket selection shows session actions without attaching. Verified Open requires its own refresh results
   and the latest board and Claude observations to confirm the same full session identity. It waits for
   overlapping refreshes before focusing or placing a pane. The previous roster remains visible

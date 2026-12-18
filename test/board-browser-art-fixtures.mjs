@@ -1,3 +1,13 @@
+export async function until(check) {
+  for (let i = 0; i < 200; i++) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  // The render-lifecycle e2e also imports artDouble in Chromium.
+  const { default: assert } = await import("node:assert/strict");
+  assert.fail("Board art did not settle");
+}
+
 export function artDouble({ index, assets }) {
   const counts = { requests: [], decode: 0, aborted: 0, closed: 0 };
   const held = [];

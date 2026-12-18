@@ -16,6 +16,8 @@ import { keyOf } from "./identity.js";
 import { projectBoardList } from "./list.js";
 import { acceptGeneration } from "./snapshot.js";
 
+export const CW_BOARD_QUERY = Object.freeze({ key: "board", omit: "0" });
+
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const str = (value) => typeof value === "string";
 const nullable = (value, check) => value === null || check(value);

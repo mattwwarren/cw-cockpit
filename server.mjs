@@ -1,20 +1,16 @@
-// cw-cockpit server: lists Claude sessions and the cw queue, bridges
-// `claude attach <id>` and cockpit-hosted tmux terminals to xterm.js, and
-// launches configured agents/terminals in workspace directories.
-//
+// Serves Claude sessions, the cw queue and xterm.js attachments, and launches agents/terminals in workspaces.
 // Security model (this server can type into your agents and open shells):
 //  - binds 127.0.0.1 by default
 //  - every request needs the random per-run token printed at startup
 //  - the Host header must be one we serve (blocks DNS rebinding)
-//  - WebSocket upgrades and POSTs also require a same-origin Origin header,
-//    which stops a hostile web page from reaching localhost (CSWSH/CSRF)
+//  - WebSocket upgrades and POSTs require a same-origin Origin header (blocks CSWSH/CSRF)
 //  - session ids / names are validated before anything is spawned
-//  - launching and attaching terminals (shell access) is refused when bound to
-//    a non-loopback address unless COCKPIT_ALLOW_LAN_LAUNCH=1
+//  - launching and attaching terminals requires loopback or COCKPIT_ALLOW_LAN_LAUNCH=1
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,6 +33,9 @@ import { createServersApi } from "./servers-api.mjs";
 import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
 import { createTerminalsApi } from "./terminals-api.mjs";
 
+// The DOM-free browser input module is checked by the baseline JS gate.
+/** @type {{key: string, omit: string}} */
+const CW_BOARD_QUERY = createRequire(import.meta.url)("./public/lib/board/input.js").CW_BOARD_QUERY;
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
 /** @typedef {import("ws").WebSocket} PtySocket */
@@ -277,13 +276,14 @@ const server = createServer(async (req, res) => {
   if (await filesApi(req, res, url)) return;
   if (url.pathname === "/api/cw") {
     const wait = url.searchParams.get("wait") === "1";
+    const read = url.searchParams.get(CW_BOARD_QUERY.key) === CW_BOARD_QUERY.omit ? cwFeed.getRail : cwFeed.get;
     cwReadOrdinal++;
     try {
       let ordinal, snapshot;
       // Another viewer can start new source refreshes while this read is waiting.
       do {
         ordinal = cwReadOrdinal;
-        snapshot = await (url.searchParams.get("board") === "0" ? cwFeed.getRail({ wait }) : cwFeed.get({ wait }));
+        snapshot = await read({ wait });
       } while (wait && ordinal !== cwReadOrdinal);
       return sendJson(res, 200, snapshot);
     } catch (e) {

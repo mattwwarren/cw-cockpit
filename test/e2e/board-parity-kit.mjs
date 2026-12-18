@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { parseIndexBytes, sha256 } from "../../board-art-contract.mjs";
+import { parseIndexBytes, verifyBytes } from "../../board-art-contract.mjs";
 import { renderArtPack } from "../replay/board-render-art.mjs";
 
 export async function parityPack() {
@@ -17,8 +17,7 @@ export async function parityPack() {
     const path = await realpath(join(root, file.path));
     assert.ok(!relative(root, path).startsWith(".."));
     const bytes = await readFile(path);
-    assert.equal(bytes.length, file.bytes);
-    assert.equal(sha256(bytes), file.sha256);
+    verifyBytes(bytes, file);
     assets.set(file.path, bytes);
   }
   return { index, indexBytes, assets };

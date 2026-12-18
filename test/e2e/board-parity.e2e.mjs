@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { STAGES } from "../../public/lib/kinds.js";
 import { startHomeFixture } from "../board-art-fixtures.mjs";
 import { board, cwResponse, ticket } from "../board-fixtures.mjs";
 import { assertAccessible } from "./axe.mjs";
@@ -12,7 +13,7 @@ import { installBoardWorkProbe, parityPack, revealBoard } from "./board-parity-k
 import { openShell, until } from "./flows.mjs";
 import { launchCockpit, pressNativeKey } from "./harness.mjs";
 
-const stages = ["harden", "plan", "impl", "review", "finalize", null];
+const stages = [...STAGES, null];
 const tickets = stages.map((stage, i) =>
   ticket({
     ticketId: String(100 + i),

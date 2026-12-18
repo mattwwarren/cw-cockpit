@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { cpus, platform, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { STAGES } from "../../public/lib/kinds.js";
 import { startHomeFixture } from "../board-art-fixtures.mjs";
 import { boardListenerCounts, installBoardListenerProbe } from "./board-kit.mjs";
 import { countedCw, installBoardWorkProbe, parityPack, revealBoard } from "./board-parity-kit.mjs";
@@ -14,12 +15,11 @@ import { paneInfo } from "./pane-kit.mjs";
 
 const WINDOW_MS = 30_000;
 const SETTLE_MS = 2_000;
-const stages = ["harden", "plan", "impl", "review", "finalize"];
 const tasks = Array.from({ length: 10 }, (_, i) => ({
   ticket_id: String(i + 1),
   client: "cockpit",
   status: "running",
-  stage: stages[i % stages.length],
+  stage: STAGES[i % STAGES.length],
   attempts: i,
 }));
 const peek = tasks.map((row) => ({

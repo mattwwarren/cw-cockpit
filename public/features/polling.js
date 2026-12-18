@@ -2,7 +2,7 @@
 import { getJson } from "../core/api.js";
 import { errEl } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { settleAgentsPoll, settleCwPoll } from "../lib/board/input.js";
+import { CW_BOARD_QUERY, settleAgentsPoll, settleCwPoll } from "../lib/board/input.js";
 import { AGENTS_POLLED_EVENT, CW_BOARD_POLLED_EVENT, TERMINALS_POLLED_EVENT } from "../lib/events.js";
 import { BOARD_KEY } from "../lib/layout.js";
 import { cleanEnded } from "../lib/resume.js";
@@ -104,7 +104,10 @@ function pollCw() {
   return tracked(pendingCw, async () => {
     try {
       const boardRequired = Boolean(state.panes.get(BOARD_KEY)?.tab);
-      return await pollCwRead(boardRequired ? "/api/cw" : "/api/cw?board=0", boardRequired);
+      return await pollCwRead(
+        boardRequired ? "/api/cw" : `/api/cw?${CW_BOARD_QUERY.key}=${CW_BOARD_QUERY.omit}`,
+        boardRequired,
+      );
     } finally {
       ordinaryBoardSettlements++;
     }

@@ -1,7 +1,9 @@
 import { q } from "../core/api.js";
+import { createArtBook } from "../lib/board/art-book.js";
 import { projectScene, sceneTarget } from "../lib/board/scene.js";
 import { BOARD_HEIGHT, BOARD_WIDTH, boardPoint, boardViewport } from "../lib/board/scene-geometry.js";
 import { createBoardArt } from "./board-art.js";
+import { createArtDemand, eligibleArtRows } from "./board-art-demand.js";
 import { paintBoardBodies } from "./board-bodies.js";
 import { boardPalette, paintBoardField, paintBoardOverlay } from "./board-layers.js";
 import { createBoardSchedule } from "./board-schedule.js";
@@ -34,34 +36,57 @@ export function mountBoardScene(canvas, { now, sample, snapshot, canShow, refres
   let visible = false;
   let needs = Object.freeze([]);
 
-  const schedule = createBoardSchedule({ now, canDraw: () => visible && canShow(), draw });
+  let prepared = null;
+  const book = createArtBook();
+  const schedule = createBoardSchedule({ now, canDraw: () => visible && canShow(), prepare, draw });
   const art = createBoardArt({
     query: q,
     changed: schedule.invalidate,
+    staged: book.stage,
   });
+  const lease = createArtDemand({ now, query: q, capture: art.captureReady, changed: schedule.invalidate });
 
-  function draw() {
+  function syncRoster(frame) {
+    const rows = visible && art.configured() ? eligibleArtRows(frame) : [];
+    art.setRoster(rows, book.retained());
+    if (!rows.length) lease.service(false);
+    return rows.length > 0;
+  }
+
+  function prepare() {
     const frame = sample();
     if (!frame || !ctx || !area) return Infinity;
-    const view = boardViewport(area.width, area.height, window.devicePixelRatio);
-    const width = Math.round(area.width * view.deviceScale);
-    const height = Math.round(area.height * view.deviceScale);
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
+    book.service(frame);
+    const eligible = syncRoster(frame);
+    const lookup = (key, from, to) => art.lookup(key, from, to, book.read(key, frame.now));
     const motion =
       !reducedMotion.matches &&
-      needs.some(({ key, from, to }) => {
-        const images = art.lookup(key, from, to)?.images;
-        return images?.[from] || images?.[to];
-      });
+      (book.hasBound() ||
+        needs.some(({ key, from, to }) => {
+          const images = lookup(key, from, to)?.images;
+          return images?.[from] || images?.[to];
+        }));
     const list = snapshot();
-    const scene = projectScene(frame, {
-      art: art.lookup,
+    prepared = projectScene(frame, {
+      art: lookup,
       motion,
       background: art.background(),
       gates: Object.freeze(list?._gates ?? []),
       gatesFresh: list?._gateDefaultsAvailable,
     });
+    needs = prepared.needs;
+    art.demand(needs.map((need) => ({ ...need, base: book.needsBase(need.key) })));
+    return Math.min(lease.service(eligible), book.deadline(frame));
+  }
+
+  function draw() {
+    const scene = prepared;
+    if (!scene || !ctx || !area) return Infinity;
+    const view = boardViewport(area.width, area.height, window.devicePixelRatio);
+    const width = Math.round(area.width * view.deviceScale);
+    const height = Math.round(area.height * view.deviceScale);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     paintBoardScene(ctx, scene, palette, view, width, height);
     viewport = view;
     lastPaint = Object.freeze({
@@ -71,9 +96,6 @@ export function mountBoardScene(canvas, { now, sample, snapshot, canShow, refres
       rosterStrip: scene.rosterStrip,
       tallies: scene.tallies,
     });
-    needs = scene.needs;
-    art.demand(needs);
-    art.setVisible(true);
     legends(scene.legends);
     return scene.next;
   }
@@ -97,7 +119,8 @@ export function mountBoardScene(canvas, { now, sample, snapshot, canShow, refres
     } else {
       lastPaint = null;
     }
-    if (!next) art.setVisible(false);
+    art.setVisible(next);
+    if (!next) lease.service(false);
     schedule.setVisible(next);
   }
 
@@ -108,6 +131,7 @@ export function mountBoardScene(canvas, { now, sample, snapshot, canShow, refres
         visible = false;
         lastPaint = null;
         art.setVisible(false);
+        lease.service(false);
         schedule.setVisible(false);
       }
       return;
@@ -137,6 +161,11 @@ export function mountBoardScene(canvas, { now, sample, snapshot, canShow, refres
   canvas.addEventListener("click", click);
   return {
     checkVisibility,
+    advance(result) {
+      book.advance(result, reducedMotion.matches);
+      syncRoster(result.frame);
+      schedule.invalidate();
+    },
     isVisible: () => visible,
     invalidate: schedule.invalidate,
     dispose() {
@@ -147,6 +176,7 @@ export function mountBoardScene(canvas, { now, sample, snapshot, canShow, refres
       reducedMotion.removeEventListener("change", schedule.invalidate);
       schedule.dispose();
       lastPaint = null;
+      lease.service(false);
       art.dispose();
     },
   };

@@ -19,6 +19,7 @@ test("family and idle identities match independent SHA-256 digests and exact mod
     for (const hash of [cosmeticSha256, undefined]) {
       const result = await bindArtIdentity(client, id, families, hash);
       assert.equal(result.family, expected);
+      assert.equal(result.alias, digest(`${client}:${id}`).subarray(0, 8).toString("hex"));
       assert.deepEqual(Buffer.from(result.idleDigest), digest(idleIdentityBytes(client, id)));
     }
   }

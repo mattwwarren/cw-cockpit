@@ -59,11 +59,14 @@ to 4 MiB, and the pack to 64 MiB. Cockpit stores the verified pack under
 platform cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux).
 
 A visible board pane sends a same-origin JSON `POST /api/board-art/demand?t=<token>`
-with `{"lease":"<lowercase UUIDv4>","visible":true}`. Use a new lease ID per pane
-and renew it every 15 seconds while visible. Send the same ID with `visible:false`
-on hide or close. The server expires a lease 45 seconds after its last renewal
-and starts with no leases after a restart. A new lease may receive HTTP 429 when
-all 64 slots are occupied. Existing panes can still renew or release.
+with `{"lease":"<lowercase UUIDv4>","visible":true}`. Each drawable, visible
+epoch with a loaded base pack and fresh paired roster has a new lease ID.
+The pane renews it every 15 seconds and releases it with `visible:false` on
+hide, close or loss of roster authority. The server expires a lease 45 seconds
+after its last renewal and starts with no leases after a restart. A new lease
+may receive HTTP 429 when all 64 slots are occupied. Existing panes can still
+renew or release. An unanswered renewal retires the lease after 15 seconds.
+Failed renewals retry with a delay that grows from 15 to at most 120 seconds.
 
 A valid demand returns HTTP 200 promptly with a body such as
 `{"ready":[{"client":"alpha","ticketId":"42","alias":"4169cd04d087978f"}]}`.
@@ -71,9 +74,12 @@ A release, disabled art, or unavailable roster yields `{"ready":[]}`. For a read
 tuple still on the board, request
 `GET /api/board-art/family/<alias>/<file>?t=<token>` with `metadata.json` or one
 of `0.png` through `3.png`. A live family read returns verified local bytes or
-HTTP 404. Keep using base art on a miss and check the next visible heartbeat for
-readiness. Cockpit handles Home's mint and status requests internally. It backs
-off on service unavailability and falls back to base art for terminal failures,
+HTTP 404. The pane stages all four decoded forms together and switches families
+only at the next actual evolution's whiteout (at the event for reduced motion).
+A delivery during an existing evolution waits for a later one. Missing bytes
+use silhouettes or the current base family, and later visible heartbeats retry
+incomplete deliveries. Cockpit handles Home's mint and status requests internally.
+It backs off on service unavailability and falls back to base art for terminal failures,
 ambiguous identities, or conflicting cached aliases.
 
 Base and live art share a 256 MiB soft target per origin. Cockpit opportunistically

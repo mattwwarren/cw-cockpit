@@ -52,6 +52,11 @@ function createReservation() {
   let loss = null;
   let recoveryFocus = null;
 
+  function acceptAdvance(advance) {
+    boardFrame = advance.frame;
+    scene?.advance(advance);
+  }
+
   function acceptBoardPoll() {
     const { outcome, latest } = state.boardPoll;
     const tick = latest?.tickSeconds ?? 30;
@@ -63,11 +68,11 @@ function createReservation() {
     }
     if (latest?.requestOrdinal > lastBoardOrdinal) {
       lastBoardOrdinal = latest.requestOrdinal;
-      boardFrame = boardStep.advance({ requestOrdinal: lastBoardOrdinal, board: latest.board }).frame;
+      acceptAdvance(boardStep.advance({ requestOrdinal: lastBoardOrdinal, board: latest.board }));
     }
     if (outcome.status === POLL_STATUS.FAILURE && outcome.requestOrdinal > lastBoardOrdinal) {
       lastBoardOrdinal = outcome.requestOrdinal;
-      boardFrame = boardStep.advance({ requestOrdinal: lastBoardOrdinal, transportError: outcome.error }).frame;
+      acceptAdvance(boardStep.advance({ requestOrdinal: lastBoardOrdinal, transportError: outcome.error }));
     }
     const poll = state.boardPoll;
     snapshot = latest
@@ -194,16 +199,16 @@ function createReservation() {
       started = true;
       result.selected = state.boardSelection;
       navigation = initBoardNavigation(result);
-      acceptBoardPoll();
       scene = mountBoardScene(canvas, {
         now,
-        sample: () => boardStep.sample(),
+        sample: () => boardStep?.sample(),
         snapshot: result.getSnapshot,
         canShow: () => !result.closed && state.activeTab === result.tab && !document.hidden,
         refresh: flushList,
         target: (target) => (target.kind === SCENE_TARGET.BODY ? pick(target.key) : inspection.show(target)),
         legends: inspection.showLegends,
       });
+      acceptBoardPoll();
       window.addEventListener(CW_BOARD_POLLED_EVENT, update);
       window.addEventListener(AGENTS_POLLED_EVENT, updateAgents);
       window.addEventListener(WORK_TAB_ACTIVATED_EVENT, onTabVisibility);

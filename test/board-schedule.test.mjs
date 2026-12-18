@@ -61,3 +61,27 @@ test("a finite visual deadline wakes once and a release invalidates an idle hold
   time.deliver();
   assert.equal(time.queued.size, 1);
 });
+
+test("controller can wake a static scene and hidden callbacks cannot renew", async () => {
+  const { createBoardSchedule } = await import("../public/features/board-schedule.js");
+  const time = scheduleFixture();
+  const services = [];
+  const schedule = createBoardSchedule({
+    ...time,
+    prepare(at) {
+      services.push(at);
+      return at + 15;
+    },
+    draw: () => Infinity,
+  });
+  schedule.setVisible(true);
+  time.deliver();
+  assert.equal(time.queued.size, 1);
+  time.set(15);
+  time.deliver();
+  assert.deepEqual(services, [0, 15]);
+  schedule.setVisible(false);
+  time.set(30);
+  time.deliverStale();
+  assert.deepEqual(services, [0, 15]);
+});

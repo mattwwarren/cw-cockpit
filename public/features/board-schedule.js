@@ -4,6 +4,7 @@ const frameSeconds = 1 / 30;
 export function createBoardSchedule({
   now,
   draw,
+  prepare = (_at) => Infinity,
   canDraw = () => true,
   request = (fn, seconds) => window.setTimeout(fn, Math.ceil(seconds * 1000)),
   cancel = (id) => window.clearTimeout(id),
@@ -38,7 +39,8 @@ export function createBoardSchedule({
           return;
         }
         lastDraw = now();
-        queue(draw(lastDraw));
+        const deadline = prepare(lastDraw);
+        queue(Math.min(draw(lastDraw), deadline));
       },
       Math.max(0, at - now()),
     );

@@ -1,125 +1,32 @@
+import {
+  backgroundPath,
+  dimensions,
+  manifestPath,
+  meta,
+  normalizeMetadata,
+  readFamilies,
+  readIndex,
+  responseBytes,
+  sizeLimit,
+  sprite,
+} from "../lib/board/art-assets.js";
 import { bindArtIdentity } from "../lib/board/art-identity.js";
-import { FORMS, gaitProfileOf } from "../lib/board/idle.js";
+import { keyOf, ticketOrder } from "../lib/board/identity.js";
+import { FORMS } from "../lib/board/idle.js";
 import { createBoardBitmapCache } from "./board-bitmap-cache.js";
 
 const root = "/api/board-art";
-const manifestPath = "manifest.json";
-const backgroundPath = "background.png";
-const MIB = 1024 * 1024;
-const hash = /^[0-9a-f]{64}$/;
-const familyName = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
-const assetPath = /^[a-z0-9][a-z0-9_-]{0,63}\/(?:[0-3]\.png|metadata\.json)$/i;
-const sizeLimit = (path) => (path.endsWith(".png") ? 4 * MIB : MIB);
-const meta = (family) => `${family}/metadata.json`;
-const sprite = (family, form) => `${family}/${form}.png`;
-
-function readIndex(value) {
-  if (
-    value?.schema !== 1 ||
-    !hash.test(value.revision) ||
-    !Array.isArray(value.files) ||
-    value.files.length < 7 ||
-    value.files.length > 322
-  )
-    throw new Error("Invalid board art index");
-  const files = new Map();
-  let total = 0;
-  for (const file of value.files) {
-    const { path, bytes, sha256 } = file;
-    if (
-      typeof path !== "string" ||
-      (path !== manifestPath && path !== backgroundPath && !assetPath.test(path)) ||
-      !Number.isSafeInteger(bytes) ||
-      bytes < 1 ||
-      bytes > sizeLimit(path) ||
-      !hash.test(sha256) ||
-      files.has(path)
-    )
-      throw new Error("Invalid board art descriptor");
-    files.set(path, bytes);
-    total += bytes;
-  }
-  if (total > 64 * MIB || !files.has(manifestPath) || !files.has(backgroundPath))
-    throw new Error("Invalid board art pack");
-  return { revision: value.revision, files };
-}
-
-function readFamilies(value, files) {
-  const families = value?.default_families;
-  if (
-    !Array.isArray(families) ||
-    families.length < 1 ||
-    families.length > 64 ||
-    value.background !== backgroundPath ||
-    value.tiers !== FORMS.length ||
-    !Array.isArray(value.tier_names) ||
-    value.tier_names.join() !== FORMS.join() ||
-    families.some((family) => typeof family !== "string" || !familyName.test(family)) ||
-    new Set(families.map((family) => family.toLowerCase())).size !== families.length
-  )
-    throw new Error("Invalid board art manifest");
-  if (
-    files.size !== families.length * 5 + 2 ||
-    families.some((family) => !files.has(meta(family)) || FORMS.some((_, i) => !files.has(sprite(family, i))))
-  )
-    throw new Error("Invalid board art paths");
-  return families;
-}
-
-async function responseBytes(response, mime, limit, exact) {
-  if (
-    !response.ok ||
-    response.headers.get("content-type")?.split(";")[0].trim() !== mime ||
-    Number(response.headers.get("content-length")) > limit ||
-    !response.body
-  )
-    throw new Error("Invalid board art response");
-  const reader = response.body.getReader();
-  const chunks = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) throw new Error("Board art response exceeds limit");
-      chunks.push(value);
-    }
-  } catch (error) {
-    await reader.cancel().catch(() => {});
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
-  if (exact != null && size !== exact) throw new Error("Board art response length changed");
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-}
-
-function dimensions(bytes, background) {
-  if (bytes.length < 33) throw new Error("Truncated board PNG");
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getBigUint64(0) !== 0x89504e470d0a1a0an || view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452)
-    throw new Error("Invalid board PNG header");
-  const width = view.getUint32(16);
-  const height = view.getUint32(20);
-  if (background ? width !== 640 || height !== 360 : !width || !height || width > 256 || height > 256)
-    throw new Error("Invalid board PNG dimensions");
-  return { width, height };
-}
-
 const indexPath = "index.json";
+const liveNamespace = "family";
+const liveFamilyPath = (alias) => `${liveNamespace}/${alias}`;
+const livePathPattern = new RegExp(`^${liveNamespace}/([a-f0-9]{16})/(?:metadata\\.json|[0-3]\\.png)$`);
 
 export function createBoardArt({
   query = "",
   fetchArt = globalThis.fetch,
   decode = globalThis.createImageBitmap,
   changed = () => {},
+  staged = (_key, _family) => {},
   budget = undefined,
   allowance = undefined,
 } = {}) {
@@ -136,15 +43,61 @@ export function createBoardArt({
   let families = null;
   let needs = [];
   let wanted = new Set();
+  let active = new Map();
+  let retained = new Set();
+  const live = new Map();
+  const livePaths = (alias) => [meta(liveFamilyPath(alias)), ...FORMS.map((_, i) => sprite(liveFamilyPath(alias), i))];
+  const liveAlias = (path) => livePathPattern.exec(path)?.[1] ?? null;
+
+  function forget(alias) {
+    live.delete(alias);
+    for (const path of livePaths(alias)) {
+      jobs.get(path)?.abort();
+      metadata.delete(path);
+      misses.delete(path);
+      retried.delete(path);
+      const retry = pendingRetries.get(path);
+      retry?.cancel();
+      retry?.settle?.();
+      pendingRetries.delete(path);
+    }
+  }
+
+  function pruneLive() {
+    for (const [alias, entry] of live) {
+      if (entry.complete ? !retained.has(alias) : !visible || active.get(entry.key) !== entry.incarnation)
+        forget(alias);
+    }
+  }
+
+  function publish() {
+    for (const [alias, entry] of live) {
+      if (entry.complete || active.get(entry.key) !== entry.incarnation) continue;
+      const [sidecar, ...forms] = livePaths(alias);
+      if (!metadata.has(sidecar) || !forms.every((path) => cache.get(path))) continue;
+      entry.complete = true;
+      retained.add(alias);
+      staged(entry.key, alias);
+      changed();
+    }
+  }
 
   async function read(path, controller) {
     const isIndex = path === indexPath;
-    const length = isIndex ? null : index.files.get(path);
+    const isLive = Boolean(liveAlias(path));
+    const length = isIndex || isLive ? null : index.files.get(path);
     if (!isIndex && length === undefined) throw new Error("Board art path is not indexed");
-    const url = isIndex ? `${root}/${path}` : `${root}/${index.revision}/${path}`;
+    const url = isIndex || isLive ? `${root}/${path}` : `${root}/${index.revision}/${path}`;
     const png = path.endsWith(".png");
-    const response = await fetchArt(`${url}?${query}`, { signal: controller.signal, redirect: "error" });
-    const bytes = await responseBytes(response, png ? "image/png" : "application/json", length ?? MIB, length);
+    const signal = isLive ? AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) : controller.signal;
+    const response = await fetchArt(`${url}?${query}`, { signal, redirect: "error" });
+    const bytes = await responseBytes(
+      response,
+      png ? "image/png" : "application/json",
+      length ?? sizeLimit(path),
+      length,
+    );
+    signal.throwIfAborted();
     if (!png) return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     return bytes;
   }
@@ -167,20 +120,14 @@ export function createBoardArt({
       if (path === indexPath) index = readIndex(value);
       else if (path === manifestPath) families = readFamilies(value, index.files);
       else if (path.endsWith(".json")) {
-        const mult = value?.size_multiplier;
-        metadata.set(path, {
-          multiplier: typeof mult === "number" && mult >= 0.75 && mult <= 1.25 ? mult : 1,
-          gaits: FORMS.map((form) => {
-            const gait = value?.stage_gaits?.[form]?.gait_key;
-            return gaitProfileOf(gait) ? gait : null;
-          }),
-        });
+        metadata.set(path, normalizeMetadata(value, Boolean(liveAlias(path))));
         notify = true;
       } else {
         const { width, height } = dimensions(value, path === backgroundPath);
         const cost = width * height * 4;
         if (retry && retry.cost !== cost) throw new Error("Board PNG dimensions changed on retry");
         settle ??= cache.reserve(path, cost);
+        if (!settle && liveAlias(path)) throw new Error("Live art exceeds bitmap allowance");
         if (!settle) {
           const pending = { cost, settle: null, cancel: null };
           pending.cancel =
@@ -204,46 +151,58 @@ export function createBoardArt({
         notify = keep;
       }
     } catch {
-      if (!controller.signal.aborted) misses.add(path);
+      if (!controller.signal.aborted) {
+        const alias = liveAlias(path);
+        if (alias) forget(alias);
+        else misses.add(path);
+      }
     } finally {
       if (retry && !controller.signal.aborted) retried.add(path);
       settle?.(bitmap, keep);
       jobs.delete(path);
       if (visible && !disposed) {
-        if (notify) changed();
+        publish();
+        if (notify || (path === manifestPath && families)) changed();
         reconcile();
       }
     }
   }
 
   function reconcile() {
-    if (!visible || disposed) return;
+    if (disposed) return;
+    pruneLive();
     const paths = new Set();
     if (!index) paths.add(indexPath);
     else if (!families) paths.add(manifestPath);
     else {
       paths.add(backgroundPath);
-      const keys = new Set(needs.map((need) => need.key));
+      const keys = new Set([...needs.map((need) => need.key), ...active.keys()]);
+      // Keep completed live identity bindings through folds and visibility loss.
+      for (const entry of live.values()) keys.add(entry.key);
       for (const key of bindings.keys()) if (!keys.has(key)) bindings.delete(key);
-      for (const { key, client, ticketId, from, to } of needs) {
-        let binding = bindings.get(key);
-        if (!binding) {
-          binding = {};
-          bindings.set(key, binding);
-          bindArtIdentity(client, ticketId, families).then(
-            (result) => {
-              if (disposed || bindings.get(key) !== binding) return;
-              Object.assign(binding, result);
-              reconcile();
-            },
-            () => {},
-          );
-        }
-        if (!binding.family) continue;
-        paths.add(meta(binding.family));
-        paths.add(sprite(binding.family, from));
-        paths.add(sprite(binding.family, to));
+      for (const row of [...needs, ...active.values()].sort(ticketOrder)) {
+        const { key, client, ticketId } = row;
+        if (bindings.has(key)) continue;
+        const binding = { promise: null, family: null, idleDigest: null, alias: null };
+        bindings.set(key, binding);
+        binding.promise = bindArtIdentity(client, ticketId, families).then(
+          (result) => {
+            if (disposed || bindings.get(key) !== binding) return;
+            Object.assign(binding, result);
+            reconcile();
+          },
+          () => {},
+        );
       }
+      for (const { key, from, to, base } of needs) {
+        if (base === false) continue;
+        const family = bindings.get(key)?.family;
+        if (!family) continue;
+        paths.add(meta(family));
+        paths.add(sprite(family, from));
+        paths.add(sprite(family, to));
+      }
+      for (const alias of live.keys()) for (const path of livePaths(alias)) paths.add(path);
     }
     wanted = paths;
     cache.retain(paths);
@@ -254,6 +213,7 @@ export function createBoardArt({
       retry.settle?.();
       pendingRetries.delete(path);
     }
+    if (!visible) return;
     for (const path of paths) {
       if (jobs.size >= 4) break;
       const retry = pendingRetries.get(path);
@@ -268,6 +228,17 @@ export function createBoardArt({
 
   return {
     demand(value) {
+      if (
+        needs.length === value.length &&
+        needs.every(
+          (need, i) =>
+            need.key === value[i].key &&
+            need.from === value[i].from &&
+            need.to === value[i].to &&
+            need.base === value[i].base,
+        )
+      )
+        return;
       needs = value;
       reconcile();
     },
@@ -280,17 +251,63 @@ export function createBoardArt({
         for (const controller of jobs.values()) controller.abort();
         for (const retry of pendingRetries.values()) retry.settle?.();
         pendingRetries.clear();
+        active.clear();
+        reconcile();
       }
     },
-    lookup(key, from, to) {
+    configured: () => Boolean(families),
+    setRoster(rows, familiesToKeep) {
+      if (
+        rows.length === active.size &&
+        rows.every((row) => active.has(row.key)) &&
+        retained.size === familiesToKeep.size &&
+        [...familiesToKeep].every((alias) => retained.has(alias))
+      )
+        return;
+      active = new Map(rows.map((row) => [row.key, active.get(row.key) ?? { ...row }]));
+      retained = new Set(familiesToKeep);
+      reconcile();
+    },
+    captureReady() {
+      const epoch = new Map(active);
+      return async (entries, current = () => true) => {
+        const unique = new Map();
+        for (const entry of entries) {
+          const key = keyOf(entry.ticketId, entry.client);
+          if (!epoch.has(key)) continue;
+          const previous = unique.get(key);
+          unique.set(key, previous === undefined || previous === entry.alias ? entry.alias : null);
+        }
+        await Promise.all([...epoch.keys()].map((key) => bindings.get(key)?.promise));
+        if (!current()) return;
+        for (const incarnation of [...epoch.values()].sort(ticketOrder)) {
+          const key = incarnation.key;
+          const alias = unique.get(key);
+          if (
+            !visible ||
+            disposed ||
+            active.get(key) !== incarnation ||
+            !alias ||
+            bindings.get(key)?.alias !== alias ||
+            live.has(alias)
+          )
+            continue;
+          if ([...active.keys()].some((other) => other !== key && bindings.get(other)?.alias === alias)) continue;
+          live.set(alias, { key, incarnation, complete: false });
+        }
+        reconcile();
+      };
+    },
+    lookup(key, from, to, family = null) {
       const binding = bindings.get(key);
       if (!binding?.family) return null;
+      const name = family ? liveFamilyPath(family) : binding.family;
       return {
-        ...metadata.get(meta(binding.family)),
+        ...metadata.get(meta(name)),
         idleDigest: binding.idleDigest,
         images: {
-          [from]: cache.get(sprite(binding.family, from)),
-          [to]: cache.get(sprite(binding.family, to)),
+          [from]: cache.get(sprite(name, from)),
+          [to]: cache.get(sprite(name, to)),
         },
       };
     },
@@ -301,6 +318,7 @@ export function createBoardArt({
       needs = [];
       bindings.clear();
       metadata.clear();
+      live.clear();
       cache.dispose();
     },
   };

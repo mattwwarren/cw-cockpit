@@ -146,6 +146,24 @@ test("an overlapping WAIT pulse wins the pick against resting WAIT bodies", asyn
   }
 });
 
+test("a distant finalize STOP preserves ordinary live-pose priority", async () => {
+  const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
+  const { distantStopFrame } = await import("./replay/board-frames.mjs");
+  const frame = distantStopFrame();
+  const [evolve, pulse] = frame.poses.values();
+  assert.equal(evolve.kind, "evolve");
+  assert.equal(pulse.kind, "pulse");
+  for (const multiplier of [0.75, 1, 1.25]) {
+    const scene = projectScene(frame, { motion: true, art: () => ({ multiplier }) });
+    const livePoses = scene.bodies.filter(({ kind }) => kind);
+    assert.deepEqual(
+      livePoses.map(({ key }) => key),
+      [evolve.key, pulse.key],
+    );
+    assert.equal(sceneTarget(scene, 70, 70)?.key, pulse.key);
+  }
+});
+
 test("four overlapping finalize STOP bodies keep individual fitted activation strips", async () => {
   const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
   const { crowdedFinalizeFrame } = await import("./replay/board-frames.mjs");

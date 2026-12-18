@@ -10,6 +10,7 @@ import { CONNECTION, FRESHNESS } from "./snapshot.js";
 const { ASCEND, EVOLVE, FOLD, HATCH, PULSE, UNFOLD } = MOMENT_KIND;
 const FINALIZE = STAGES.at(-1);
 const isGatedStatus = (status) => conditionOf({ status }) === "agitated";
+const overlaps = (a, b) => a.x < b.x + b.px && b.x < a.x + a.px && a.y < b.y + b.px && b.y < a.y + a.px;
 export const SCENE_TARGET = Object.freeze({ BODY: "body", ROSTER: "roster", TALLY: "tally" });
 /** @type {(key: string, from: number, to: number) => { multiplier?: number, gaits?: string[], idleDigest?: Uint8Array, images?: Record<number, ImageBitmap> } | null} */
 const noArt = () => null;
@@ -115,21 +116,25 @@ export function projectScene(
       (body.kind ? poses : statics).push(body);
     }
   }
-  const finalizePulses = [];
-  const livePoses = [];
-  for (const pose of poses) {
-    // Keep resting finalize STOPs exposed over ring-only pulses in their band.
-    const group =
-      stops.length && pose.kind === PULSE && tickets.get(pose.key)?.stage === FINALIZE ? finalizePulses : livePoses;
-    group.push(pose);
-  }
-  const bodies = [...statics, ...finalizePulses, ...stops, ...livePoses, ...departures];
   for (const group of stopsByClient.values()) {
     const fitted = spaceCrowdedBodies(group.map((body) => body.rect));
     group.forEach((body, i) => {
       body.rect = fitted[i];
     });
   }
+  const crowdedPulses = [];
+  const livePoses = [];
+  for (const pose of poses) {
+    // Expose resting STOPs over nearby ring-only pulses using the final fitted bounds.
+    const group =
+      pose.kind === PULSE &&
+      tickets.get(pose.key)?.stage === FINALIZE &&
+      stops.some((stop) => overlaps(stop.rect, pose.rect))
+        ? crowdedPulses
+        : livePoses;
+    group.push(pose);
+  }
+  const bodies = [...statics, ...crowdedPulses, ...stops, ...livePoses, ...departures];
   for (const body of bodies) Object.freeze(Object.assign(body, bodyMarks(body.rect, tickets.get(body.key))));
   const hits = Object.freeze(bodies.filter((b) => b.pickable).map(({ key, rect }) => Object.freeze({ key, ...rect })));
   const ascending = new Set(departures.filter((b) => b.kind === ASCEND).map((b) => b.key));

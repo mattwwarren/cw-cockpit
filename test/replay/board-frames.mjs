@@ -69,6 +69,34 @@ export function overlappingWaitFrame(stage = "impl") {
   return step.sample();
 }
 
+export function distantStopFrame() {
+  const tickets = Array.from({ length: 40 }, (_, i) =>
+    ticket({
+      ticketId: String(i).padStart(2, "0"),
+      stage: "finalize",
+      stageHighWater: "finalize",
+      recommend: i === 39 ? "STOP" : "WAIT",
+    }),
+  );
+  const time = clock();
+  const step = createBoardStep({ now: time.now });
+  step.advance({
+    requestOrdinal: 1,
+    board: board({
+      tickets: [ticket({ ...tickets[0], stage: "review", stageHighWater: "review" }), ...tickets.slice(1)],
+    }),
+  });
+  time.set(1);
+  step.advance({ requestOrdinal: 2, board: board({ sequence: 2, tickets }) });
+  time.set(1.8);
+  step.advance({
+    requestOrdinal: 3,
+    board: board({ sequence: 3, tickets: [tickets[0], { ...tickets[1], idleMin: 6 }, ...tickets.slice(2)] }),
+  });
+  time.set(1.9);
+  return step.sample();
+}
+
 export function crowdedFinalizeFrame() {
   const tickets = Array.from({ length: 547 }, (_, i) =>
     ticket({ ticketId: String(i).padStart(3, "0"), stage: "finalize", recommend: i >= 543 ? "STOP" : "WAIT" }),

@@ -2,7 +2,7 @@
 // focuses its native row, preserves the disclosure on repeat and never opens a session.
 // All eight wear pips remain visible at the bottom of the egg band at both art sizes.
 // Four crowded STOP bodies stay individually pickable during gait at field edges and among WAIT neighbors.
-// A WAIT pulse paints above ordinary resting bodies and leaves all four crowded STOP bodies pickable.
+// WAIT pulses preserve distant live-pose priority and leave all four crowded STOP bodies pickable.
 // Resting STOP bodies paint over their ordinary peers, whose fitted positions stay intact.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -170,6 +170,7 @@ test("paint replay phases using the same scene and painter as the live board", a
     ["legend", 21],
     ["interaction", interaction],
     ["impl-pulse", frames.push(overlappingWaitFrame()) - 1],
+    ["distant-stop-pulse", frames.push((await import("../replay/board-frames.mjs")).distantStopFrame()) - 1],
   ];
   const draw = await page.evaluateHandle(
     async ({ pngs }) => {
@@ -294,7 +295,7 @@ test("paint replay phases using the same scene and painter as the live board", a
   const first = await draw.evaluate((painter, data) => painter.draw(data), sample(12));
   for (const [name, i] of cases) {
     const frame = await draw.evaluate((painter, data) => painter.draw(data), sample(i));
-    if (name === "impl-pulse") assert.equal(frame.bodies.at(-1), "pulse");
+    if (name === "impl-pulse" || name === "distant-stop-pulse") assert.equal(frame.bodies.at(-1), "pulse");
     if (name === "fold") assert.ok(frame.bodies.includes("fold"));
     if (name === "legend") assert.ok(frame.legends > 0);
     else if (name === "walk") assert.ok(frame.bodies.includes("evolve"));

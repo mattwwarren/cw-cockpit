@@ -62,7 +62,7 @@
           },
           "env": {
             "title": "Environment variables",
-            "description": "Optional environment variables set for this command.",
+            "description": "Optional environment variables. Values may use {{name}} launch prompts.",
             "type": "object",
             "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
             "additionalProperties": {

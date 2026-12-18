@@ -20,10 +20,11 @@ before(async () => {
       {
         id: "client-tool",
         label: "Client Tool",
+        env: { CLIENT: "{{client}}" },
         command: [
           "node",
           "-e",
-          "console.log(JSON.stringify(process.argv.slice(1))); setTimeout(() => {}, 30000)",
+          "console.log(process.env.CLIENT === process.argv[2] && JSON.stringify(process.argv.slice(1))); setTimeout(() => {}, 30000)",
           "--",
           "--client",
           "{{client}}",

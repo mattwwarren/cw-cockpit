@@ -4,6 +4,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseIndexBytes, verifyBytes } from "../../board-art-contract.mjs";
+import { shellQuote } from "../../public/lib/command-line.js";
 import { renderArtPack } from "../replay/board-render-art.mjs";
 
 export async function parityPack() {
@@ -33,12 +34,11 @@ export async function countedCw(t, tasks = [], peek = [], status = { cockpit: { 
     "dev-queue status --json": status,
     "session list --json": [],
   };
-  const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
   const cases = Object.entries(answers).map(
-    ([command, value]) => `  ${quote(command)}) printf '%s\\n' ${quote(JSON.stringify(value))} ;;`,
+    ([command, value]) => `  ${shellQuote(command)}) printf '%s\\n' ${shellQuote(JSON.stringify(value))} ;;`,
   );
   const cw = `#!/bin/sh
-printf '%s\\n' "$*" >> ${quote(log)}
+printf '%s\\n' "$*" >> ${shellQuote(log)}
 case "$*" in
 ${cases.join("\n")}
   *) exit 1 ;;

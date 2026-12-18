@@ -51,11 +51,15 @@ export async function newNote(c) {
 
 /** The one note file, once it holds `text`. */
 export async function savedFile(c, text, dir = notesDir(c)) {
+  let path = "";
   await until(`the note to be saved as ${JSON.stringify(text)}`, () => {
-    const [name] = files(dir);
-    return name !== undefined && readFileSync(join(dir, name), "utf8") === text;
+    // A temporary sibling can already contain the expected text before the atomic rename.
+    const name = files(dir).find((entry) => entry.endsWith(".md"));
+    if (!name) return false;
+    path = join(dir, name);
+    return readFileSync(path, "utf8") === text;
   });
-  return join(dir, files(dir)[0]);
+  return path;
 }
 
 /** Leaves the editor and comes back, which re-reads the file when there is nothing unsaved. */

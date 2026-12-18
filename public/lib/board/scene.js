@@ -122,19 +122,15 @@ export function projectScene(
       body.rect = fitted[i];
     });
   }
-  const crowdedPulses = [];
-  const livePoses = [];
-  for (const pose of poses) {
-    // Expose resting STOPs over nearby ring-only pulses using the final fitted bounds.
-    const group =
-      pose.kind === PULSE &&
-      tickets.get(pose.key)?.stage === FINALIZE &&
-      stops.some((stop) => overlaps(stop.rect, pose.rect))
-        ? crowdedPulses
-        : livePoses;
-    group.push(pose);
-  }
-  const bodies = [...statics, ...crowdedPulses, ...stops, ...livePoses, ...departures];
+  // Insert resting STOPs after the last overlapping pulse, preserving ordinary pose order.
+  const stopIndex =
+    poses.findLastIndex(
+      (pose) =>
+        pose.kind === PULSE &&
+        tickets.get(pose.key)?.stage === FINALIZE &&
+        stops.some((stop) => overlaps(stop.rect, pose.rect)),
+    ) + 1;
+  const bodies = [...statics, ...poses.slice(0, stopIndex), ...stops, ...poses.slice(stopIndex), ...departures];
   for (const body of bodies) Object.freeze(Object.assign(body, bodyMarks(body.rect, tickets.get(body.key))));
   const hits = Object.freeze(bodies.filter((b) => b.pickable).map(({ key, rect }) => Object.freeze({ key, ...rect })));
   const ascending = new Set(departures.filter((b) => b.kind === ASCEND).map((b) => b.key));

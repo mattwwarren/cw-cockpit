@@ -69,6 +69,30 @@ export function overlappingWaitFrame(stage = "impl") {
   return step.sample();
 }
 
+export function nearbyStopFrame() {
+  const tickets = Array.from({ length: 31 }, (_, i) =>
+    ticket({
+      ticketId: String(i).padStart(2, "0"),
+      stage: "finalize",
+      stageHighWater: "finalize",
+      recommend: i === 9 ? "STOP" : "WAIT",
+    }),
+  );
+  const time = clock();
+  const step = createBoardStep({ now: time.now });
+  step.advance({ requestOrdinal: 1, board: board({ tickets }) });
+  time.set(1);
+  step.advance({
+    requestOrdinal: 2,
+    board: board({
+      sequence: 2,
+      tickets: tickets.map((row, i) => (i === 5 || i === 7 ? { ...row, idleMin: 6 } : row)),
+    }),
+  });
+  time.set(1.2);
+  return step.sample();
+}
+
 export function distantStopFrame() {
   const tickets = Array.from({ length: 40 }, (_, i) =>
     ticket({

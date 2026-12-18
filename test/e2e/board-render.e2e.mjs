@@ -2,7 +2,7 @@
 // focuses its native row, preserves the disclosure on repeat and never opens a session.
 // All eight wear pips remain visible at the bottom of the egg band at both art sizes.
 // Four crowded STOP bodies stay individually pickable during gait at field edges and among WAIT neighbors.
-// WAIT pulses preserve distant live-pose priority and leave all four crowded STOP bodies pickable.
+// Overlapping WAIT pulses preserve live-pose priority and leave crowded STOP bodies pickable.
 // Resting STOP bodies paint over their ordinary peers, whose fitted positions stay intact.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -160,7 +160,6 @@ test("paint replay phases using the same scene and painter as the live board", a
   await page.locator("#addtab").click();
   await page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
   const frames = await boardFrames();
-  const interaction = frames.push(interactionFrame()) - 1;
   const cases = [
     ["walk", 12],
     ["flash", 13],
@@ -168,9 +167,10 @@ test("paint replay phases using the same scene and painter as the live board", a
     ["reveal", 19],
     ["fold", 46],
     ["legend", 21],
-    ["interaction", interaction],
+    ["interaction", frames.push(interactionFrame()) - 1],
     ["impl-pulse", frames.push(overlappingWaitFrame()) - 1],
     ["distant-stop-pulse", frames.push((await import("../replay/board-frames.mjs")).distantStopFrame()) - 1],
+    ["overlapping-stop-pulses", frames.push((await import("../replay/board-frames.mjs")).nearbyStopFrame()) - 1],
   ];
   const draw = await page.evaluateHandle(
     async ({ pngs }) => {
@@ -274,7 +274,6 @@ test("paint replay phases using the same scene and painter as the live board", a
           for (const image of images) image.close();
         },
       };
-
       function visibleWear(scene, color) {
         const inkSample = document.createElement("canvas").getContext("2d");
         inkSample.fillStyle = color;
@@ -296,6 +295,7 @@ test("paint replay phases using the same scene and painter as the live board", a
   for (const [name, i] of cases) {
     const frame = await draw.evaluate((painter, data) => painter.draw(data), sample(i));
     if (name === "impl-pulse" || name === "distant-stop-pulse") assert.equal(frame.bodies.at(-1), "pulse");
+    if (name === "overlapping-stop-pulses") assert.deepEqual(frame.bodies.slice(-3), ["pulse", "pulse", null]);
     if (name === "fold") assert.ok(frame.bodies.includes("fold"));
     if (name === "legend") assert.ok(frame.legends > 0);
     else if (name === "walk") assert.ok(frame.bodies.includes("evolve"));

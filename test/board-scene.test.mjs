@@ -164,6 +164,38 @@ test("a distant finalize STOP preserves ordinary live-pose priority", async () =
   }
 });
 
+test("a nearby STOP preserves the paint and pick priority of overlapping WAIT pulses", async () => {
+  const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
+  const { nearbyStopFrame } = await import("./replay/board-frames.mjs");
+  const frame = nearbyStopFrame();
+  const [first, later] = frame.poses.values();
+  assert.deepEqual(
+    frame.poses.values().map(({ kind }) => kind),
+    ["pulse", "pulse"],
+  );
+  const stop = frame.display.tickets.find(({ recommend }) => recommend === "STOP");
+  for (const multiplier of [0.75, 1, 1.25]) {
+    const scene = projectScene(frame, { motion: true, art: () => ({ multiplier }) });
+    const [firstRect, laterRect, stopRect] = [first, later, stop].map(
+      ({ key }) => scene.bodies.find((body) => body.key === key).rect,
+    );
+    assert.ok(firstRect.x + firstRect.px <= stopRect.x, "only the later pulse overlaps the STOP");
+    for (const [left, right, key] of [
+      [firstRect, laterRect, later.key],
+      [laterRect, stopRect, stop.key],
+    ]) {
+      const x = right.x + 1;
+      const y = Math.max(left.y, right.y) + 1;
+      assert.ok(x < left.x + left.px && y < Math.min(left.y + left.px, right.y + right.px));
+      assert.equal(sceneTarget(scene, x, y)?.key, key);
+    }
+    assert.deepEqual(
+      scene.bodies.slice(-3).map(({ key }) => key),
+      [first.key, later.key, stop.key],
+    );
+  }
+});
+
 test("four overlapping finalize STOP bodies keep individual fitted activation strips", async () => {
   const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
   const { crowdedFinalizeFrame } = await import("./replay/board-frames.mjs");

@@ -1,6 +1,6 @@
 import { EVENT_TYPE } from "./diff.js";
 import { ticketOrder } from "./identity.js";
-import { DURATION, HOLD_WALK, MOMENT_KIND, REVEAL, WHITEOUT } from "./moment-model.js";
+import { DURATION, HOLD_WALK, LIVE_STATUS, MOMENT_KIND, REVEAL, WHITEOUT } from "./moment-model.js";
 import { CONNECTION, FRESHNESS, sameGeneration } from "./snapshot.js";
 
 export const BASE_FAMILY = null;
@@ -107,7 +107,7 @@ export function createArtBook() {
         if (end > frame.now) next = Math.min(next, end);
         const pose = frame.poses.get(key);
         if (pose?.kind === EVOLVE && pose.reveal > 0) next = Math.min(next, frame.now + REVEAL * (1 - pose.reveal));
-        else if (pose?.kind === EVOLVE && frame.display?.tickets.find((row) => row.key === key)?.status === "running")
+        else if (pose?.kind === EVOLVE && frame.display?.tickets.find((row) => row.key === key)?.status === LIVE_STATUS)
           next = Math.min(next, Math.max(frame.now, end) + REVEAL);
       }
       return next;

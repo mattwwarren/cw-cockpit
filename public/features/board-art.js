@@ -17,6 +17,9 @@ import { createBoardBitmapCache } from "./board-bitmap-cache.js";
 
 const root = "/api/board-art";
 const indexPath = "index.json";
+const liveNamespace = "family";
+const liveFamilyPath = (alias) => `${liveNamespace}/${alias}`;
+const livePathPattern = new RegExp(`^${liveNamespace}/([a-f0-9]{16})/(?:metadata\\.json|[0-3]\\.png)$`);
 
 export function createBoardArt({
   query = "",
@@ -43,8 +46,8 @@ export function createBoardArt({
   let active = new Map();
   let retained = new Set();
   const live = new Map();
-  const livePaths = (alias) => [meta(`family/${alias}`), ...FORMS.map((_, i) => sprite(`family/${alias}`, i))];
-  const liveAlias = (path) => /^family\/([a-f0-9]{16})\/(?:metadata\.json|[0-3]\.png)$/.exec(path)?.[1] ?? null;
+  const livePaths = (alias) => [meta(liveFamilyPath(alias)), ...FORMS.map((_, i) => sprite(liveFamilyPath(alias), i))];
+  const liveAlias = (path) => livePathPattern.exec(path)?.[1] ?? null;
 
   function forget(alias) {
     live.delete(alias);
@@ -298,7 +301,7 @@ export function createBoardArt({
     lookup(key, from, to, family = null) {
       const binding = bindings.get(key);
       if (!binding?.family) return null;
-      const name = family ? `family/${family}` : binding.family;
+      const name = family ? liveFamilyPath(family) : binding.family;
       return {
         ...metadata.get(meta(name)),
         idleDigest: binding.idleDigest,

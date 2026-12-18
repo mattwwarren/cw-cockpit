@@ -3,7 +3,7 @@
 
 import { basename, relative, sep } from "node:path";
 import { RequestError, resolveInRoot } from "./launcher.mjs";
-import { templateNames } from "./public/lib/template-values.js";
+import { launchInputs } from "./launcher-terminal.mjs";
 
 /** @typedef {import("./launcher.mjs").Launcher} Launcher */
 /** @typedef {import("./session-records.mjs").SessionRecord} SessionRecord */
@@ -69,7 +69,7 @@ export async function resumeDir(root, candidates) {
 export async function planResume(record, cfg) {
   const launcher = cfg.launchers.find((l) => l.id === record.launcher);
   if (!launcher) throw new RequestError(`launcher "${record.launcher}" is no longer configured`, 404);
-  if (templateNames(launcher.command, RequestError).length > 0)
+  if (launchInputs(launcher).length > 0)
     throw new RequestError(`${launcher.label} asks for values when it starts; start it again from the directory menu`);
   const command = resumeArgv(launcher.command, record.claude);
   const cwd = await resumeDir(cfg.root, record.claude ? [record.claude.cwd, record.dir] : [record.dir]);

@@ -60,6 +60,9 @@ test("server commands cannot use launch-time template values", async () => {
   const result = await validateServerConfigText(text([{ ...preset, command: ["node", "server.js", "{{client}}"] }]));
   assert.equal(result.ok, false);
   assert.match(result.problems.join(" "), /cannot use launch-time/);
+  const env = await validateServerConfigText(text([{ ...preset, env: { CLIENT: "{{client}}" } }]));
+  assert.equal(env.ok, false);
+  assert.match(env.problems.join(" "), /cannot use launch-time/);
 });
 
 test("server command directories reject traversal and symlink escapes", async () => {

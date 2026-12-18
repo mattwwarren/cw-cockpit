@@ -233,10 +233,10 @@ defaults are Claude, Codex, OpenCode and Terminal, and only the ones installed
 here are enabled). `command` is an **argv array**, never a shell string; `null`
 means your login shell. Edits apply the next time you open a menu. Bad config
 never locks you out: problems become warnings in the sidebar and defaults apply.
-Launcher arguments may use `{{name}}` placeholders (for example,
+Launcher arguments and `env` values may use `{{name}}` placeholders (for example,
 `["cw", "orchestrator-start", "--client", "{{client}}"]`). Cockpit asks for
-each value before launching and passes it directly in the existing argument; it
-does not expand shell syntax. A `{{client}}` field suggests every name from the
+each name once, even when shared with `"env": { "CW_CLIENT": "{{client}}" }`.
+Values are passed literally without shell expansion. A `{{client}}` field suggests every name from the
 existing cw status feed, including idle clients omitted from the status rail;
 the field remains editable if the feed is stale or unavailable. Esc or Cancel
 leaves the session unstarted.

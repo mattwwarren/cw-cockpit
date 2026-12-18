@@ -281,9 +281,11 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
   const { fitBody } = await import("../public/lib/board/scene-geometry.js");
   const { idleOffset } = await import("../public/lib/board/idle.js");
   const { mixedFinalizeFrame } = await import("./replay/board-frames.mjs");
-  for (const edge of ["left", "right", "dense"]) {
+  for (const variant of ["left", "right", "dense", "dense-evolve"]) {
+    const evolve = variant === "dense-evolve";
+    const edge = evolve ? "dense" : variant;
     const frame = mixedFinalizeFrame(edge);
-    const pulsing = edge === "dense" ? mixedFinalizeFrame(edge, { pulse: true }) : null;
+    const pulsing = edge === "dense" ? mixedFinalizeFrame(edge, { pulse: true, evolve }) : null;
     const tickets = new Map(frame.display.tickets.map((row) => [row.key, row]));
     const ordered = [...frame.placements].sort(ticketOrder);
     const stopsInOrder = ordered.filter(({ key }) => tickets.get(key).recommend === "STOP");
@@ -302,7 +304,7 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
       const now = ms / 1000;
       const options = { motion: true, art: (key) => art.get(key) };
       const sample = pulsing?.now === now ? pulsing : { ...frame, now };
-      const [pulse] = sample.poses.values();
+      const pulse = sample.poses.values().find(({ kind }) => kind === "pulse");
       const scene = projectScene(sample, options);
       if (sample === pulsing) {
         assert.equal(pulse.kind, "pulse");
@@ -311,6 +313,14 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
         assert.ok(body.ringBurst > 0);
       }
       const bounds = new Map(scene.bodies.map(({ key, rect }) => [key, rect]));
+      if (sample === pulsing && evolve) {
+        const [moving] = sample.poses.values();
+        assert.equal(moving.kind, "evolve");
+        const placement = sample.placements.find(({ key }) => key === moving.key);
+        const ticket = sample.display.tickets.find(({ key }) => key === moving.key);
+        assert.deepEqual(bounds.get(moving.key), fitBody(moving, { placement, ticket }));
+        assert.ok(stopsInOrder.every(({ key }) => bounds.get(key).y + bounds.get(key).px < moving.y));
+      }
       for (const box of waits) {
         const { multiplier, idleDigest } = art.get(box.key);
         assert.deepEqual(
@@ -330,11 +340,11 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
             ),
           ),
         );
-        assert.ok(wins, `${key} has an exposed point in the ${edge} layout at ${ms} ms`);
+        assert.ok(wins, `${key} has an exposed point in the ${variant} layout at ${ms} ms`);
       }
       assert.deepEqual(
         scene.bodies.map(({ key }) => key),
-        [...waits.filter(({ key }) => key !== pulse?.key), ...(pulse ? [pulse] : []), ...stopsInOrder].map(
+        [...waits.filter(({ key }) => key !== pulse?.key), ...sample.poses.values(), ...stopsInOrder].map(
           ({ key }) => key,
         ),
       );

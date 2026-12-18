@@ -1,7 +1,7 @@
 // Pointer selection focuses the ticket row, preserves the disclosure on repeat and never opens a session.
 // All eight wear pips remain visible at the bottom of the egg band at both art sizes.
 // Four crowded STOP bodies stay individually pickable during gait at field edges and among WAIT neighbors.
-// Resting STOPs stay pickable over their peers, preserving fitted bounds and moving-pose priority.
+// Resting STOPs stay pickable over their peers even during distant evolution, preserving moving-pose priority.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -337,7 +337,7 @@ test("paint replay phases using the same scene and painter as the live board", a
   for (const { edge, frame } of layouts) {
     const sampledBounds = new Set();
     for (const now of [0.06, 0.7, 1.3]) {
-      const sample = edge === "dense" && now === 1.3 ? mixedFinalizeFrame(edge, { pulse: true }) : frame;
+      const sample = edge === "dense" && now === 1.3 ? mixedFinalizeFrame(edge, { pulse: true, evolve: true }) : frame;
       const { stopPainted, lastRings, picks } = await draw.evaluate((painter, data) => painter.draw(data, null, true), {
         ...sample,
         waitByKey: null,

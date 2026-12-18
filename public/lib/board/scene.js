@@ -123,12 +123,17 @@ export function projectScene(
       body.rect = fitted[i];
     });
   }
-  // Prioritize resting STOPs over overlapping pulses only before the first moving pose.
-  const firstMoving = poses.findIndex(({ kind }) => kind !== PULSE);
-  const restingPoses = firstMoving < 0 ? poses : poses.slice(0, firstMoving);
+  // Preserve moving-pose priority where it overlaps STOPs. Distant motion cannot obscure resting STOPs.
+  const overlappingMove = poses.findIndex(
+    (pose) => pose.kind !== PULSE && stops.some((stop) => overlaps(stop.rect, pose.rect)),
+  );
+  const eligiblePoses = overlappingMove < 0 ? poses : poses.slice(0, overlappingMove);
   const stopIndex =
-    restingPoses.findLastIndex(
-      (pose) => tickets.get(pose.key)?.stage === FINALIZE && stops.some((stop) => overlaps(stop.rect, pose.rect)),
+    eligiblePoses.findLastIndex(
+      (pose) =>
+        pose.kind === PULSE &&
+        tickets.get(pose.key)?.stage === FINALIZE &&
+        stops.some((stop) => overlaps(stop.rect, pose.rect)),
     ) + 1;
   const bodies = [...statics, ...poses.slice(0, stopIndex), ...stops, ...poses.slice(stopIndex), ...departures];
   for (const body of bodies) Object.freeze(Object.assign(body, bodyMarks(body.rect, tickets.get(body.key))));

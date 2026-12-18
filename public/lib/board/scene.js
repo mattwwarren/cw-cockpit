@@ -22,8 +22,7 @@ export function projectScene(
   const placements = new Map(frame.placements.map((p) => [p.key, p]));
   const backlog = new Set(frame.backlog.map((p) => p.key));
   const overflow = new Set(frame.overflow.map((p) => p.key));
-  const resting = [];
-  const poses = [];
+  const placed = [];
   const departures = [];
   const needs = [];
   let moving = false;
@@ -74,12 +73,9 @@ export function projectScene(
   for (const placement of [...frame.placements].sort(ticketOrder)) {
     const ticket = tickets.get(placement.key);
     const pose = frame.poses.get(placement.key);
-    if (!motion || !pose) resting.push(body(placement, ticket, true));
-    else if (pose.visible && pose.kind !== FOLD) {
-      // A ring-only pulse keeps the body's resting paint order.
-      const group = pose.kind === PULSE ? resting : poses;
-      group.push(body(pose, ticket, true, placement));
-    } else if (pose.kind === HATCH || pose.kind === UNFOLD) {
+    if (!motion || !pose) placed.push(body(placement, ticket, true));
+    else if (pose.visible && pose.kind !== FOLD) placed.push(body(pose, ticket, true, placement));
+    else if (pose.kind === HATCH || pose.kind === UNFOLD) {
       // The first sample may round a growing body to zero pixels.
       demand(pose, collapseForm(pose.spriteFrom), collapseForm(pose.spriteTo));
       moving = true;
@@ -101,19 +97,33 @@ export function projectScene(
   }
 
   const stopsByClient = new Map();
-  const ordinary = [];
+  const statics = [];
+  const poses = [];
   const stops = [];
-  for (const body of resting) {
+  for (const body of placed) {
     const ticket = tickets.get(body.key);
-    if (body.pickable && ticket?.stage === FINALIZE && ticket.recommend === RECOMMEND.STOP) {
+    if (
+      body.pickable &&
+      (!body.kind || body.kind === PULSE) &&
+      ticket?.stage === FINALIZE &&
+      ticket.recommend === RECOMMEND.STOP
+    ) {
       stops.push(body);
       if (!stopsByClient.has(ticket.client)) stopsByClient.set(ticket.client, []);
       stopsByClient.get(ticket.client).push(body);
     } else {
-      ordinary.push(body);
+      (body.kind ? poses : statics).push(body);
     }
   }
-  const bodies = [...ordinary, ...stops, ...poses, ...departures];
+  const finalizePulses = [];
+  const livePoses = [];
+  for (const pose of poses) {
+    // Keep resting finalize STOPs exposed over ring-only pulses in their band.
+    const group =
+      stops.length && pose.kind === PULSE && tickets.get(pose.key)?.stage === FINALIZE ? finalizePulses : livePoses;
+    group.push(pose);
+  }
+  const bodies = [...statics, ...finalizePulses, ...stops, ...livePoses, ...departures];
   for (const group of stopsByClient.values()) {
     const fitted = spaceCrowdedBodies(group.map((body) => body.rect));
     group.forEach((body, i) => {

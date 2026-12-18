@@ -53,6 +53,22 @@ export function interactionFrame() {
   return step.sample();
 }
 
+export function overlappingWaitFrame(stage = "impl") {
+  const tickets = Array.from({ length: 40 }, (_, i) =>
+    ticket({ ticketId: String(i).padStart(2, "0"), stage, stageHighWater: stage }),
+  );
+  const time = clock();
+  const step = createBoardStep({ now: time.now });
+  step.advance({ requestOrdinal: 1, board: board({ tickets }) });
+  time.set(1);
+  step.advance({
+    requestOrdinal: 2,
+    board: board({ sequence: 2, tickets: [{ ...tickets[0], idleMin: 6 }, ...tickets.slice(1)] }),
+  });
+  time.set(1.2);
+  return step.sample();
+}
+
 export function crowdedFinalizeFrame() {
   const tickets = Array.from({ length: 547 }, (_, i) =>
     ticket({ ticketId: String(i).padStart(3, "0"), stage: "finalize", recommend: i >= 543 ? "STOP" : "WAIT" }),

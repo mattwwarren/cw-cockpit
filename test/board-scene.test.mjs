@@ -128,6 +128,24 @@ test("sampled replay preserves pass order and continues through rounded motion",
   assert.equal(sceneTarget(unfolding, 44, unfold.y + 1)?.key, active.key);
 });
 
+test("an overlapping WAIT pulse wins the pick against resting WAIT bodies", async () => {
+  const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
+  const { overlappingWaitFrame } = await import("./replay/board-frames.mjs");
+  for (const stage of ["impl", "finalize"]) {
+    const frame = overlappingWaitFrame(stage);
+    const [pulse] = frame.poses.values();
+    assert.equal(pulse.kind, "pulse");
+    assert.ok(frame.display.tickets.every(({ recommend }) => recommend === "WAIT"));
+    const peer = frame.placements[1];
+    const x = peer.x + 2;
+    const y = pulse.y + pulse.px / 2;
+    assert.equal(sceneTarget(projectScene(frame), x, y)?.key, peer.key);
+    const scene = projectScene(frame, { motion: true });
+    assert.equal(scene.bodies.at(-1).key, pulse.key, stage);
+    assert.equal(sceneTarget(scene, x, y)?.key, pulse.key, stage);
+  }
+});
+
 test("four overlapping finalize STOP bodies keep individual fitted activation strips", async () => {
   const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
   const { crowdedFinalizeFrame } = await import("./replay/board-frames.mjs");
@@ -195,9 +213,9 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
       const now = ms / 1000;
       const options = { motion: true, art: (key) => art.get(key) };
       const sample = pulsing?.now === now ? pulsing : { ...frame, now };
+      const [pulse] = sample.poses.values();
       const scene = projectScene(sample, options);
       if (sample === pulsing) {
-        const [pulse] = sample.poses.values();
         assert.equal(pulse.kind, "pulse");
         const body = scene.bodies.find(({ key }) => key === pulse.key);
         assert.deepEqual([body.ringFrom, body.ringTo, body.ringBurst], ["content", "dozing", pulse.ringBurst]);
@@ -227,7 +245,9 @@ test("four mixed-size STOP bodies stay pickable at the field edges and in a dens
       }
       assert.deepEqual(
         scene.bodies.map(({ key }) => key),
-        [...waits, ...stopsInOrder].map(({ key }) => key),
+        [...waits.filter(({ key }) => key !== pulse?.key), ...(pulse ? [pulse] : []), ...stopsInOrder].map(
+          ({ key }) => key,
+        ),
       );
     }
     const [placement] = waits;

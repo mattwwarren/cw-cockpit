@@ -2,7 +2,7 @@
 // focuses its native row, preserves the disclosure on repeat and never opens a session.
 // All eight wear pips remain visible at the bottom of the egg band at both art sizes.
 // Four crowded STOP bodies stay individually pickable during gait at field edges and among WAIT neighbors.
-// A WAIT neighbor's ring pulse leaves all four STOP bodies individually pickable.
+// A WAIT pulse paints above ordinary resting bodies and leaves all four crowded STOP bodies pickable.
 // Resting STOP bodies paint over their ordinary peers, whose fitted positions stay intact.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -13,7 +13,7 @@ import { bindArtIdentity } from "../../public/lib/board/art-identity.js";
 import { createBoardStep } from "../../public/lib/board/step.js";
 import { startHomeFixture } from "../board-art-fixtures.mjs";
 import { board, cwResponse, ticket } from "../board-fixtures.mjs";
-import { boardFrames, interactionFrame, mixedFinalizeFrame } from "../replay/board-frames.mjs";
+import { boardFrames, interactionFrame, mixedFinalizeFrame, overlappingWaitFrame } from "../replay/board-frames.mjs";
 import { renderArtPack } from "../replay/board-render-art.mjs";
 import { assertAccessible } from "./axe.mjs";
 import { boardPollState, countRequests } from "./board-kit.mjs";
@@ -169,8 +169,8 @@ test("paint replay phases using the same scene and painter as the live board", a
     ["fold", 46],
     ["legend", 21],
     ["interaction", interaction],
+    ["impl-pulse", frames.push(overlappingWaitFrame()) - 1],
   ];
-  const assets = pack.assets;
   const draw = await page.evaluateHandle(
     async ({ pngs }) => {
       const source = /** @type {HTMLScriptElement} */ (document.querySelector("script[type='module']")).src;
@@ -288,12 +288,13 @@ test("paint replay phases using the same scene and painter as the live board", a
           }).length;
       }
     },
-    { pngs: [0, 1, 2, 3].map((form) => [...assets.get(`a/${form}.png`)]) },
+    { pngs: [0, 1, 2, 3].map((form) => [...pack.assets.get(`a/${form}.png`)]) },
   );
   const sample = (i) => ({ ...frames[i], waitByKey: null, poses: frames[i].poses.values() });
   const first = await draw.evaluate((painter, data) => painter.draw(data), sample(12));
   for (const [name, i] of cases) {
     const frame = await draw.evaluate((painter, data) => painter.draw(data), sample(i));
+    if (name === "impl-pulse") assert.equal(frame.bodies.at(-1), "pulse");
     if (name === "fold") assert.ok(frame.bodies.includes("fold"));
     if (name === "legend") assert.ok(frame.legends > 0);
     else if (name === "walk") assert.ok(frame.bodies.includes("evolve"));

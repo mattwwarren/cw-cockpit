@@ -93,31 +93,37 @@ export function nearbyStopFrame() {
   return step.sample();
 }
 
-export function distantStopFrame() {
+export function movingStopFrame(kind = "evolve", stopAt = 39) {
   const tickets = Array.from({ length: 40 }, (_, i) =>
     ticket({
       ticketId: String(i).padStart(2, "0"),
       stage: "finalize",
       stageHighWater: "finalize",
-      recommend: i === 39 ? "STOP" : "WAIT",
+      recommend: i === stopAt ? "STOP" : "WAIT",
     }),
   );
   const time = clock();
   const step = createBoardStep({ now: time.now });
-  step.advance({
-    requestOrdinal: 1,
-    board: board({
-      tickets: [ticket({ ...tickets[0], stage: "review", stageHighWater: "review" }), ...tickets.slice(1)],
+  let sequence = 0;
+  const advance = (tickets) => step.advance({ requestOrdinal: ++sequence, board: board({ sequence, tickets }) });
+  const initial = [
+    ticket({
+      ...tickets[0],
+      ...(kind === "unfold" ? { status: "pending" } : { stage: "review", stageHighWater: "review" }),
     }),
-  });
-  time.set(1);
-  step.advance({ requestOrdinal: 2, board: board({ sequence: 2, tickets }) });
-  time.set(1.8);
-  step.advance({
-    requestOrdinal: 3,
-    board: board({ sequence: 3, tickets: [tickets[0], { ...tickets[1], idleMin: 6 }, ...tickets.slice(2)] }),
-  });
-  time.set(1.9);
+    ...tickets.slice(1),
+  ];
+  advance(initial);
+  if (kind === "unfold") {
+    time.set(151);
+    advance(initial);
+  }
+  const start = time.now() + 1;
+  time.set(start);
+  advance(tickets);
+  time.set(start + (kind === "unfold" ? 0.5 : 0.8));
+  advance([tickets[0], { ...tickets[1], idleMin: 6 }, ...tickets.slice(2)]);
+  time.set(start + (kind === "unfold" ? 0.75 : 0.9));
   return step.sample();
 }
 

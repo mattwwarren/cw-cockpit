@@ -3,13 +3,14 @@ import { conditionOf, isEgg, PENDING } from "./evolution.js";
 import { ticketOrder } from "./identity.js";
 import { collapseForm, idleOffset } from "./idle.js";
 import { bodyAt, FIELD, rosterClientAt, tallyAt } from "./layout.js";
-import { LIVE_STATUS, MOMENT_KIND } from "./moment-model.js";
+import { CONDITIONS, LIVE_STATUS, MOMENT_KIND } from "./moment-model.js";
 import { BOARD_HEIGHT, bodyMarks, fitBody, ROSTER_HIT_TOP, spaceCrowdedBodies } from "./scene-geometry.js";
 import { CONNECTION, FRESHNESS } from "./snapshot.js";
 
 const { ASCEND, EVOLVE, FOLD, HATCH, PULSE, UNFOLD } = MOMENT_KIND;
 const FINALIZE = STAGES.at(-1);
-const isGatedStatus = (status) => conditionOf({ status }) === "agitated";
+// With status as its sole input, the shared classifier only distinguishes operator gates.
+const isGatedStatus = (status) => conditionOf({ status }) !== CONDITIONS.CONTENT;
 const overlaps = (a, b) => a.x < b.x + b.px && b.x < a.x + a.px && a.y < b.y + b.px && b.y < a.y + a.px;
 export const SCENE_TARGET = Object.freeze({ BODY: "body", ROSTER: "roster", TALLY: "tally" });
 /** @type {(key: string, from: number, to: number) => { multiplier?: number, gaits?: string[], idleDigest?: Uint8Array, images?: Record<number, ImageBitmap> } | null} */
@@ -122,13 +123,12 @@ export function projectScene(
       body.rect = fitted[i];
     });
   }
-  // Insert resting STOPs after the last overlapping pulse, preserving ordinary pose order.
+  // Prioritize resting STOPs over overlapping pulses only before the first moving pose.
+  const firstMoving = poses.findIndex(({ kind }) => kind !== PULSE);
+  const restingPoses = firstMoving < 0 ? poses : poses.slice(0, firstMoving);
   const stopIndex =
-    poses.findLastIndex(
-      (pose) =>
-        pose.kind === PULSE &&
-        tickets.get(pose.key)?.stage === FINALIZE &&
-        stops.some((stop) => overlaps(stop.rect, pose.rect)),
+    restingPoses.findLastIndex(
+      (pose) => tickets.get(pose.key)?.stage === FINALIZE && stops.some((stop) => overlaps(stop.rect, pose.rect)),
     ) + 1;
   const bodies = [...statics, ...poses.slice(0, stopIndex), ...stops, ...poses.slice(stopIndex), ...departures];
   for (const body of bodies) Object.freeze(Object.assign(body, bodyMarks(body.rect, tickets.get(body.key))));

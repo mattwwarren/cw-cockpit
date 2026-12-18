@@ -15,6 +15,8 @@ test("static cocoons follow gated statuses independently of ticket recommendatio
         ticket({ ticketId: "2", status: "awaiting_operator_signoff" }),
         ticket({ ticketId: "3", status: "pending" }),
         ticket({ ticketId: "4", recommend: "PEEK" }),
+        ticket({ ticketId: "5", recommend: "STOP" }),
+        ticket({ ticketId: "6", idleMin: 20 }),
       ],
     }),
   });
@@ -26,6 +28,8 @@ test("static cocoons follow gated statuses independently of ticket recommendatio
       [true, "agitated"],
       [true, "content"],
       [false, "agitated"],
+      [false, "critical"],
+      [false, "sleeping"],
     ],
   );
 });
@@ -148,8 +152,8 @@ test("an overlapping WAIT pulse wins the pick against resting WAIT bodies", asyn
 
 test("a distant finalize STOP preserves ordinary live-pose priority", async () => {
   const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
-  const { distantStopFrame } = await import("./replay/board-frames.mjs");
-  const frame = distantStopFrame();
+  const { movingStopFrame } = await import("./replay/board-frames.mjs");
+  const frame = movingStopFrame();
   const [evolve, pulse] = frame.poses.values();
   assert.equal(evolve.kind, "evolve");
   assert.equal(pulse.kind, "pulse");
@@ -161,6 +165,41 @@ test("a distant finalize STOP preserves ordinary live-pose priority", async () =
       [evolve.key, pulse.key],
     );
     assert.equal(sceneTarget(scene, 70, 70)?.key, pulse.key);
+  }
+});
+
+test("resting STOP priority stays below simultaneous moving and pulsing poses", async () => {
+  const { projectScene, sceneTarget } = await import("../public/lib/board/scene.js");
+  const { fitBody } = await import("../public/lib/board/scene-geometry.js");
+  const { movingStopFrame } = await import("./replay/board-frames.mjs");
+  for (const kind of ["unfold", "evolve"]) {
+    const frame = movingStopFrame(kind, 2);
+    const [moving, pulse] = frame.poses.values();
+    const stop = frame.display.tickets.find(({ recommend }) => recommend === "STOP");
+    assert.deepEqual([moving.kind, pulse.kind], [kind, "pulse"]);
+    for (const multiplier of [0.75, 1, 1.25]) {
+      const scene = projectScene(frame, { motion: true, art: () => ({ multiplier }) });
+      const bounds = [stop, moving, pulse].map(({ key }) => scene.bodies.find((body) => body.key === key).rect);
+      for (const pose of [moving, pulse]) {
+        const placement = frame.placements.find(({ key }) => key === pose.key);
+        const ticket = frame.display.tickets.find(({ key }) => key === pose.key);
+        assert.deepEqual(
+          scene.bodies.find(({ key }) => key === pose.key).rect,
+          fitBody(pose, { placement, ticket, multiplier }),
+        );
+      }
+      const x = Math.max(...bounds.map((rect) => rect.x)) + 1;
+      const y = Math.max(...bounds.map((rect) => rect.y)) + 1;
+      assert.ok(
+        bounds.every((rect) => x < rect.x + rect.px && y < rect.y + rect.px),
+        `${kind}: actual overlap`,
+      );
+      assert.deepEqual(
+        scene.bodies.slice(-3).map(({ key }) => key),
+        [stop.key, moving.key, pulse.key],
+      );
+      assert.equal(sceneTarget(scene, x, y)?.key, pulse.key);
+    }
   }
 });
 

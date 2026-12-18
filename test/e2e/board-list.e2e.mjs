@@ -290,7 +290,7 @@ test("session role identities become last known on failure and stay safe after r
         rail: { ...state.cwPoll },
         outcome: { ...outcome },
         acceptedOrdinal: latest.requestOrdinal,
-        ticket: latest.display?.tickets[0]?.ticketId,
+        ticket: latest.board?.clients[0]?.tickets[0]?.ticketId,
         retainedTicket: rows?.get('["64","alpha"]')?.ticket.ticketId,
         retainedGate: clients?.get("alpha")?.tag,
       });
@@ -349,7 +349,7 @@ test("session role identities become last known on failure and stay safe after r
   await assertAccessible(c.page, "board-roles-last-known");
 });
 
-test("a reservation has no subscriptions, and cached reopen waits for a live paired poll", async () => {
+test("an unopened board has no subscriptions, and cached reopen seeds the last live paired poll", async () => {
   await installBoardListenerProbe(c.page);
   const pending = ticket({ ticketId: "64", client: "alpha", status: "pending" });
   const paired = board({ tickets: [pending] });
@@ -374,7 +374,7 @@ test("a reservation has no subscriptions, and cached reopen waits for a live pai
   try {
     await pane.getByRole("button", { name: "Close Squad board" }).click();
     await c.page.keyboard.press("Control+Shift+O");
-    assert.equal(await row.locator(".board-wait").textContent(), "Waiting: Unavailable");
+    assert.equal(await row.locator(".board-wait").textContent(), "Waiting: Transit");
     release();
     await pane.locator(".board-banner").filter({ hasText: "Tasks unavailable: Tasks failed" }).waitFor();
     const assertTransit = async () => {

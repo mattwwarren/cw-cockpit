@@ -1,7 +1,7 @@
 // Tabs: one bordered box per layout tree, and every way of opening a session into one.
 import { addTabBtn, el, emptyEl, panesEl, serverDrawer, tabBox, tabsEl } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { WORK_TAB_DEACTIVATED_EVENT } from "../lib/events.js";
+import { WORK_TAB_ACTIVATED_EVENT, WORK_TAB_DEACTIVATED_EVENT } from "../lib/events.js";
 import { isServerTerminal, KIND_BOARD, KIND_CLAUDE, KIND_TMUX } from "../lib/kinds.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { dotClass } from "../lib/sessions.js";
@@ -91,6 +91,7 @@ export function activateTab(tab, how = {}) {
   emptyEl.hidden = state.tabList.length > 0;
   refreshTabGroups();
   if (tab) {
+    window.dispatchEvent(new CustomEvent(WORK_TAB_ACTIVATED_EVENT, { detail: { tab } }));
     scrollTabIntoView(tab);
     focusPane(tab.focus);
   }

@@ -96,7 +96,8 @@ export function updateTicketActions(pane, row) {
     }
     const identity = links?.current?.[role];
     button.textContent = identity?.label ? `Open ${label}: ${identity.label}` : `Open ${label}`;
-    button.disabled = !observedRoleTarget(ticket, role, row.generation);
+    button.disabled =
+      state.boardPoll.outcome.status === POLL_STATUS.UNSETTLED || !observedRoleTarget(ticket, role, row.generation);
     if (details.hidden) button.remove();
     else if (!button.isConnected) actions.value.insertBefore(button, actions.status);
   }

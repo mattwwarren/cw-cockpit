@@ -9,8 +9,9 @@ import {
   settleAgentsPoll,
   settleCwPoll,
 } from "../public/lib/board/input.js";
+import { boardStatus, createBoardPoll, listRows } from "../public/lib/board/list.js";
 import { adaptBoard } from "../public/lib/board/snapshot.js";
-import { agentsResponse, board, cwResponse, ticket } from "./board-fixtures.mjs";
+import { agentsResponse, board, cwResponse, linkedBoardResponse, ticket } from "./board-fixtures.mjs";
 
 test("agents validation preserves fallback identities and rejects unusable rows", () => {
   assert.equal(
@@ -184,4 +185,53 @@ test("board projection retains status-only gates without borrowing ticket attent
   assert.equal(rail[0].attention, "needs_you");
   assert.equal(boardView[0].attention, "fine");
   assert.deepEqual(boardView[0].detail, ["why: waiting"]);
+});
+
+test("intentional rail-only settlements preserve board authority and wait for fresh evidence", () => {
+  const body = linkedBoardResponse(1);
+  const { board: snapshot, ...rail } = body;
+  const empty = { watermark: 0, cw: {}, boardPoll: createBoardPoll() };
+  const omit = (previous, requestOrdinal) =>
+    settleCwPoll(previous, { requestOrdinal, boardRequired: false, body: rail });
+  const before = omit(empty, 1);
+  assert.equal(before.boardPoll.outcome.status, "unsettled");
+  assert.equal(before.publishBoard, false);
+  assert.equal(before.notifyBoard, false);
+  const first = settleCwPoll(before, { requestOrdinal: 2, body });
+  first.boardPoll.latest.requestStartedAt = 17;
+  first.boardPoll.latest.generatedAt = 42;
+  const gap = omit(first, 4);
+  assert.equal(gap.watermark, 4);
+  assert.equal(gap.cwPoll.status, "success");
+  assert.equal(gap.boardPoll.outcome.status, "unsettled");
+  assert.equal(gap.publishBoard, false);
+  assert.equal(gap.notifyBoard, true);
+  assert.deepEqual(gap.boardPoll.departed, []);
+  for (const key of ["rows", "clients", "latest", "generationTracker", "authoritativeGeneration", "gateGeneration"])
+    assert.equal(gap.boardPoll[key], first.boardPoll[key]);
+  assert.equal(gap.boardPoll.latest.generatedAt, 42);
+  assert.equal(gap.boardPoll.latest.requestStartedAt, 17);
+  assert.equal(listRows(gap.boardPoll)[0].stale, true);
+  assert.match(boardStatus(snapshot, gap.boardPoll.outcome, listRows(gap.boardPoll)), /Loading.*last known/);
+  for (const settlement of [
+    { requestOrdinal: 3, body },
+    { requestOrdinal: 3, error: "late" },
+  ]) {
+    const late = settleCwPoll(gap, settlement);
+    assert.equal(late.boardPoll, gap.boardPoll);
+    assert.equal(late.notifyBoard, false);
+  }
+  const repeated = omit(gap, 5);
+  assert.equal(repeated.notifyBoard, false);
+  const failedRail = settleCwPoll(repeated, { requestOrdinal: 6, boardRequired: false, error: "offline" });
+  assert.equal(failedRail.cwPoll.status, "failure");
+  assert.equal(failedRail.boardPoll.outcome.status, "unsettled");
+  const recovered = settleCwPoll(failedRail, { requestOrdinal: 7, body, boardRequired: false });
+  assert.equal(recovered.publishBoard, true);
+  assert.equal(recovered.boardPoll.outcome.status, "success");
+  const next = settleCwPoll(omit(recovered, 8), { requestOrdinal: 9, body: linkedBoardResponse(2) });
+  assert.equal(next.boardPoll.latest.board.sequence, 2);
+  for (const invalid of [rail, { ...rail, board: null }, { ...rail, board: {} }]) {
+    assert.equal(settleCwPoll(next, { requestOrdinal: 10, body: invalid }).boardPoll.outcome.status, "failure");
+  }
 });

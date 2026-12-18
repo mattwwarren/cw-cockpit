@@ -55,13 +55,20 @@ export async function killProcess(/** @type {import("node:child_process").ChildP
 /**
  * Starts Xvfb on a free display chosen by the server itself (-displayfd), so parallel runs and the
  * operator's own :0 can never collide. Never falls back to the operator's display.
+ * @param {{width: number, height: number}} [size]
  * @returns {Promise<{child: import("node:child_process").ChildProcess, display: string, tail: () => string}>}
  */
-export async function startXvfb() {
+export async function startXvfb(size) {
+  const { width, height } = size ?? { width: 1280, height: 800 };
+  if (![width, height].every((n) => Number.isSafeInteger(n) && n > 0)) throw new Error("Invalid Xvfb dimensions");
   if (!onPath("Xvfb")) throw new Error(NO_XVFB);
-  const child = spawn("Xvfb", ["-displayfd", "3", "-screen", "0", "1280x800x24", "-nolisten", "tcp"], {
-    stdio: ["ignore", "pipe", "pipe", "pipe"],
-  });
+  const child = spawn(
+    "Xvfb",
+    ["-displayfd", "3", "-screen", "0", `${width}x${height}x24`, "-nolisten", "tcp", ...(size ? ["-dpi", "96"] : [])],
+    {
+      stdio: ["ignore", "pipe", "pipe", "pipe"],
+    },
+  );
   const tail = tailOf(child);
   const fdStream = /** @type {import("node:stream").Readable} */ (child.stdio[3]);
   const display = await new Promise((resolve, reject) => {

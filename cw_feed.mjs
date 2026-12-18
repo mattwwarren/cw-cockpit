@@ -187,9 +187,8 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000, tickSecon
     return handles;
   }
 
-  /** @returns {{ready: boolean, stale: boolean, clientNamesStale: boolean, generatedAt: string, sources: Record<SourceName, {ok: boolean, okAt: number | null, error: string | null}>, clients: ClientView[], clientNames: string[], board: ReturnType<typeof board.snapshot>}} */
-  function snapshot() {
-    const t = now();
+  /** @returns {{ready: boolean, stale: boolean, clientNamesStale: boolean, generatedAt: string, sources: Record<SourceName, {ok: boolean, okAt: number | null, error: string | null}>, clients: ClientView[], clientNames: string[]}} */
+  function railSnapshot(t = now()) {
     const sources = Object.fromEntries(
       Object.entries(state).map(([name, s]) => [
         name,
@@ -222,8 +221,23 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000, tickSecon
       sources: /** @type {Record<SourceName, {ok: boolean, okAt: number | null, error: string | null}>} */ (sources),
       clients: memo.view,
       clientNames,
-      board: board.snapshot(t),
     };
+  }
+
+  function snapshot() {
+    const t = now();
+    return { ...railSnapshot(t), board: board.snapshot(t) };
+  }
+
+  /**
+   * @template T
+   * @param {() => T} project
+   * @param {{wait?: boolean}} [opts]
+   */
+  async function read(project, { wait = false } = {}) {
+    const handles = refreshDue();
+    if (wait) await Promise.all(Object.values(handles));
+    return project();
   }
 
   return {
@@ -240,10 +254,12 @@ export function createFeed({ run, now = Date.now, intervalMs = 20_000, tickSecon
     /**
      * @param {{ wait?: boolean }} [opts]
      */
-    async get({ wait = false } = {}) {
-      const handles = refreshDue();
-      if (wait) await Promise.all(Object.values(handles));
-      return snapshot();
+    get(opts) {
+      return read(snapshot, opts);
+    },
+    /** @param {{wait?: boolean}} [opts] */
+    getRail(opts) {
+      return read(railSnapshot, opts);
     },
   };
 }

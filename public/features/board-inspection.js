@@ -116,7 +116,7 @@ export function createBoardInspection(root, select) {
       const text = entries.map((entry) => `${entry.client} · Ticket ${entry.ticketId}`).join(", ");
       const label = text ? `Completed: ${text}` : "";
       if (legends.textContent !== label) legends.textContent = label;
-      legends.hidden = !label;
+      if (legends.hidden !== !label) legends.hidden = !label;
     },
   };
 }

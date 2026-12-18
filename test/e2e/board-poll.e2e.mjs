@@ -40,6 +40,12 @@ test("shared HTTP poll selects its payload from pane presence", async (t) => {
     railBytes = (await rail.body()).length;
   t.diagnostic(`HTTP ${fullBytes} vs ${railBytes} bytes (ratio ${(fullBytes / railBytes).toFixed(1)})`);
   assert.ok(railBytes < fullBytes / 100);
+  // Only the exact opt-out value changes the public HTTP response shape.
+  for (const query of ["wait=1&board=1", "wait=1&board="]) {
+    const response = await read(query);
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).board.terminalEvidence.length, history.length);
+  }
   assert.equal((await stub.calls()).length, 4);
   await openShell(c, "alpha");
 

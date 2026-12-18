@@ -10,7 +10,6 @@ import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,9 +32,6 @@ import { createServersApi } from "./servers-api.mjs";
 import { MODULE_ROUTE, serveModule, staticFiles } from "./static-modules.mjs";
 import { createTerminalsApi } from "./terminals-api.mjs";
 
-// The DOM-free browser input module is checked by the baseline JS gate.
-/** @type {{key: string, omit: string}} */
-const CW_BOARD_QUERY = createRequire(import.meta.url)("./public/lib/board/input.js").CW_BOARD_QUERY;
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
 /** @typedef {import("ws").WebSocket} PtySocket */
@@ -276,7 +272,7 @@ const server = createServer(async (req, res) => {
   if (await filesApi(req, res, url)) return;
   if (url.pathname === "/api/cw") {
     const wait = url.searchParams.get("wait") === "1";
-    const read = url.searchParams.get(CW_BOARD_QUERY.key) === CW_BOARD_QUERY.omit ? cwFeed.getRail : cwFeed.get;
+    const read = url.searchParams.get("board") === "0" ? cwFeed.getRail : cwFeed.get;
     cwReadOrdinal++;
     try {
       let ordinal, snapshot;

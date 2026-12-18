@@ -136,7 +136,8 @@ export function waiting(frame, key) {
 
 export function boardStatus(board, outcome, rows = []) {
   if (outcome?.status === POLL_STATUS.FAILURE) return `Disconnected: ${outcome.error}`;
-  if (!board) return "Loading";
+  if (!board || outcome?.status === POLL_STATUS.UNSETTLED)
+    return rows.length ? "Loading · Showing last known tickets." : "Loading";
   const labels = { tasks: "Tasks", peek: "Queue peek" };
   const sourceLines = [];
   const paired = board.roster?.state === ROSTER_STATE.PAIRED;

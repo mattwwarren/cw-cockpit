@@ -283,7 +283,7 @@ const server = createServer(async (req, res) => {
       // Another viewer can start new source refreshes while this read is waiting.
       do {
         ordinal = cwReadOrdinal;
-        snapshot = await cwFeed.get({ wait });
+        snapshot = await (url.searchParams.get("board") === "0" ? cwFeed.getRail({ wait }) : cwFeed.get({ wait }));
       } while (wait && ordinal !== cwReadOrdinal);
       return sendJson(res, 200, snapshot);
     } catch (e) {

@@ -277,6 +277,12 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   the explicit Open controls (`test/e2e/board-render.e2e.mjs`).
 - A background, minimized or closed board stops drawing and resumes from the
   latest accepted poll (`test/e2e/board-render-lifecycle.e2e.mjs`).
+  If no board pane exists, the shared poll requests just the rail envelope.
+  A background tab still requests the complete board. Reopening after a
+  rail-only interval shows Loading with the retained last-known tickets and
+  unavailable verified Open controls until the next full observation.
+  The field starts a new baseline and uses authoritative departures only
+  (`test/e2e/board-poll.e2e.mjs`).
 - Cosmetic live art takes effect at an actual evolution, with immediate
   selection at the event for reduced motion. Hidden views release live art
   demand. Art delivery and failure preserve native ticket controls, focus

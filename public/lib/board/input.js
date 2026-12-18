@@ -1,6 +1,15 @@
 // DOM-free validation for the shared agent and cw HTTP boundaries.
 
-import { ATTENTION, BOARD_ROLES, POLL_STATUS, RECOMMENDS, ROSTER_STATE, STAGES, TERMINAL_STATUSES } from "../kinds.js";
+import {
+  ATTENTION,
+  BOARD_ROLES,
+  POLL_STATUS,
+  RECOMMENDS,
+  ROSTER_STATE,
+  STAGES,
+  TERMINAL_STATUSES,
+  UNSETTLED_POLL,
+} from "../kinds.js";
 import { keyOf as agentKeyOf, isAttachable } from "../sessions.js";
 import { isObject } from "../values.js";
 import { keyOf } from "./identity.js";
@@ -240,7 +249,7 @@ export function settleAgentsPoll(previous, settlement) {
 export function settleCwPoll(previous, settlement, selectedKey = null) {
   const requestOrdinal = settlement.requestOrdinal;
   if (!Number.isSafeInteger(requestOrdinal) || requestOrdinal <= (previous.watermark ?? 0))
-    return { ...previous, renderRail: false, publishBoard: false };
+    return { ...previous, renderRail: false, publishBoard: false, notifyBoard: false };
   const railError = settlement.error || cwInputIssue(settlement.body);
   const { board, ...rail } = railError ? {} : settlement.body;
   const cw = railError
@@ -252,7 +261,25 @@ export function settleCwPoll(previous, settlement, selectedKey = null) {
         sources: { ...previous.cw?.sources, cockpit: { ok: false, error: railError } },
       }
     : rail;
+  const result = {
+    ...previous,
+    watermark: requestOrdinal,
+    cw,
+    cwPoll: { status: railError ? POLL_STATUS.FAILURE : POLL_STATUS.SUCCESS, requestOrdinal, error: railError },
+    renderRail: true,
+    publishBoard: false,
+    notifyBoard: false,
+  };
   let boardPoll = previous.boardPoll;
+  // Interpret omission using the request-time demand, even if the pane has since reopened.
+  const omitted = settlement.boardRequired === false && !Object.hasOwn(settlement.body ?? {}, "board");
+  if (omitted) {
+    return {
+      ...result,
+      boardPoll: projectBoardList(boardPoll, { board: null, outcome: UNSETTLED_POLL }),
+      notifyBoard: Boolean(boardPoll && boardPoll.outcome.status !== POLL_STATUS.UNSETTLED),
+    };
+  }
   let error = railError || boardIssue(board);
   const accepted = error ? null : acceptGeneration(boardPoll?.generationTracker, board);
   if (accepted) {
@@ -274,12 +301,8 @@ export function settleCwPoll(previous, settlement, selectedKey = null) {
     });
   }
   return {
-    ...previous,
-    watermark: requestOrdinal,
-    cw,
+    ...result,
     boardPoll,
-    cwPoll: { status: railError ? POLL_STATUS.FAILURE : POLL_STATUS.SUCCESS, requestOrdinal, error: railError },
-    renderRail: true,
     publishBoard: boardPoll?.outcome.requestOrdinal === requestOrdinal,
   };
 }

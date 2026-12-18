@@ -56,14 +56,14 @@ async function pollAgentsRead(path) {
   return result;
 }
 
-async function pollCwRead(path) {
+async function pollCwRead(path, boardRequired = true) {
   const requestOrdinal = ++nextCwOrdinal;
   const requestStartedAt = performance.now();
   let settlement;
   try {
-    settlement = { requestOrdinal, body: await getJson(path) };
+    settlement = { requestOrdinal, boardRequired, body: await getJson(path) };
   } catch (e) {
-    settlement = { requestOrdinal, error: e.message || "cw unavailable" };
+    settlement = { requestOrdinal, boardRequired, error: e.message || "cw unavailable" };
   }
   const previousLatest = cwSlice.boardPoll.latest;
   cwSlice = settleCwPoll(cwSlice, settlement, state.boardSelection);
@@ -84,8 +84,8 @@ async function pollCwRead(path) {
         state.boardLossAnnouncement = `Ticket ${loss.ticketId} for ${loss.client} is no longer on the board.`;
       state.boardSelection = null;
     }
-    window.dispatchEvent(new Event(CW_BOARD_POLLED_EVENT));
   }
+  if (publishBoard || cwSlice.notifyBoard) window.dispatchEvent(new Event(CW_BOARD_POLLED_EVENT));
   renderCwStatus();
   renderList();
   return publishBoard ? { accepted: true, poll: boardPoll } : { accepted: false };
@@ -103,7 +103,8 @@ function pollAgents(path = "/api/agents") {
 function pollCw() {
   return tracked(pendingCw, async () => {
     try {
-      return await pollCwRead("/api/cw");
+      const boardRequired = Boolean(state.panes.get(BOARD_KEY)?.tab);
+      return await pollCwRead(boardRequired ? "/api/cw" : "/api/cw?board=0", boardRequired);
     } finally {
       ordinaryBoardSettlements++;
     }

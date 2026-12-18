@@ -18,6 +18,7 @@ import {
   installBoardListenerProbe,
   waitForBoardClosed,
 } from "./board-kit.mjs";
+import { installBoardWorkProbe } from "./board-parity-kit.mjs";
 import { sleep, until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 
@@ -52,43 +53,7 @@ test("a real minimized or background board stops callbacks and paints and resume
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const getStyleCount = async () =>
     (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "RecalcStyleCount")?.value ?? 0;
-  await page.evaluate(() => {
-    const counts = { schedules: 0, canceled: 0, delivered: 0, paints: 0, largestQueue: 0 };
-    Reflect.set(window, "__boardWorkCounts", counts);
-    const active = new Set();
-    const request = window.setTimeout;
-    const cancel = window.clearTimeout;
-    const fill = CanvasRenderingContext2D.prototype.fillRect;
-    Reflect.set(window, "setTimeout", (fn, delay, ...args) => {
-      if (typeof fn !== "function" || !new Error().stack?.includes("/board-schedule.js"))
-        return request(fn, delay, ...args);
-      counts.schedules++;
-      const id = request(() => {
-        active.delete(id);
-        counts.delivered++;
-        fn(...args);
-      }, delay);
-      active.add(id);
-      counts.largestQueue = Math.max(counts.largestQueue, active.size);
-      return id;
-    });
-    window.clearTimeout = (id) => {
-      if (active.delete(id)) counts.canceled++;
-      return cancel(id);
-    };
-    CanvasRenderingContext2D.prototype.fillRect = function (x, y, w, h) {
-      if (
-        this.canvas.classList?.contains("board-canvas") &&
-        x === 0 &&
-        y === 0 &&
-        w === this.canvas.width &&
-        h === this.canvas.height
-      )
-        counts.paints++;
-      return fill.call(this, x, y, w, h);
-    };
-  });
-  const counts = () => page.evaluate(() => Reflect.get(window, "__boardWorkCounts"));
+  const counts = await installBoardWorkProbe(page);
   const ticketOne = ticket({ ticketId: "63", attempts: 9 });
   const ticketTwo = ticket({ ticketId: "64", stage: "review" });
   let response = cwResponse(board({ tickets: [ticketOne, ticketTwo] }));
@@ -107,6 +72,22 @@ test("a real minimized or background board stops callbacks and paints and resume
   const visible = await counts();
   assert.ok(visible.delivered > 0);
   assert.equal(visible.largestQueue, 1);
+  const legendProbe = await page.evaluateHandle(() => {
+    const node = document.querySelector(".board-legend-status");
+    const samples = { mutations: 0 };
+    const observer = new MutationObserver((records) => {
+      samples.mutations += records.length;
+    });
+    observer.observe(node, { attributes: true, attributeFilter: ["hidden"] });
+    return samples;
+  });
+  const visibleStyles = await getStyleCount();
+  await sleep(3000);
+  const mutations = await legendProbe.evaluate((samples) => samples.mutations);
+  t.diagnostic(
+    `Visible board: ${(await counts()).paints - visible.paints} paints, ${(await getStyleCount()) - visibleStyles} style recalculations, ${mutations} legend hidden mutations in 3s`,
+  );
+  assert.equal(mutations, 0);
   const row = page.getByRole("button", { name: /cockpit.*Ticket 63/ });
   const canvas = page.locator(".board-canvas");
   const box = await canvas.boundingBox();

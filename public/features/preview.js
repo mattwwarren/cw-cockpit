@@ -11,11 +11,12 @@ import { q } from "../core/api.js";
 import { el, paneButton } from "../core/dom.js";
 import { registerPaneKind } from "../core/pane-kinds.js";
 import { state } from "../core/state.js";
-import { PREVIEW_OPEN_EVENT } from "../lib/events.js";
+import { OPEN_FILE_EVENT, PREVIEW_OPEN_EVENT } from "../lib/events.js";
 import { KIND_PREVIEW } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { baseName, dirName } from "../lib/preview-links.js";
 import { problemText } from "../lib/preview-problems.js";
+import { askFile } from "./open-file.js";
 import { focusPane, markFocus, removePane } from "./panes.js";
 import { saveLayout } from "./persistence.js";
 import { insertSplit } from "./splits.js";
@@ -79,6 +80,23 @@ function wireDocument(pane) {
   }
 }
 
+async function loadPreview(path, etag = "") {
+  try {
+    const params = `path=${encodeURIComponent(path)}${etag ? `&etag=${encodeURIComponent(etag)}` : ""}`;
+    const r = await fetch(`/api/preview?${params}&${q}`);
+    return { ok: r.ok, body: await r.json() };
+  } catch {
+    return { ok: false, body: { code: "network" } };
+  }
+}
+
+function display(pane, body) {
+  pane.frame.srcdoc = body.html;
+  pane.source.textContent = body.source;
+  pane.etag = body.etag;
+  hideNote(pane);
+}
+
 /**
  * Fetches the rendered file. A failure keeps the last good frame and says why; an unchanged file
  * renders nothing.
@@ -89,28 +107,20 @@ async function refresh(pane) {
   pane.loading = true;
   const ctx = { path: pane.sid, root: state.launchInfo.root };
   try {
-    const params = `path=${encodeURIComponent(pane.sid)}${pane.etag ? `&etag=${encodeURIComponent(pane.etag)}` : ""}`;
-    const r = await fetch(`/api/preview?${params}&${q}`);
-    const body = await r.json();
-    if (!r.ok) {
+    const { ok, body } = await loadPreview(pane.sid, pane.etag);
+    if (pane.closed) return;
+    if (!ok) {
       pane.etag = "";
       showNote(pane.note, problemText(body.code, ctx));
-    } else if (body.unchanged) {
-      hideNote(pane);
-    } else {
-      pane.frame.srcdoc = body.html;
-      pane.etag = body.etag;
-      hideNote(pane);
-    }
-  } catch {
-    showNote(pane.note, problemText("network", ctx));
+    } else if (body.unchanged) hideNote(pane);
+    else display(pane, body);
   } finally {
     pane.loading = false;
   }
 }
 
-/** @param {{ path: string }} spec */
-export function createPreviewPane({ path }) {
+/** @param {{ path: string, initial?: any }} spec */
+export function createPreviewPane({ path, initial }) {
   const key = paneKey(KIND_PREVIEW, path);
   const root = el("div", "pane");
   root.setAttribute("role", "group");
@@ -127,7 +137,8 @@ export function createPreviewPane({ path }) {
   );
   moveBtn.setAttribute("aria-haspopup", "menu");
   const closeBtn = paneButton("iconbtn-close pclose", "close preview", "Close preview (the file is not changed)", "×");
-  head.append(dot, labelEl, moveBtn, closeBtn);
+  const mode = paneButton("preview-mode", "Show source", "Show source", "Source");
+  head.append(dot, labelEl, mode, moveBtn, closeBtn);
   const note = el("p", "preview-note");
   note.setAttribute("role", "status");
   note.hidden = true;
@@ -140,7 +151,12 @@ export function createPreviewPane({ path }) {
   frame.setAttribute("sandbox", "allow-same-origin");
   frame.setAttribute("referrerpolicy", "no-referrer");
   frame.title = `Preview of ${path}`;
-  body.append(frame);
+  const source = el("pre", "preview-source");
+  source.tabIndex = 0;
+  source.hidden = true;
+  source.setAttribute("role", "region");
+  source.setAttribute("aria-label", `Source of ${path}`);
+  body.append(frame, source);
   root.append(head, note, body);
 
   /** @type {any} */
@@ -157,12 +173,13 @@ export function createPreviewPane({ path }) {
     labelEl,
     body,
     frame,
+    source,
     note,
     etag: "",
     scroll: 0,
     loading: false,
     mounted: false,
-    focusContent: () => frame.focus(),
+    focusContent: () => (source.hidden ? frame : source).focus(),
     closed: false,
     dispose() {
       frame.srcdoc = "";
@@ -171,29 +188,37 @@ export function createPreviewPane({ path }) {
   pane.node = { type: "leaf", pane, el: root, parent: null };
   state.panes.set(key, pane);
   frame.addEventListener("load", () => wireDocument(pane));
-  root.addEventListener("pointerdown", () => focusPane(pane), true);
+  mode.addEventListener("click", () => {
+    source.hidden = !source.hidden;
+    frame.hidden = !source.hidden;
+    mode.textContent = source.hidden ? "Source" : "Rendered";
+    mode.title = source.hidden ? "Show source" : "Show rendered";
+    mode.setAttribute("aria-label", mode.title);
+  });
+  root.addEventListener("pointerdown", () => focusPane(pane, false), true);
   closeBtn.addEventListener("click", () => removePane(pane));
-  void refresh(pane);
+  if (initial) display(pane, initial);
+  else void refresh(pane);
   return pane;
 }
 
 /**
  * Opens a preview of `path`, beside `source` when the source has a tab, else in a tab of its own.
  * The source keeps focus; only a repeat open of the same path focuses the existing preview.
- * @param {{ path: string, source?: any }} args
+ * @param {{ path: string, source?: any, initial?: any }} args
  */
-export function openPreview({ path, source }) {
+export function openPreview({ path, source, initial }) {
   const existing = state.panes.get(paneKey(KIND_PREVIEW, path));
   if (existing) {
     if (existing.tab) {
       activateTab(existing.tab);
       // focusPane records the change (and repaints the focus marks) only when focus moves.
       focusPane(existing, false);
-      existing.frame.focus();
+      existing.focusContent();
     }
     return;
   }
-  const pane = createPreviewPane({ path });
+  const pane = createPreviewPane({ path, initial });
   if (source?.tab) {
     insertSplit(source, pane, "row");
     markFocus(source.tab);
@@ -221,5 +246,6 @@ export function initPreview() {
     const { path, source } = /** @type {CustomEvent} */ (event).detail;
     openPreview({ path, source });
   });
+  window.addEventListener(OPEN_FILE_EVENT, () => askFile(loadPreview, openPreview));
   setInterval(poll, POLL_MS);
 }

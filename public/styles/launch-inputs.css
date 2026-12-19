@@ -23,6 +23,7 @@
   font: 600 var(--font-heading) / 1.25 var(--font-mono);
 }
 .launch-values-hint {
+  overflow-wrap: anywhere;
   margin: calc(-1 * var(--space-4)) 0 0;
   color: var(--muted);
 }

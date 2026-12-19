@@ -61,12 +61,13 @@ test("other paths are not this handler's: it returns false and sends nothing", a
   assert.equal(sent.length, 0);
 });
 
-test("a GET renders: 200 with exactly html, etag, mtimeMs and size", async () => {
+test("a GET renders: 200 with exactly source, html, etag, mtimeMs and size", async () => {
   const { root } = workspace();
   const h = harness({ root });
   assert.equal(await h.call("GET", q(join(root, "notes.md"))), true);
   assert.equal(h.sent[0].status, 200);
-  assert.deepEqual(Object.keys(h.sent[0].body).sort(), ["etag", "html", "mtimeMs", "size"]);
+  assert.deepEqual(Object.keys(h.sent[0].body).sort(), ["etag", "html", "mtimeMs", "size", "source"]);
+  assert.equal(h.sent[0].body.source, "# Notes");
 });
 
 test("a matching etag answers 200 with {unchanged: true, etag} and no html", async () => {

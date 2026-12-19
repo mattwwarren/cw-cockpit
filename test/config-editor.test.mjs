@@ -18,6 +18,7 @@ import {
   CONFIG_SCHEMA,
   defaultConfigText,
   MAX_CONFIG_BYTES,
+  readArtServerUrl,
   readEditorState,
   saveConfigText,
   validateConfigText,
@@ -38,8 +39,11 @@ const good = (extra = {}) => JSON.stringify({ root: join(home, "workspace"), ...
 const problemsOf = async (text) => (await validateConfigText(text, { home })).problems.join(" | ");
 
 test("launcher editor schema exposes the same config keys the runtime reads", () => {
-  // normalizeConfig reads CONFIG_KEYS.top; appearance.mjs reads `appearance`, notes.mjs `notesDir`.
-  assert.deepEqual(Object.keys(CONFIG_SCHEMA.properties).sort(), [...CONFIG_KEYS.top, "appearance", "notesDir"].sort());
+  // The editor also validates the settings read separately from normalizeConfig.
+  assert.deepEqual(
+    Object.keys(CONFIG_SCHEMA.properties).sort(),
+    [...CONFIG_KEYS.top, "appearance", "notesDir", "artServerUrl"].sort(),
+  );
   const { collection, itemKeys } = collectionOf(CONFIG_SCHEMA, "launchers");
   assert.deepEqual(itemKeys.sort(), [...CONFIG_KEYS.launcher].sort());
   assert.equal(collection["x-editor-collection"], true);
@@ -309,4 +313,25 @@ test("read: a file larger than the editor limit offers defaults without truncati
   assert.equal(state.tooLarge, true);
   assert.equal(state.text, defaultConfigText());
   assert.equal(readFileSync(p, "utf8").length, MAX_CONFIG_BYTES + 1, "the original file is left intact until save");
+});
+
+test("the saved board art origin is optional, with an explicit environment override", async () => {
+  const path = join(tmp, "art.json");
+  assert.equal(await readArtServerUrl(path, undefined), undefined);
+  const valid = good({ artServerUrl: "https://home.example:8766/" });
+  assert.equal(await problemsOf(valid), "");
+  writeFileSync(path, valid);
+  assert.equal(await readArtServerUrl(path, undefined), "https://home.example:8766");
+  assert.equal(await readArtServerUrl(path, "http://other.example"), "http://other.example");
+  for (const override of ["", "bad"]) assert.equal(await readArtServerUrl(path, override), undefined);
+  for (const artServerUrl of [42, null, "https://user@home.example", "https://home.example/path", "file:///tmp"]) {
+    const text = good({ artServerUrl });
+    assert.match(await problemsOf(text), /artServerUrl/);
+    writeFileSync(path, text);
+    assert.equal(await readArtServerUrl(path, undefined), undefined);
+  }
+  for (const text of ["{", good(), valid.padEnd(MAX_CONFIG_BYTES + 1)]) {
+    writeFileSync(path, text);
+    assert.equal(await readArtServerUrl(path, undefined), undefined);
+  }
 });

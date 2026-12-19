@@ -44,9 +44,15 @@ tested; running the app without cw is not).
 
 ## Optional board art
 
-Set `COCKPIT_ART_URL` to a trusted HTTP(S) origin (scheme and host, with an optional
-port and trailing slash) when starting the desktop app or server. Cockpit contacts that
-origin only on authorized base-pack requests or visible-pane demand for fresh active
+Open the sidebar gear → **Launchers → General** and enter a trusted **Art server URL**
+such as `https://art.example.com:8766`. Use HTTP or HTTPS, a host and an optional port
+and trailing slash. Save, then quit and reopen Cockpit. This also works from the Dock
+or application menu. Clear the field and restart to disable downloads.
+
+The setting is `artServerUrl` at the top level of the launcher config. The process
+environment variable `COCKPIT_ART_URL` overrides it, even when empty or invalid
+(which disables downloads). Restart a standalone server to pick up changes.
+Cockpit contacts the origin only on authorized base-pack requests or visible-pane demand for fresh active
 tickets. Ordinary startup and terminal use do not download art. A verified warm
 cache remains available offline. When art is unavailable, the board uses silhouettes.
 
@@ -89,7 +95,7 @@ recoverable miss. A later eligible demand can download the missing art. Home
 retains families by 64-bit alias. After total local cache loss, an alias collision
 with a retained Home family can display the wrong decorative art.
 
-To remove it, stop Cockpit, unset `COCKPIT_ART_URL`, and remove that board-art cache
+To remove it, clear the setting, stop Cockpit, unset `COCKPIT_ART_URL`, and remove that board-art cache
 directory under the applicable cache root.
 
 ## A Dock / application-menu launcher

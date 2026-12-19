@@ -46,13 +46,13 @@ export function createEditorState(modeName) {
     path: "",
     exists: true,
     /** @type {import("../../lib/config-doc.js").Doc} */
-    doc: { root: "", default: "", items: [], appearance: {}, notesDir: "", extras: {} },
+    doc: { root: "", default: "", items: [], appearance: {}, notesDir: "", artServerUrl: "", extras: {} },
     /** @type {Map<string, string>} */
     argumentDrafts: new Map(),
     /** @type {Map<string, string>} */
     argumentErrors: new Map(),
     /** @type {import("../../lib/config-doc.js").Doc} */
-    baselineDoc: { root: "", default: "", items: [], appearance: {}, notesDir: "", extras: {} },
+    baselineDoc: { root: "", default: "", items: [], appearance: {}, notesDir: "", artServerUrl: "", extras: {} },
     baselineText: "",
     forceDirty: false, // an unreadable file was replaced by defaults: saving is meaningful even if nothing was edited
     epoch: 0, // bumped when the document is replaced wholesale (load, Revert)

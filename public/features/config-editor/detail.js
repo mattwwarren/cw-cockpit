@@ -76,7 +76,20 @@ export function createDetail(editor, { onBack }) {
           }),
       });
       fields.notesDir = notesField;
-      body.append(notesField.root);
+      const artField = field({
+        label: "Art server URL",
+        hint: editor.s.hints.artServerUrl,
+        control: (id) =>
+          textInput({
+            id,
+            value: doc.artServerUrl,
+            placeholder: "https://art.example.com",
+            mono: true,
+            onInput: (v) => editor.setField(doc, "artServerUrl", v),
+          }),
+      });
+      fields.artServerUrl = artField;
+      body.append(notesField.root, artField.root);
       // How the app draws its text (config.json `appearance`): applied when saved.
       const fontField = field({
         label: "Font",

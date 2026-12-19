@@ -203,6 +203,9 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
   (list first, then the form with a Back button). A General item at the top of the list holds
   the workspace root, the default launcher, and (launchers only) the Font and Terminal text size
   (`test/e2e/appearance.e2e.mjs`).
+- General in Launchers also holds the optional Art server URL. Its hint explains that
+  changes apply after a restart and that `COCKPIT_ART_URL` takes precedence. Clearing
+  the field removes the saved origin (`test/e2e/art-setting.e2e.mjs`).
 - The list is a listbox with a roving tabindex: Up/Down/Home/End move the selection, Alt+Up/Down
   (and the Move up / Move down buttons) reorder, Enter moves into the form. Each entry shows
   its name and program; the default launcher shows "★ default"; an entry with a problem shows

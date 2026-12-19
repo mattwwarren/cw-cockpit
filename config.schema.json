@@ -74,6 +74,12 @@
         }
       }
     },
+    "artServerUrl": {
+      "title": "Art server URL",
+      "description": "Trusted HTTP or HTTPS server for Squad board art. Leave blank to disable downloads. Restart Cockpit after saving. COCKPIT_ART_URL takes precedence.",
+      "type": "string",
+      "minLength": 1
+    },
     "notesDir": {
       "title": "Scratch notes folder",
       "description": "Where scratch notes are saved as .md files. A relative path is under the workspace root; ~/ and absolute paths work too. Leave blank for notes/scratch.",

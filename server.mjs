@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createBoardArtApi } from "./board-art-api.mjs";
 import { createSystemAgentsReader, verifyUpgradeIdentity, withValidatedCwSessionIds } from "./claude-agents.mjs";
-import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
+import { readArtServerUrl, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { cwFeedConfig } from "./cw-feed-config.mjs";
 import { runCw } from "./cw-run.mjs";
@@ -222,7 +222,7 @@ async function handleLauncherApi(req, res, url) {
     } else if (path === "/api/config" && req.method !== "POST") {
       // The config defines what the launcher runs (and may hold env secrets): same gate as launching.
       requireShellAccess();
-      sendJson(res, 200, await readEditorState(CONFIG_PATH, { schema: CONFIG_SCHEMA }));
+      sendJson(res, 200, await readEditorState(CONFIG_PATH));
     } else if (path === "/api/config/validate") {
       requireSameOriginJsonPost(req);
       requireShellAccess();
@@ -243,7 +243,11 @@ async function handleLauncherApi(req, res, url) {
   return true;
 }
 
-const boardArtApi = createBoardArtApi(process.env.COCKPIT_ART_URL, cwFeed, httpDeps);
+const boardArtApi = createBoardArtApi(
+  await readArtServerUrl(CONFIG_PATH, process.env.COCKPIT_ART_URL),
+  cwFeed,
+  httpDeps,
+);
 const server = createServer(async (req, res) => {
   const url = URL.parse(req.url ?? "/", `http://${HOST}:${PORT}`);
   if (!url) {

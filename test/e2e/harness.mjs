@@ -64,7 +64,7 @@ function suiteName() {
 }
 
 /**
- * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, stubs?: Record<string, string>, appearance?: object, displaySize?: { width: number, height: number }, contentSize?: { width: number, height: number }, env?: Record<string, string>}} [opts]
+ * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, stubs?: Record<string, string>, appearance?: object, artServerUrl?: string, displaySize?: { width: number, height: number }, contentSize?: { width: number, height: number }, env?: Record<string, string>}} [opts]
  * @returns {Promise<{
  *   app: import("playwright-core").ElectronApplication,
  *   page: import("playwright-core").Page,

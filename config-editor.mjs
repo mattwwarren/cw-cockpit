@@ -28,6 +28,7 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
+import { parseArtOrigin } from "./board-art-transport.mjs";
 import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs";
 import { appearanceProblems } from "./public/lib/appearance.js";
@@ -36,8 +37,8 @@ import { notesDirProblems } from "./public/lib/notes.js";
 export const MAX_CONFIG_BYTES = 64 * 1024;
 /** @type {Record<string, unknown>} */
 export const CONFIG_SCHEMA = JSON.parse(readFileSync(new URL("./config.schema.json", import.meta.url), "utf8"));
-// `appearance` and `notesDir` are read on their own (appearance.mjs, notes.mjs), not by normalizeConfig.
-const TOP_LEVEL_KEYS = [...CONFIG_KEYS.top, "appearance", "notesDir"];
+// These General settings are read separately from normalizeConfig.
+const TOP_LEVEL_KEYS = [...CONFIG_KEYS.top, "appearance", "notesDir", "artServerUrl"];
 const LAUNCHER_KEYS = CONFIG_KEYS.launcher;
 
 /**
@@ -95,6 +96,8 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
   for (const key of Object.keys(parsed)) {
     if (!TOP_LEVEL_KEYS.includes(key)) problems.push(`unknown key "${key}" (expected ${TOP_LEVEL_KEYS.join(", ")})`);
   }
+  if (parsed.artServerUrl !== undefined && !parseArtOrigin(parsed.artServerUrl))
+    problems.push("artServerUrl: Use only HTTP or HTTPS, a host and an optional port.");
   problems.push(...appearanceProblems(parsed.appearance), ...notesDirProblems(parsed.notesDir));
   if (Array.isArray(parsed.launchers)) {
     for (const [i, launcher] of parsed.launchers.entries()) {
@@ -261,4 +264,20 @@ async function saveNow(path, text, opts) {
     throw err;
   }
   return { saved: true, validation };
+}
+
+/**
+ * Read once at startup. An explicit empty or invalid override disables downloads.
+ * @param {string} path
+ * @param {string | undefined} override
+ */
+export async function readArtServerUrl(path, override) {
+  if (override !== undefined) return parseArtOrigin(override) ?? undefined;
+  try {
+    const { text } = await readEditorState(path, { defaultText: "{}" });
+    const config = JSON.parse(text);
+    return isJsonObject(config) ? (parseArtOrigin(config.artServerUrl) ?? undefined) : undefined;
+  } catch {
+    return undefined;
+  }
 }

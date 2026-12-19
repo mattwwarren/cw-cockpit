@@ -51,11 +51,21 @@ export async function newNote(c) {
 
 /** The one note file, once it holds `text`. */
 export async function savedFile(c, text, dir = notesDir(c)) {
-  await until(`the note to be saved as ${JSON.stringify(text)}`, () => {
-    const [name] = files(dir);
-    return name !== undefined && readFileSync(join(dir, name), "utf8") === text;
-  });
-  return join(dir, files(dir)[0]);
+  const matchingFile = () => {
+    for (const name of files(dir)) {
+      if (!name.endsWith(".md")) continue;
+      try {
+        if (readFileSync(join(dir, name), "utf8") === text) return name;
+      } catch {
+        // An atomic save may replace a file between listing and reading it.
+      }
+    }
+    return undefined;
+  };
+  await until(`the note to be saved as ${JSON.stringify(text)}`, () => matchingFile() !== undefined);
+  const name = matchingFile();
+  if (!name) throw new Error(`the note ${JSON.stringify(text)} disappeared after it was saved`);
+  return join(dir, name);
 }
 
 /** Leaves the editor and comes back, which re-reads the file when there is nothing unsaved. */

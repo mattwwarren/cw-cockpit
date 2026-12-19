@@ -20,10 +20,16 @@ after(async () => {
 /** The terminal's cell width and the cell width Monaspace would give at the terminal size. */
 const cell = () =>
   c.page.evaluate((advance) => {
-    const probe = document.querySelector(".tabview.active .xterm-char-measure-element");
+    const rows = document.querySelector(".tabview.active .xterm-rows");
+    const probe = rows?.querySelector("div span:not(.xterm-cursor)");
     if (!probe) return null;
+    const text = probe.textContent ?? "";
     const size = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--font-term"));
-    return { cell: probe.getBoundingClientRect().width / (probe.textContent?.length || 1), neon: size * advance };
+    return {
+      cell: probe.getBoundingClientRect().width / text.length,
+      neon: size * advance,
+      family: rows ? getComputedStyle(rows).fontFamily : "",
+    };
   }, NEON_ADVANCE_EM);
 
 test("a face that arrives late is measured again by a terminal opened before it", async () => {

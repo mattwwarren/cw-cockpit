@@ -121,7 +121,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `launch-inputs.js`: the shared modal that collects typed values for launcher argument templates.
   - `confirm.js`: a yes/no question in the same modal (`confirmDialog`), the safe answer focused.
 - `public/features/` one concern per file. May import lib, core and other features.
-  - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
+  - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; uses WebGL when available and falls back to the DOM renderer if initialization or the GPU context fails; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
     functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder),

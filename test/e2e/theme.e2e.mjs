@@ -12,6 +12,7 @@
 //  - Where Electron cannot see a dark desktop (Linux without a portal) but the desktop settings say
 //    dark, "system" is dark.
 //  - Both explicit themes pass the axe scan, with the editor's Theme field open.
+//  - In both themes the layer behind the terminal's padding is the terminal background.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

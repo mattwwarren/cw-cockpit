@@ -13,9 +13,14 @@ let mode = DEFAULT_KEEP_AWAKE;
 /** What main was last told: a reload starts from nothing held, so this starts false too. */
 let held = false;
 
+/**
+ * Tells main whether to hold. A change is sent once; a hold is sent again on every call (main's side is
+ * idempotent), so a hold main dropped without the page knowing, such as on a navigation the page did
+ * not see, is asserted again at the next poll instead of staying lost.
+ */
 export function syncKeepAwake() {
   const hold = shouldHoldAwake(mode, state);
-  if (hold === held) return;
+  if (!hold && !held) return;
   held = hold;
   window.CockpitDesktop?.setKeepAwake(hold);
 }

@@ -175,7 +175,7 @@ for (const [value, detail] of [
   ["Space", "unsupported key"],
   [" ", "unsupported key"],
   ["Control+Shift+1", NO_SHIFT],
-  ...["'", "`", "[", "]", "\\"].map((key) => [`Control+Shift+${key}`, NO_SHIFT]),
+  ...["'", "`", "[", "]", "\\", "Plus"].map((key) => [`Control+Shift+${key}`, NO_SHIFT]),
 ]) {
   test(`grammar: ${JSON.stringify(value)} is not a valid key combination`, () => {
     const reason = `is not a valid key combination: ${detail}`;

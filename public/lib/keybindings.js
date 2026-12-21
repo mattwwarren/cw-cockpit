@@ -52,8 +52,8 @@ const KEY_NAMES = new Map([
   ["arrowright", "Right"],
 ]);
 
-// Shift changes the character these report and eventKey does not undo it, so the chord never matches.
-const DEAD_WITH_SHIFT = /^[0-9'`[\]\\]$/;
+// Shift changes what these keys report: the chord never matches, or (main-row +) runs zoom-in instead.
+const DEAD_WITH_SHIFT = /^[0-9+'`[\]\\]$/;
 
 /** @param {string} detail @returns {AcceleratorProblem} */
 const invalid = (detail) => ({

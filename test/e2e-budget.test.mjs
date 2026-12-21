@@ -258,6 +258,42 @@ test("check-e2e-budget: GITHUB_ACTIONS=true uses the actions entry", () => {
   assert.match(r.stdout, /e2e time budget \(actions\)/);
 });
 
+/** A repo whose merge base holds `atBase` (null: no budget there) and whose working tree holds `now`. */
+function ratcheted(name, atBase, now) {
+  const files = { "test/e2e/axe-allowlist.json": [] };
+  const dir = repo(name, atBase === null ? files : { ...files, [BUDGET_FILE]: atBase });
+  if (now === null) rmSync(join(dir, BUDGET_FILE), { force: true });
+  else write(dir, BUDGET_FILE, now);
+  return runScript(dir, "check-ratchets.mjs");
+}
+
+test("check-ratchets: a raised e2e budget fails", () => {
+  const r = ratcheted("raised", { local: entry(1000) }, { local: entry(2000) });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /scripts\/e2e-budget\.json local\.total_ms: ratchet raised from 1000 to 2000/);
+});
+
+test("check-ratchets: a lowered e2e budget passes, and so does the first one", () => {
+  const lowered = ratcheted("lowered", { local: entry(1000) }, { local: entry(900) });
+  assert.equal(lowered.status, 0, lowered.stderr);
+  assert.match(lowered.stdout, /scripts\/e2e-budget\.json OK/);
+  const first = ratcheted("first", null, { local: entry(900) });
+  assert.equal(first.status, 0, first.stderr);
+});
+
+test("check-ratchets: a missing or malformed budget exits 2", () => {
+  /** @type {Record<string, [ReturnType<typeof runScript>, RegExp]>} */
+  const cases = {
+    missing: [ratcheted("missing", { local: entry(1) }, null), /cannot read scripts\/e2e-budget\.json/],
+    malformed: [ratcheted("bad-head", { local: entry(1) }, {}), /scripts\/e2e-budget\.json: missing entry "local"/],
+    "malformed base": [ratcheted("bad-base", {}, { local: entry(1) }), /at the merge base: missing entry "local"/],
+  };
+  for (const [name, [r, message]] of Object.entries(cases)) {
+    assert.equal(r.status, 2, `${name}: ${r.stderr}`);
+    assert.match(r.stderr, message, name);
+  }
+});
+
 // ---- the reporter, under a real `node --test` ----
 
 function runReporter(name, files) {

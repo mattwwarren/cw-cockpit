@@ -35,6 +35,10 @@ const seen = (/** @type {Cockpit} */ c) =>
       const surface = document.querySelector(".tabview.active .xterm");
       return surface ? getComputedStyle(surface).backgroundColor : "";
     })(),
+    viewport: (() => {
+      const layer = document.querySelector(".tabview.active .xterm-viewport");
+      return layer ? getComputedStyle(layer).backgroundColor : "";
+    })(),
     attr: document.documentElement.dataset.theme ?? null,
     scheme: getComputedStyle(document.documentElement).colorScheme,
     mediaDark: matchMedia("(prefers-color-scheme: dark)").matches,
@@ -102,6 +106,7 @@ test("dark overrides a light system, light overrides a dark system, and system f
 
     await c.page.keyboard.press("Control+1");
     await until("the terminal is dark", async () => (await seen(c)).term === DARK.term);
+    assert.equal((await seen(c)).viewport, DARK.term);
     await assertAccessible(c.page, "theme-dark-forced");
     await c.shot("dark-over-light-system-terminal");
   } finally {
@@ -116,6 +121,7 @@ test("dark overrides a light system, light overrides a dark system, and system f
       const s = await seen(light);
       return s.page === LIGHT.page && s.term === LIGHT.term && s.attr === "light" && s.scheme === "light";
     });
+    assert.equal((await seen(light)).viewport, LIGHT.term);
     assert.equal(await nativeSource(light), "light");
     await assertAccessible(light.page, "theme-light-forced");
     await light.shot("light-over-dark-system");
@@ -135,6 +141,7 @@ test("dark overrides a light system, light overrides a dark system, and system f
         const s = await seen(system);
         return s.page === want.page && s.term === want.term && s.attr === null;
       });
+      assert.equal((await seen(system)).viewport, want.term);
     }
     assert.equal(await nativeSource(system), "system");
   } finally {
@@ -147,6 +154,7 @@ test("choosing a theme in the editor re-themes the page, the terminal, the board
   try {
     await c.page.emulateMedia({ colorScheme: "light" });
     await openShell(c, "alpha");
+    assert.equal((await seen(c)).viewport, LIGHT.term);
     const file = writeWorkspaceFile(c, "alpha/notes.md", "# Release notes\n");
     await openPreviewPage(c, file);
     await untilFrameShows(c, "Release notes");
@@ -173,6 +181,7 @@ test("choosing a theme in the editor re-themes the page, the terminal, the board
 
     await c.page.locator("#tabs .tab", { hasText: "alpha" }).first().click();
     await until("the terminal re-themed", async () => (await seen(c)).term === DARK.term);
+    assert.equal((await seen(c)).viewport, DARK.term);
     await c.page.locator("#tabs .tab").filter({ hasText: "notes.md" }).first().click();
     await until("the preview is dark", async () => (await previewSeen(c)).scheme === "dark");
     assert.equal(await previewFrame(c).locator("h1").textContent(), "Release notes");

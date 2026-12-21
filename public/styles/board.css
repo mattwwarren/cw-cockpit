@@ -52,7 +52,7 @@
 .board-row[aria-expanded="true"] {
   background: var(--panel);
 }
-.board-row:focus,
+.board-row:focus-visible,
 .squad-board h2:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -148,6 +148,18 @@
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+/* A script moves focus to the pane title on tab activation and to a row when its neighbour goes away.
+   Chromium decides :focus-visible for that by its own guess (see core/input-modality.js), so the ring
+   follows the last real input instead: shown after any key, never after a mouse or touch gesture. */
+:root[data-input="keyboard"] .squad-board h2:focus,
+:root[data-input="keyboard"] .squad-board .board-row:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+:root[data-input="pointer"] .squad-board h2:focus-visible,
+:root[data-input="pointer"] .squad-board .board-row:focus-visible {
+  outline: none;
 }
 .board-session-action:focus-visible {
   outline: 2px solid var(--accent);

@@ -193,7 +193,9 @@ const ELECTRON_DIR = "/opt/cw/node_modules/electron";
 const BINARY_ABSENT = { [`${ELECTRON_DIR}/path.txt`]: "electron" };
 const BOTH_MISSING_STATES = [{}, BINARY_ABSENT];
 const mustNotRun = () => assert.fail("npm must not be probed");
-const npmSays = (stdout, extra = {}) => () => ({ status: 0, stdout, missing: false, ...extra });
+const npmSays =
+  (stdout, extra = {}) =>
+  () => ({ status: 0, stdout, missing: false, ...extra });
 
 test("electron check: finds the binary the way Electron's installer lays it out, without loading electron", () => {
   const dir = "/opt/cw/node_modules/electron";
@@ -228,6 +230,9 @@ test("electron check: a missing binary is fatal and says how to get it, naming t
   assert.equal(noBinary.level, "fatal");
   assert.match(noBinary.message, /binary missing at \/opt\/cw\/node_modules\/electron\/dist\/electron/);
   assertDefaultHint(noBinary.message);
+  // the two leads join the hint differently
+  assert.match(noPathTxt.message, /has none; a `cw-cockpit` launch/);
+  assert.match(noBinary.message, /dist\/electron\. A `cw-cockpit` launch/);
 });
 
 test("electron check: ignore-scripts is mentioned when npm says it is set", () => {
@@ -271,16 +276,16 @@ test("electron check: an npm warning on stderr does not hide that ignore-scripts
 
 test("electron check: the opt-out and override variables change the advice and never probe npm", () => {
   const cases = [
-    [
-      { CW_COCKPIT_NO_AUTO_INSTALL: "1" },
-      /CW_COCKPIT_NO_AUTO_INSTALL is set, so a launch will not download it; fetch it with: node \/opt\/cw/,
-    ],
-    [
-      { ELECTRON_OVERRIDE_DIST_PATH: "/custom/dist" },
-      /ELECTRON_OVERRIDE_DIST_PATH is set, so nothing is downloaded: put the binary there, or unset it/,
-    ],
+    {
+      env: { CW_COCKPIT_NO_AUTO_INSTALL: "1" },
+      hint: /CW_COCKPIT_NO_AUTO_INSTALL is set, so a launch will not download it; fetch it with: node \/opt\/cw/,
+    },
+    {
+      env: { ELECTRON_OVERRIDE_DIST_PATH: "/custom/dist" },
+      hint: /ELECTRON_OVERRIDE_DIST_PATH is set, so nothing is downloaded: put the binary there, or unset it/,
+    },
   ];
-  for (const [env, hint] of cases) {
+  for (const { env, hint } of cases) {
     const found = checkElectron({ ...fakeElectronPkg({}), env, run: mustNotRun });
     assert.match(found.message, hint);
     assert.doesNotMatch(found.message, /downloads it/);

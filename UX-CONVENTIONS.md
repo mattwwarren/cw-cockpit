@@ -124,6 +124,12 @@ Panes:
 - Terminals draw in the configured font and text size (config.json `appearance`); a saved change
   reaches every open terminal at once, background tabs included, and refits it, with no reload
   (`test/e2e/appearance.e2e.mjs`).
+- The colour theme is config.json `appearance.theme`: "system" (default, follows the operating system),
+  "light" or "dark". An explicit theme wins over the system's preference everywhere at once: the interface,
+  terminals, the Squad board and file previews, and in the desktop app the window itself
+  (`nativeTheme`); saving it from the editor's General item (Theme) re-themes all of them with no reload
+  (`test/e2e/theme.e2e.mjs`). On Linux, "system" also asks the desktop settings (`gsettings`) when Electron
+  reports light, because Electron sees no dark preference on a desktop without xdg-desktop-portal.
 - A work terminal whose session ended with its tmux server (a reboot, or a shutdown that stopped
   tmux first) is never closed for it. Its pane stays, and after a restart the saved layout brings it
   back, with a banner: "This Claude session ended with its terminal (a restart?). Resume the
@@ -201,7 +207,7 @@ ARIA tree (no arrow-key navigation), so it is not marked up as one.
 Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
 - A list on the left and the selected item's form on the right; below 720 px they stack
   (list first, then the form with a Back button). A General item at the top of the list holds
-  the workspace root, the default launcher, and (launchers only) the Font and Terminal text size
+  the workspace root, the default launcher, and (launchers only) the Theme, Font and Terminal text size
   (`test/e2e/appearance.e2e.mjs`).
 - General in Launchers also holds the optional Art server URL. Its hint explains that
   changes apply after a restart and that `COCKPIT_ART_URL` takes precedence. Clearing

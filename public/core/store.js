@@ -1,6 +1,7 @@
 // Every localStorage key the page uses, in one place.
 export const KEYS = {
   layout: "cockpit.layout.v1",
+  theme: "cockpit.theme",
   tabGroupsCollapsed: "cockpit.tabgroups.collapsed",
   treeCollapsed: "cockpit.tree.collapsed",
   servers: "cockpit.servers",

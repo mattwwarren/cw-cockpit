@@ -176,6 +176,24 @@ Not covered: Monaspace's ligatures and "texture healing" come from the `calt` fe
 does not apply across cells, so they show in the page's own text (the tree, the "Will run:" line)
 but not in the terminal. The font has no braille glyphs; those come from the fallback stack.
 
+## Theme
+
+The cockpit is light or dark. Set `appearance.theme` in `config.json`, or **Theme** in the launcher
+editor's **General** item:
+
+```json
+"appearance": { "theme": "dark" }
+```
+
+- **"system"** (the default) follows the operating system's light/dark setting.
+- **"light"** or **"dark"** overrides it everywhere at once: the interface, terminals, the Squad
+  board, file previews and, in the desktop app, the window itself. Saving applies it with no reload.
+
+On Linux, Electron sees the system preference only through the xdg-desktop-portal (or GTK). On a
+desktop without one (XFCE or i3, say) it reports light even when the desktop is dark, so with
+**"system"** the desktop app also asks `gsettings` (`org.gnome.desktop.interface` `color-scheme`, else a
+GTK theme whose name contains "dark"). If that is not available either, choose **"dark"** here.
+
 ## The desktop window
 
 An Electron window that runs its own loopback server on a **stable port** (24821; `COCKPIT_DESKTOP_PORT` overrides it, `COCKPIT_DESKTOP_PORT=0` picks any free port for a fresh origin as tests do, and a taken port falls back to any free one). The port matters: browser storage is keyed by origin, so a random port per launch would lose the saved pane layout on every restart. Same code on Linux and macOS. The window can only show its own origin; external

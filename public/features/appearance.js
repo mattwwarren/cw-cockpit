@@ -1,15 +1,17 @@
 // Applies the configured appearance (config.json `appearance`, served with the launchers) to the page:
-// the font of the fixed-width text and every terminal, and the terminal text size. The values go to
+// the theme (theme.js), the font of the fixed-width text and every terminal, and the terminal text size. The values go to
 // the root as custom properties (the only inline style allowed); open terminals take them and refit.
 // Called on every launcher refresh, so it does nothing when nothing changed.
 import { state } from "../core/state.js";
 import { fontStack, termSize } from "../lib/appearance.js";
+import { applyTheme } from "./theme.js";
 
 const root = document.documentElement;
 let applied = "";
 
-/** @param {{ fontFamily?: string | null, fontSize?: number | null } | undefined} appearance */
+/** @param {{ fontFamily?: string | null, fontSize?: number | null, theme?: string } | undefined} appearance */
 export function applyAppearance(appearance) {
+  applyTheme(appearance?.theme);
   const key = JSON.stringify([appearance?.fontFamily ?? null, appearance?.fontSize ?? null]);
   if (key === applied) return;
   applied = key;

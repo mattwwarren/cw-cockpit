@@ -19,6 +19,10 @@ contextBridge.exposeInMainWorld("CockpitDesktop", {
   closeReply(id, state) {
     ipcRenderer.send("cockpit:close-reply", id, state);
   },
+  // The configured theme ("system" | "light" | "dark"): main sets nativeTheme to match.
+  setTheme(theme) {
+    ipcRenderer.send("cockpit:theme", theme);
+  },
   // cb({ maximized }) on every maximize/unmaximize and once when the page has loaded.
   onWindowState(cb) {
     ipcRenderer.on("cockpit:window-state", (_event, state) => cb({ maximized: state?.maximized === true }));

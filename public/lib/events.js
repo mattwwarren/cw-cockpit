@@ -8,6 +8,8 @@ export const SERVER_CONFIG_SAVED_EVENT = "cockpit:server-config-saved";
 export const DESKTOP_ACTION_EVENT = "cockpit:desktop-action";
 /** A path was Ctrl-clicked in a terminal: `detail` is `{ path, source }` (the clicked pane). */
 export const PREVIEW_OPEN_EVENT = "cockpit:preview-open";
+/** The theme was applied or changed (features/theme.js); the root's `data-theme` holds the explicit choice. */
+export const THEME_CHANGE_EVENT = "cockpit:theme-change";
 /** An ended terminal's banner was pressed: `detail` is `{ pane }` (features/resume.js resumes it). */
 export const RESUME_REQUEST_EVENT = "cockpit:resume-request";
 /** A terminal poll succeeded and `state.terminals` / `state.ended` are fresh. */

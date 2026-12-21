@@ -9,8 +9,9 @@
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
 import { desktopMenu } from "./desktop-menu.mjs";
+import { registerDesktopTheme } from "./desktop-theme.mjs";
 import { createExitGuard } from "./exit-guard.mjs";
 import { isOwnOrigin, isWebUrl, onFromPage } from "./ipc.mjs";
 import { createMainActions } from "./main-actions.mjs";
@@ -81,6 +82,7 @@ async function main() {
     },
   });
   registerWindowControls({ ipcMain, win, origin });
+  registerDesktopTheme({ ipcMain, win, origin, nativeTheme });
   app.setName("cw cockpit");
   // Quit, restart and every way of closing the window wait for the page to agree (unsaved editor changes).
   const exitGuard = createExitGuard({ ipcMain, win, origin, forceExit: () => app.exit(0) });

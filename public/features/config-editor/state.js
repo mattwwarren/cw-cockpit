@@ -246,7 +246,7 @@ export function createEditorState(modeName) {
       s.notice = "";
       edited(true);
     },
-    /** One appearance value (launchers only). @param {"fontFamily" | "fontSize"} key @param {string} text */
+    /** One appearance value (launchers only). @param {import("../../lib/appearance.js").AppearanceKey} key @param {string} text */
     setAppearance(key, text) {
       setAppearance(s.doc, key, text);
       edited();

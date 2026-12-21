@@ -45,6 +45,8 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `scope:"main"` shortcut actions: quit, restart, zoom, paste...), `desktop-menu.mjs`
     (the native menu), `window-controls.mjs` (the app-drawn minimize / maximize / close
     buttons' IPC and the window-state push), `ipc.mjs` (the page -> main door),
+    `desktop-theme.mjs` (the page's theme choice -> `nativeTheme.themeSource`, plus the Linux
+    `gsettings` fallback for a desktop Electron cannot see is dark; injectable runner),
     `exit-guard.mjs` (quit, restart and every window close first ask the page about unsaved
     config-editor changes, with a timeout so a wedged page cannot stop Ctrl+Q) and
     `desktop-preload.cjs` (the `window.CockpitDesktop` bridge).
@@ -144,8 +146,11 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - Sources and panels: `polling.js` (the three polls), `rail.js` (cw and Claude list),
     `tree.js` (workspace tree), `servers.js` (Servers drawer), `keybar.js` (phone key bar).
   - Launching: `launch.js` (start sessions, split with a new one), `menu.js` (the launcher menu).
-  - Appearance: `appearance.js` applies the configured font and terminal size as the `--font-mono` /
-    `--font-term` custom properties on the root and to open terminals. `lib/appearance.js` holds the
+  - Appearance: `theme.js` applies `appearance.theme` as the root's `data-theme` (absent for "system"),
+    tells the desktop shell, re-colours open terminals (`core/term-theme.js` reads the `--term-*` tokens) and
+    announces `THEME_CHANGE_EVENT` (previews and the board follow; the board has its own observer).
+    `appearance.js` applies the configured font and terminal size as the `--font-mono` /
+    `--font-term` custom properties on the root and to open terminals, and hands the theme to `theme.js`. `lib/appearance.js` holds the
     shared rules (font name, size range), the editor's problems and the CSS values; the server's
     `appearance.mjs` (the block for `/api/launchers`) and the editor's validator use it too.
   - Desktop: `exit-request.js` (answers main's "anything unsaved?" question before the app leaves),

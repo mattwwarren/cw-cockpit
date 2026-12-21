@@ -104,3 +104,10 @@ test("a custom registered renderer's output is sanitized too", () => {
   assert.match(doc, /<p>ok<\/p>/);
   assert.doesNotMatch(doc.slice(doc.indexOf("</head>")), /script|alert|onclick/);
 });
+
+test("buildDocument's colour scheme follows the page's data-theme, and the system's without one", () => {
+  const doc = buildDocument("<p>x</p>");
+  assert.match(doc, /<meta name="color-scheme" content="light dark">/);
+  assert.match(doc, /:root\[data-theme=light\]\{color-scheme:light\}/);
+  assert.match(doc, /:root\[data-theme=dark\]\{color-scheme:dark\}/);
+});

@@ -46,7 +46,8 @@ export function makeTempHome(/** @type {Record<string, any>} */ opts) {
   // both with commands that fail, so a run (and its screenshots) never shows or touches them.
   const stubs = join(dir, "stub-bin");
   mkdirSync(stubs);
-  for (const tool of ["claude", "cw"]) {
+  // gsettings too: the desktop theme fallback (desktop-theme.mjs) must not read the operator's desktop.
+  for (const tool of ["claude", "cw", "gsettings"]) {
     writeFileSync(
       join(stubs, tool),
       `#!/bin/sh\necho "${tool}: unavailable in the hermetic e2e harness" >&2\nexit 127\n`,

@@ -88,7 +88,7 @@
     },
     "appearance": {
       "title": "Appearance",
-      "description": "How the cockpit draws its text. Changes apply as soon as they are saved.",
+      "description": "How the cockpit draws itself: its text and its colours. Changes apply as soon as they are saved.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -104,6 +104,13 @@
           "type": "integer",
           "minimum": 10,
           "maximum": 28
+        },
+        "theme": {
+          "title": "Theme",
+          "description": "Light or dark colours for the whole app: interface, Squad board, terminals and previews. \"system\" (the default) follows the operating system; \"light\" or \"dark\" overrides it, for example where the system setting is not detected.",
+          "type": "string",
+          "enum": ["system", "light", "dark"],
+          "default": "system"
         }
       }
     }

@@ -6,11 +6,16 @@
 
 import { isObject } from "./values.js";
 
-/** @typedef {"fontFamily" | "fontSize"} AppearanceKey */
-/** @typedef {{ fontFamily: string | null, fontSize: number | null }} Appearance */
+/** @typedef {"fontFamily" | "fontSize" | "theme"} AppearanceKey */
+/** @typedef {"system" | "light" | "dark"} Theme */
+/** @typedef {{ fontFamily: string | null, fontSize: number | null, theme: Theme }} Appearance */
 
 /** @type {readonly AppearanceKey[]} */
-export const APPEARANCE_KEYS = ["fontFamily", "fontSize"];
+export const APPEARANCE_KEYS = ["fontFamily", "fontSize", "theme"];
+// "system" follows the operating system's light/dark preference; the others override it.
+/** @type {readonly Theme[]} */
+export const THEMES = ["system", "light", "dark"];
+export const DEFAULT_THEME = "system";
 // A plain font name only (letters, digits, space, . _ -): it is quoted into CSS, so no quote,
 // backslash, semicolon or brace can ever reach the stylesheet.
 export const FONT_FAMILY_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
@@ -23,12 +28,16 @@ export const isFontFamily = (value) => typeof value === "string" && FONT_FAMILY_
 export const isFontSize = (value) =>
   typeof value === "number" && Number.isInteger(value) && value >= FONT_SIZE_MIN && value <= FONT_SIZE_MAX;
 
+/** @param {unknown} value @returns {value is Theme} */
+export const isTheme = (value) => typeof value === "string" && THEMES.includes(/** @type {Theme} */ (value));
+
 /** The usable values of a block; anything not usable is null (the default). @param {unknown} raw @returns {Appearance} */
 export function cleanAppearance(raw) {
   const block = isObject(raw) ? raw : {};
   return {
     fontFamily: isFontFamily(block.fontFamily) ? block.fontFamily : null,
     fontSize: isFontSize(block.fontSize) ? block.fontSize : null,
+    theme: isTheme(block.theme) ? block.theme : DEFAULT_THEME,
   };
 }
 
@@ -39,7 +48,7 @@ export function cleanAppearance(raw) {
  */
 export function appearanceProblems(raw) {
   if (raw === undefined) return [];
-  if (!isObject(raw)) return ["appearance: must be an object with fontFamily and fontSize"];
+  if (!isObject(raw)) return ["appearance: must be an object with fontFamily, fontSize and theme"];
   /** @type {string[]} */
   const problems = [];
   for (const key of Object.keys(raw)) {
@@ -50,6 +59,7 @@ export function appearanceProblems(raw) {
     problems.push("appearance.fontFamily: use the font's plain name: letters, digits, spaces, “.”, “_” and “-”");
   if (raw.fontSize !== undefined && !isFontSize(raw.fontSize))
     problems.push(`appearance.fontSize: a whole number of pixels from ${FONT_SIZE_MIN} to ${FONT_SIZE_MAX}`);
+  if (raw.theme !== undefined && !isTheme(raw.theme)) problems.push(`appearance.theme: one of ${THEMES.join(", ")}`);
   return problems;
 }
 

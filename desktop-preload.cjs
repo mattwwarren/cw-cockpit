@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld("CockpitDesktop", {
   setTheme(theme) {
     ipcRenderer.send("cockpit:theme", theme);
   },
+  // Whether the page wants the computer kept awake (power.keepAwake): main holds the power-save blocker.
+  setKeepAwake(hold) {
+    ipcRenderer.send("cockpit:keep-awake", hold);
+  },
   // cb({ maximized }) on every maximize/unmaximize and once when the page has loaded.
   onWindowState(cb) {
     ipcRenderer.on("cockpit:window-state", (_event, state) => cb({ maximized: state?.maximized === true }));

@@ -52,7 +52,8 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     buttons' IPC and the window-state push), `ipc.mjs` (the page -> main door),
     `desktop-theme.mjs` (the page's theme choice -> `nativeTheme.themeSource`, plus the Linux
     `gsettings` fallback for a desktop Electron cannot see is dark; injectable runner),
-    `exit-guard.mjs` (quit, restart and every window close first ask the page about unsaved
+    `desktop-power.mjs` (the page's keep-awake decision -> one power-save blocker, released when
+    the page goes away), `exit-guard.mjs` (quit, restart and every window close first ask the page about unsaved
     config-editor changes, with a timeout so a wedged page cannot stop Ctrl+Q) and
     `desktop-preload.cjs` (the `window.CockpitDesktop` bridge).
     `main-actions.mjs` and `desktop-menu.mjs` import `public/lib/shortcuts.js`, so

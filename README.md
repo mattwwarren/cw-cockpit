@@ -194,6 +194,25 @@ desktop without one (XFCE or i3, say) it reports light even when the desktop is 
 **"system"** the desktop app also asks `gsettings` (`org.gnome.desktop.interface` `color-scheme`, else a
 GTK theme whose name contains "dark"). If that is not available either, choose **"dark"** here.
 
+## Keeping the computer awake
+
+The desktop app can hold off sleep. Set `power.keepAwake` in `config.json`, or **Keep awake** in the
+launcher editor's **General** item:
+
+```json
+"power": { "keepAwake": "while-working" }
+```
+
+- **"off"** (the default) leaves your power settings alone.
+- **"while-working"** keeps the display and the computer awake while at least one agent session is
+  working (a session `claude agents` reports as working or busy), and lets go as soon as none is.
+  A poll that fails holds nothing until the next good one.
+- **"always"** keeps them awake for as long as the window is open.
+
+Saving applies it with no reload. The hold is one Electron power-save blocker
+(`prevent-display-sleep`); a reload, a renderer crash or closing the window releases it. The browser
+version never holds anything: only the desktop shell can.
+
 ## The desktop window
 
 An Electron window that runs its own loopback server on a **stable port** (24821; `COCKPIT_DESKTOP_PORT` overrides it, `COCKPIT_DESKTOP_PORT=0` picks any free port for a fresh origin as tests do, and a taken port falls back to any free one). The port matters: browser storage is keyed by origin, so a random port per launch would lose the saved pane layout on every restart. Same code on Linux and macOS. The window can only show its own origin; external
@@ -401,6 +420,7 @@ step. Settings the schema marks `x-advanced` sit in a collapsed **Advanced** gro
 - `root` (default `~/workspace`), `notesDir` (`notes/scratch`): no environment override.
 - `artServerUrl` (no downloads): `COCKPIT_ART_URL`, even when empty or invalid.
 - `appearance.theme` (`system`), `appearance.fontFamily` (the bundled font), `appearance.fontSize` (15): none.
+- `power.keepAwake` (`off`): none.
 - `cwFeedIntervalSeconds` (Advanced; 20, from 5 to 3600): `COCKPIT_CW_INTERVAL_S`.
 - `cwTickSeconds` (Advanced; 30, from 1 to 3600): `COCKPIT_CW_TICK_S`.
 

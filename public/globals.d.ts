@@ -13,6 +13,7 @@ interface CockpitDesktopBridge {
   onCloseRequest(cb: (id: number) => void): void;
   closeReply(id: number, state: "clear" | "asking" | "discard" | "keep"): void;
   setTheme(theme: "system" | "light" | "dark"): void;
+  setKeepAwake(hold: boolean): void;
   onWindowState(cb: (state: { maximized: boolean }) => void): void;
 }
 

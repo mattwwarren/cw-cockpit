@@ -135,6 +135,21 @@
         }
       }
     },
+    "power": {
+      "title": "Power",
+      "description": "Whether the desktop app keeps this computer awake. Changes apply as soon as they are saved. The browser version never does.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "keepAwake": {
+          "title": "Keep awake",
+          "description": "\"off\" (the default) leaves your power settings alone. \"while-working\" keeps the display and the computer awake while at least one agent session is working. \"always\" keeps them awake for as long as the cockpit window is open.",
+          "type": "string",
+          "enum": ["off", "while-working", "always"],
+          "default": "off"
+        }
+      }
+    },
     "cwFeedIntervalSeconds": {
       "title": "cw feed poll interval (seconds)",
       "description": "How often Cockpit asks cw for the session and queue state while a page is watching, from 5 to 3600 seconds. Restart Cockpit after saving. COCKPIT_CW_INTERVAL_S takes precedence.",

@@ -11,6 +11,7 @@ import { initBoard } from "./features/board.js";
 import { initDesktopActions } from "./features/desktop-actions.js";
 import { initDesktopChrome } from "./features/desktop-chrome.js";
 import { initExitRequest } from "./features/exit-request.js";
+import { initKeepAwake } from "./features/keep-awake.js";
 import { initKeybar } from "./features/keybar.js";
 import { initKeyboard } from "./features/keyboard.js";
 import { initMenu } from "./features/menu.js";
@@ -30,6 +31,7 @@ import { initTree } from "./features/tree.js";
 
 initDesktopChrome();
 initTheme();
+initKeepAwake();
 
 // Before any pane exists: xterm measures its cell from the font it finds at that moment.
 await loadMonoFont();

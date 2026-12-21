@@ -133,6 +133,7 @@ test("budget: unknown entry, missing local, missing field and extra field are in
     [{ local: { ...entry(1), measured_on: { ...MEASURED_ON, hostname: "x" } } }, /measured_on: must have exactly/],
     [{ local: { ...entry(1), measured_on: { ...MEASURED_ON, cores: "4" } } }, /cores must be a positive integer/],
     [{ local: { ...entry(1), measured_on: { ...MEASURED_ON, cpu: "" } } }, /cpu must be a non-empty string/],
+    [{ local: { ...entry(1), measured_on: { ...MEASURED_ON, node: 24 } } }, /node must be a non-empty string/],
     [{ local: entry(0) }, /total_ms must be a positive integer/],
     [{ local: entry(1.5) }, /total_ms must be a positive integer/],
     [{ local: entry(1, -1) }, /tolerance_pct must be a non-negative integer/],
@@ -206,7 +207,7 @@ const runScript = (dir, script, extra = {}) =>
  * @param {{ budget?: any, timing?: object }} [overrides]
  */
 function judged(name, total_ms, { budget = { local: entry(1000) }, timing = {} } = {}) {
-  const dir = repo(name, { [A]: "", [B]: "", [BUDGET_FILE]: budget });
+  const dir = repo(name, { [A]: "", [B]: "", "test/e2e/helper.mjs": "", [BUDGET_FILE]: budget });
   const files = [A, B].map((file) => ({ file, ms: 1, launches: 1 }));
   write(dir, TIMING_FILE, { total_ms, success: true, measured_on: MEASURED_ON, files, ...timing });
   return dir;
@@ -296,9 +297,9 @@ test("check-ratchets: a missing or malformed budget exits 2", () => {
 
 // ---- the reporter, under a real `node --test` ----
 
-function runReporter(name, files) {
+function runReporter(name, files, { stale = false } = {}) {
   const dir = repo(name, files);
-  write(dir, TIMING_FILE, "stale");
+  if (stale) write(dir, TIMING_FILE, "stale");
   const reporter = `--test-reporter=${join(dir, "scripts", "e2e-timing-reporter.mjs")}`;
   const r = spawnSync(process.execPath, ["--test", reporter, ...Object.keys(files)], {
     cwd: dir,
@@ -327,6 +328,15 @@ test("reporter: a real node --test run records each file, its launches and the w
   assert.match(r.stdout, /✔ ok/, "spec's own output is kept");
   assert.ok(!r.stdout.includes(LAUNCH_MARKER));
   assert.match(r.stdout, /e2e timing: total [\d.]+s wall \(\d+ ms\), 2 app launches\n$/);
+});
+
+test("reporter: an older run's timing is gone before the first test runs", () => {
+  const looks = `import { existsSync } from "node:fs";
+import { test } from "node:test";
+test("no stale timing", () => { if (existsSync("${TIMING_FILE}")) throw new Error("stale"); });
+`;
+  const { r } = runReporter("reporter-stale", { [A]: looks }, { stale: true });
+  assert.equal(r.status, 0, r.stdout);
 });
 
 test("reporter: a failing file is recorded with success false and the run still exits non-zero", () => {

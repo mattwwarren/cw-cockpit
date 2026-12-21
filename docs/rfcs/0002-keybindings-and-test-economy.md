@@ -33,7 +33,6 @@ Measure first: a per-file timing report and a time budget that may only shrink, 
 ## Phasing
 
 Two delivery sprints. Sprint 1 is waves 0 and 1, sprint 2 is waves 2 and 3. Start independent wave 0 work together and release each dependency only after its owning PR merges.
-
 - Wave 0: K1 shared rules, T1 the frame fix, X1 the audit, X2 timing and budget.
 - Wave 1: K2 schema and server, K3 page dispatch, T2 light-theme assertions, X3 the external tier.
 - Wave 2: K4 main process, K5 editor, X4 execute the audit, X5 parallel e2e, X6 weekly job, X7 the flaky tabs test.
@@ -42,7 +41,6 @@ Two delivery sprints. Sprint 1 is waves 0 and 1, sprint 2 is waves 2 and 3. Star
 ## Resolved decisions
 
 Binding until contradicted by code at ticket hardening. Product direction changes require operator review.
-
 - **D-1 — Audit rule.** Keep a test that pins our assumption at a boundary we do not own, because it fails when the boundary changes. Demote a test that can pass or fail with no line of ours involved. Split a test that mixes both. When unsure, keep and note why.
 - **D-2 — External tier.** Demoted tests live in a separate tier that is not part of the merge gate. It runs weekly as a GitHub Actions scheduled job with manual dispatch, and a failure opens or updates one issue. It is a GitHub job until it is shown to be impossible, because speed and Actions minutes are the point.
 - **D-3 — Speed is measured and ratcheted.** The gate prints per-file e2e timings and holds an e2e time budget that may only shrink. Sharding across runners does not reduce billable minutes. Real savings come from doing less work and from parallelism inside one runner, so those are the levers.

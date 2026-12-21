@@ -211,6 +211,15 @@ test("an accepted override is stored in the registry's own spelling", () => {
   }
 });
 
+test("every named key keeps its canonical spelling", () => {
+  const named = "Plus Tab Enter Escape Backspace Delete Insert Home End PageUp PageDown Up Down Left Right F11";
+  for (const key of [...named.split(" "), ..."AMZ059,.=-/;'`[]\\"]) {
+    const value = `Control+Alt+${key}`;
+    const result = resolveKeybindings({ "new-note": { linux: value } });
+    assert.equal(pick(result, "new-note").keys.linux, value);
+  }
+});
+
 test("a chord without Control or Command is refused, because typing must reach the terminal", () => {
   for (const value of ["k", "1", "Enter", "Shift+K", "Shift+Enter", "Shift+F11", "Delete"]) {
     for (const platform of PLATFORMS) {

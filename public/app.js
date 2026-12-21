@@ -6,6 +6,7 @@
 import { q } from "./core/api.js";
 import { xtermCssLink } from "./core/dom.js";
 import { loadMonoFont } from "./core/fonts.js";
+import { initInputModality } from "./core/input-modality.js";
 import { initBoard } from "./features/board.js";
 import { initDesktopActions } from "./features/desktop-actions.js";
 import { initDesktopChrome } from "./features/desktop-chrome.js";
@@ -47,6 +48,7 @@ initServers();
 initDesktopActions();
 initExitRequest();
 initKeyboard();
+initInputModality();
 initTabOverflow();
 initTabClose();
 initTabRename();

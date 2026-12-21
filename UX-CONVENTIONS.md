@@ -267,6 +267,15 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   activating it again closes the disclosure while keeping focus on the row.
   Closing the board detaches only its view. The final board tab returns focus
   to New Tab. (`test/e2e/board-pane.e2e.mjs`)
+- The board canvas is the main thing on the board: it fills the pane's content width, is 16:9 in a tall pane
+  and the pane's full visible height in a short wide one, with a floor of 12rem in a narrow pane. It never
+  exceeds the visible pane height, so the ticket list and legends sit below it and are reached by scrolling.
+  It repaints when the pane or window resizes and picks map through the resized canvas
+  (`test/e2e/board-size.e2e.mjs`).
+- Focus rings on the board follow the last real input (`data-input` on `<html>`, set by
+  `public/core/input-modality.js`): a key press shows the ring on the pane title and on rows, a mouse or
+  touch gesture never does, even when a script moves focus (tab activation, a row that goes away)
+  (`test/e2e/board-focus.e2e.mjs`).
 - The board retains its place during shared cw updates. Loading, partial,
   stale, disconnected, and empty states use text labels; unavailable facts are
   written as “Unavailable”. The feed status stays visible while scrolling.

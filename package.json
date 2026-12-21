@@ -29,7 +29,7 @@
     "start": "node server.mjs",
     "desktop": "electron .",
     "test": "node --test test/*.test.mjs",
-    "test:e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.mjs"
+    "test:e2e": "node --test --test-concurrency=1 --test-reporter=./scripts/e2e-timing-reporter.mjs test/e2e/*.e2e.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.12.0-beta.336",

@@ -40,7 +40,7 @@ test("save a board art server in General and use it on the next launch", async (
     await assertAccessible(page, "invalid art origin");
     await input.fill(home.url);
     await until("valid origin", () => save.isEnabled());
-    await page.getByText(/Restart Cockpit/).waitFor();
+    await page.getByText(/Restart Cockpit after saving. COCKPIT_ART_URL takes precedence/).waitFor();
     await first.shot("general");
     await assertAccessible(page, "art server setting");
     await input.press("Control+s");

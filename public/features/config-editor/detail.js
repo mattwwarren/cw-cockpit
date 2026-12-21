@@ -5,8 +5,8 @@ import { el } from "../../core/dom.js";
 import { formatArguments, formatCommand, parseArguments } from "../../lib/command-line.js";
 import { displayName } from "../../lib/config-doc.js";
 import { plural } from "../../lib/values.js";
-import { appearanceFields } from "./appearance-fields.js";
-import { advanced, button, errorBlock, field, rowEditor, selectInput, textInput, uid } from "./fields.js";
+import { advanced, button, errorBlock, field, rowEditor, textInput, uid } from "./fields.js";
+import { generalForm } from "./general.js";
 import { GENERAL } from "./state.js";
 
 /**
@@ -25,6 +25,8 @@ export function createDetail(editor, { onBack }) {
   let blockErrors = null;
   /** @type {HTMLDetailsElement | null} */
   let advancedEl = null;
+  /** The settings inside the General form's Advanced group, by path. @type {string[]} */
+  let advancedPaths = [];
   /** @type {() => void} */
   let repaintItem = () => {};
 
@@ -42,58 +44,14 @@ export function createDetail(editor, { onBack }) {
   }
 
   function renderGeneral() {
-    const { doc } = editor.s;
     const { row } = head("General");
     const body = el("div", "ce-detail-body");
     blockErrors = errorBlock();
-    const rootField = field({
-      label: "Workspace root",
-      hint: editor.s.hints.root,
-      control: (id) => textInput({ id, value: doc.root, mono: true, onInput: (v) => editor.setField(doc, "root", v) }),
-    });
-    fields = { root: rootField };
-    body.append(blockErrors.root, rootField.root);
-    if (mode.hasDefault) {
-      const options = doc.items.map((i) => ({ value: i.id, label: displayName(i) }));
-      if (!doc.items.some((i) => i.id === doc.default))
-        options.unshift({ value: doc.default, label: "Choose a launcher…" });
-      const defaultField = field({
-        label: "Default launcher",
-        hint: editor.s.hints.default,
-        control: (id) => selectInput({ id, value: doc.default, options, onChange: (v) => editor.setDefault(v) }),
-      });
-      fields.default = defaultField;
-      body.append(defaultField.root);
-      const notesField = field({
-        label: "Scratch notes folder",
-        hint: editor.s.hints.notesDir,
-        control: (id) =>
-          textInput({
-            id,
-            value: doc.notesDir,
-            placeholder: "notes/scratch",
-            mono: true,
-            onInput: (v) => editor.setField(doc, "notesDir", v),
-          }),
-      });
-      fields.notesDir = notesField;
-      const artField = field({
-        label: "Art server URL",
-        hint: editor.s.hints.artServerUrl,
-        control: (id) =>
-          textInput({
-            id,
-            value: doc.artServerUrl,
-            placeholder: "https://art.example.com",
-            mono: true,
-            onInput: (v) => editor.setField(doc, "artServerUrl", v),
-          }),
-      });
-      fields.artServerUrl = artField;
-      body.append(notesField.root, artField.root);
-      // How the app draws itself (config.json `appearance`): applied when saved.
-      body.append(...appearanceFields(editor, fields));
-    }
+    fields = {};
+    const form = generalForm(editor, fields);
+    advancedEl = form.advancedEl;
+    advancedPaths = form.advancedPaths;
+    body.append(blockErrors.root, ...form.nodes);
     root.replaceChildren(row, body);
   }
 
@@ -317,9 +275,9 @@ export function createDetail(editor, { onBack }) {
     for (const [name, f] of Object.entries(fields)) f.setErrors(mine[name] ?? []);
     const block = selected === GENERAL ? (mine.other ?? []) : (mine.item ?? []);
     blockErrors?.setErrors(block);
-    if (item && advancedEl && !advancedEl.open && ((mine.id?.length ?? 0) > 0 || (mine.env?.length ?? 0) > 0)) {
-      advancedEl.open = true;
-    }
+    // A problem inside Advanced opens it, so it is never hidden.
+    const hidden = item ? ["id", "env"] : advancedPaths;
+    if (advancedEl && !advancedEl.open && hidden.some((name) => (mine[name]?.length ?? 0) > 0)) advancedEl.open = true;
   }
 
   function render() {
@@ -329,6 +287,7 @@ export function createDetail(editor, { onBack }) {
       remembered.clear();
     }
     advancedEl = null;
+    advancedPaths = [];
     repaintItem = () => {};
     const item = editor.selectedItem();
     if (item) renderItem(item);

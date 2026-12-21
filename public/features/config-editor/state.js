@@ -9,7 +9,6 @@ import {
   moveItem,
   removeItem,
   removeUnsupported,
-  setAppearance,
   setItemId,
   setItemLabel,
   toText,
@@ -17,6 +16,7 @@ import {
 } from "../../lib/config-doc.js";
 import { FALLBACK_HINTS } from "../../lib/config-hints.js";
 import { firstProblemTarget, noProblems, placeProblems, withLocalProblems } from "../../lib/config-problems.js";
+import { setSettingText, settingFields, settingsLayout } from "../../lib/config-schema.js";
 
 export const GENERAL = "general";
 
@@ -46,13 +46,13 @@ export function createEditorState(modeName) {
     path: "",
     exists: true,
     /** @type {import("../../lib/config-doc.js").Doc} */
-    doc: { root: "", default: "", items: [], appearance: {}, notesDir: "", artServerUrl: "", extras: {} },
+    doc: { root: "", default: "", items: [], settings: {}, extras: {} },
     /** @type {Map<string, string>} */
     argumentDrafts: new Map(),
     /** @type {Map<string, string>} */
     argumentErrors: new Map(),
     /** @type {import("../../lib/config-doc.js").Doc} */
-    baselineDoc: { root: "", default: "", items: [], appearance: {}, notesDir: "", artServerUrl: "", extras: {} },
+    baselineDoc: { root: "", default: "", items: [], settings: {}, extras: {} },
     baselineText: "",
     forceDirty: false, // an unreadable file was replaced by defaults: saving is meaningful even if nothing was edited
     epoch: 0, // bumped when the document is replaced wholesale (load, Revert)
@@ -70,7 +70,13 @@ export function createEditorState(modeName) {
     saving: false,
     saveError: "",
     offline: "", // why validation could not run
-    hints: FALLBACK_HINTS, // field hint text; replaced by the server's schema descriptions on load
+    hints: FALLBACK_HINTS, // hint text of the hand-written fields; replaced by the server's schema descriptions on load
+    /** @type {import("../../lib/config-schema.js").LayoutEntry[]} */
+    layout: [], // what the schema says General holds, in order (lib/config-schema.js)
+    /** @type {import("../../lib/config-schema.js").SettingField[]} */
+    fields: [], // the generic settings among them
+    /** @type {Record<string, { env: string, value: string }>} */
+    overrides: {}, // settings an environment variable is overriding now, by path (sent by the server)
     justSaved: false,
   };
 
@@ -81,9 +87,18 @@ export function createEditorState(modeName) {
     text() !== s.baselineText;
   /** @returns {import("../../lib/config-doc.js").Item | null} */
   const selectedItem = () => s.doc.items.find((i) => i.key === s.selected) ?? null;
-  const unsupported = () => unsupportedPaths(s.doc, modeName);
+  const unsupported = () => unsupportedPaths(s.doc, modeName, s.fields);
   const recomputeProblems = () => {
-    s.problems = withLocalProblems(placeProblems(s.serverProblems, s.doc, modeName), s.doc, s.argumentErrors);
+    s.problems = withLocalProblems(
+      placeProblems(
+        s.serverProblems,
+        s.doc,
+        modeName,
+        s.fields.map((f) => f.path),
+      ),
+      s.doc,
+      s.argumentErrors,
+    );
   };
 
   /** The document changed in a way that moves problems between items (add, remove, reorder). */
@@ -120,9 +135,12 @@ export function createEditorState(modeName) {
     },
     emit,
 
-    /** Starts editing a loaded document. @param {import("../../lib/config-doc.js").Doc} doc */
-    load(doc, { path, exists, recovery, hints = FALLBACK_HINTS }) {
+    /** Starts editing a loaded document. `schema` and `overrides` are what the server sent with it. @param {import("../../lib/config-doc.js").Doc} doc */
+    load(doc, { path, exists, recovery, hints = FALLBACK_HINTS, schema = null, overrides = {} }) {
       s.doc = doc;
+      s.layout = settingsLayout(schema);
+      s.fields = settingFields(schema);
+      s.overrides = overrides;
       s.argumentDrafts.clear();
       s.argumentErrors.clear();
       s.hints = hints;
@@ -246,9 +264,9 @@ export function createEditorState(modeName) {
       s.notice = "";
       edited(true);
     },
-    /** One appearance value (launchers only). @param {import("../../lib/appearance.js").AppearanceKey} key @param {string} text */
-    setAppearance(key, text) {
-      setAppearance(s.doc, key, text);
+    /** One of the schema's settings, from the text typed or the option chosen. @param {import("../../lib/config-schema.js").SettingField} field @param {string} text */
+    setSetting(field, text) {
+      setSettingText(s.doc, field, text);
       edited();
     },
 
@@ -262,7 +280,7 @@ export function createEditorState(modeName) {
       structural();
     },
     dropUnsupported() {
-      removeUnsupported(s.doc, modeName);
+      removeUnsupported(s.doc, modeName, s.fields);
       s.forceDirty = true;
       structural();
     },

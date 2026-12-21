@@ -68,8 +68,7 @@ const { list: listAgents } = createSystemAgentsReader();
 // All viewers share the demand-driven feed.
 const cwFeed = createFeed({
   run: withValidatedCwSessionIds(runCw),
-  intervalMs: Math.max(5, Number(process.env.COCKPIT_CW_INTERVAL_S ?? 20)) * 1000,
-  ...cwFeedConfig(),
+  ...(await cwFeedConfig(CONFIG_PATH)),
 });
 let cwReadOrdinal = 0;
 /**

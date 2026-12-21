@@ -2,6 +2,7 @@
 // the Advanced disclosure and editable environment-variable rows. Styled by
 // styles/config-editor.css; they know nothing about launchers.
 import { el } from "../../core/dom.js";
+import { envMark } from "./env-mark.js";
 
 let counter = 0;
 /** @param {string} prefix */
@@ -63,10 +64,11 @@ function paintErrors(list, messages) {
 /**
  * A labelled control with optional hint text and a place for validation errors. Errors are tied to
  * the control with aria-describedby and aria-invalid; `setErrors` updates them without rebuilding.
- * @param {{ label: string, hint?: string, control: (id: string) => HTMLElement }} opts
+ * `override`: the environment variable that overrides this setting right now, shown as a marker by the label.
+ * @param {{ label: string, hint?: string, control: (id: string) => HTMLElement, override?: { env: string, value: string } }} opts
  * @returns {{ root: HTMLElement, control: HTMLElement, setErrors: (messages: string[]) => void }}
  */
-export function field({ label, hint, control }) {
+export function field({ label, hint, control, override }) {
   const id = uid("ce-f");
   const root = el("div", "ce-field");
   const labelEl = el("label", "ce-label", label);
@@ -76,7 +78,12 @@ export function field({ label, hint, control }) {
   if (hintEl) hintEl.id = `${id}-hint`;
   const errorsEl = el("ul", "ce-errors");
   errorsEl.id = `${id}-errors`;
-  root.append(labelEl, ...(hintEl ? [hintEl] : []), input, errorsEl);
+  let top = labelEl;
+  if (override) {
+    top = el("div", "ce-labelrow");
+    top.append(labelEl, envMark({ ...override, id: `${id}-env` }));
+  }
+  root.append(top, ...(hintEl ? [hintEl] : []), input, errorsEl);
 
   const describe = (/** @type {boolean} */ invalid) => {
     const ids = [hintEl ? hintEl.id : "", invalid ? errorsEl.id : ""].filter(Boolean);

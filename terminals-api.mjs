@@ -11,6 +11,7 @@ import { commandAvailable, loadConfig, RequestError, resolveInRoot, SESSION_RE }
 import { launcherSummaries } from "./launcher-summaries.mjs";
 import { readNotesDir } from "./notes.mjs";
 import { planResume } from "./resume-plan.mjs";
+import { readRuntimeSettings } from "./runtime-settings.mjs";
 import { PANE_FORMAT, listProcesses as psProcesses, terminalActivity } from "./terminal-activity.mjs";
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
@@ -130,6 +131,7 @@ export function createTerminalsApi({
       shellAccess,
       source: cfg.source,
       appearance,
+      keepAwake: (await readRuntimeSettings(configPath))["power.keepAwake"]?.value,
       notesDir: await readNotesDir(configPath, cfg.root).catch(() => ""),
     });
   }

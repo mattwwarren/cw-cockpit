@@ -145,7 +145,8 @@ test("a setting an environment variable overrides has a keyboard-reachable marke
     assert.equal(await tip.isVisible(), false, "the detail is hidden until asked for");
     const mark = g.dialog.getByRole("button", { name: "Set by the environment variable COCKPIT_CW_INTERVAL_S" });
     // Keyboard: Tab from the field's own control order reaches the marker (it is a button before the input).
-    await g.dialog.getByLabel("Terminal text size", { exact: true }).focus();
+    // The last control of the General item before the Advanced group (the schema's last plain setting).
+    await g.dialog.getByLabel("Keep awake", { exact: true }).focus();
     await c.page.keyboard.press("Tab"); // the Advanced summary
     await c.page.keyboard.press("Tab"); // the first marker in it
     assert.equal(

@@ -10,6 +10,8 @@
     "root": {
       "title": "Workspace root",
       "description": "Absolute path used as the base for server directories. ~/ is expanded to your home directory.",
+      "x-editor-mono": true,
+      "x-editor-placeholder": "",
       "type": "string",
       "minLength": 1,
       "pattern": "^(\\/|~\\/)",

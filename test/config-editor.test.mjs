@@ -24,6 +24,7 @@ import {
   validateConfigText,
 } from "../config-editor.mjs";
 import { CONFIG_KEYS } from "../launcher.mjs";
+import { settingFields } from "../public/lib/config-schema.js";
 import { collectionOf } from "./schema-helpers.mjs";
 
 let tmp;
@@ -39,10 +40,13 @@ const good = (extra = {}) => JSON.stringify({ root: join(home, "workspace"), ...
 const problemsOf = async (text) => (await validateConfigText(text, { home })).problems.join(" | ");
 
 test("launcher editor schema exposes the same config keys the runtime reads", () => {
-  // The editor also validates the settings read separately from normalizeConfig.
+  // normalizeConfig reads root, default and launchers; every other key is a setting the schema describes
+  // to the generic form (test/config-schema.test.mjs makes sure none is left out of the editor).
+  const settingKeys = new Set(settingFields(CONFIG_SCHEMA).map((f) => f.path.split(".")[0]));
+  settingKeys.delete("root");
   assert.deepEqual(
     Object.keys(CONFIG_SCHEMA.properties).sort(),
-    [...CONFIG_KEYS.top, "appearance", "notesDir", "artServerUrl"].sort(),
+    [...new Set([...CONFIG_KEYS.top, ...settingKeys])].sort(),
   );
   const { collection, itemKeys } = collectionOf(CONFIG_SCHEMA, "launchers");
   assert.deepEqual(itemKeys.sort(), [...CONFIG_KEYS.launcher].sort());

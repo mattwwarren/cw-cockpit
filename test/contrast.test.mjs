@@ -21,10 +21,33 @@ function hexTokens(/** @type {string} */ block) {
   return Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{3,6})\b/g)].map((m) => [m[1], m[2]]));
 }
 
-const darkStart = TOKENS.indexOf("prefers-color-scheme: dark");
-assert.ok(darkStart > 0, "tokens.css has a dark-scheme block");
-const light = hexTokens(TOKENS.slice(0, darkStart));
-const dark = { ...light, ...hexTokens(TOKENS.slice(darkStart)) };
+// The dark palette is defined once, as `--dark-<name>` beside the light tokens, and the two dark
+// blocks (system preference, forced theme) switch the live tokens to it.
+const all = hexTokens(TOKENS);
+const light = Object.fromEntries(Object.entries(all).filter(([name]) => !name.startsWith("dark-")));
+const darkOnly = Object.fromEntries(
+  Object.entries(all)
+    .filter(([name]) => name.startsWith("dark-"))
+    .map(([name, hex]) => [name.slice("dark-".length), hex]),
+);
+assert.ok(Object.keys(darkOnly).length > 0, "tokens.css defines the dark palette");
+const dark = { ...light, ...darkOnly };
+
+test("every dark token replaces a light one, and both dark triggers switch the whole palette", () => {
+  for (const name of Object.keys(darkOnly)) assert.ok(name in light, `--dark-${name} has no light counterpart`);
+  const switched = (/** @type {string} */ selector) => {
+    const at = TOKENS.indexOf(selector);
+    assert.ok(at > 0, `tokens.css has ${selector}`);
+    const block = TOKENS.slice(at, TOKENS.indexOf("}", at));
+    return [...block.matchAll(/--([\w-]+):\s*var\(--dark-([\w-]+)\)/g)].map((m) => {
+      assert.equal(m[1], m[2], `--${m[1]} must take --dark-${m[1]}`);
+      return m[1];
+    });
+  };
+  const expected = [...TOKENS.matchAll(/--dark-([\w-]+):/g)].map((m) => /** @type {string} */ (m[1])).sort();
+  assert.deepEqual(switched(':root:not([data-theme="light"]) {').sort(), expected);
+  assert.deepEqual(switched(':root[data-theme="dark"] {').sort(), expected);
+});
 
 /** Relative luminance of `#rgb` / `#rrggbb`. */
 function luminance(/** @type {string} */ hex) {

@@ -10,7 +10,9 @@
       "type": "string",
       "minLength": 1,
       "pattern": "^(\\/|~\\/)",
-      "default": "~/workspace"
+      "default": "~/workspace",
+      "x-editor-mono": true,
+      "x-editor-placeholder": ""
     },
     "default": {
       "title": "Default launcher",
@@ -51,12 +53,22 @@
                 "title": "Command and arguments",
                 "type": "array",
                 "minItems": 1,
-                "items": { "type": "string", "pattern": "^(?!.*\\u0000)(?!.*;$)[\\s\\S]*$" },
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?!.*\\u0000)(?!.*;$)[\\s\\S]*$"
+                },
                 "prefixItems": [
-                  { "type": "string", "minLength": 1, "pattern": "^[^=\\u0000]*[^;=\\u0000]$|^[^;=\\u0000]$" }
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^=\\u0000]*[^;=\\u0000]$|^[^;=\\u0000]$"
+                  }
                 ]
               },
-              { "title": "Login shell", "type": "null" }
+              {
+                "title": "Login shell",
+                "type": "null"
+              }
             ],
             "default": [""]
           },
@@ -64,7 +76,9 @@
             "title": "Environment variables",
             "description": "Optional environment variables. Values may use {{name}} launch prompts.",
             "type": "object",
-            "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+            "propertyNames": {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
             "additionalProperties": {
               "type": "string",
               "pattern": "^(?!.*\\u0000)(?!.*;$)[\\s\\S]*$"
@@ -74,38 +88,72 @@
         }
       }
     },
-    "artServerUrl": {
-      "title": "Art server URL",
-      "description": "Trusted HTTP or HTTPS server for Squad board art. Leave blank to disable downloads. Restart Cockpit after saving. COCKPIT_ART_URL takes precedence.",
-      "type": "string",
-      "minLength": 1
-    },
     "notesDir": {
       "title": "Scratch notes folder",
       "description": "Where scratch notes are saved as .md files. A relative path is under the workspace root; ~/ and absolute paths work too. Leave blank for notes/scratch.",
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "x-editor-mono": true,
+      "x-editor-placeholder": "notes/scratch"
+    },
+    "artServerUrl": {
+      "title": "Art server URL",
+      "description": "Trusted HTTP or HTTPS server for Squad board art. Leave blank to disable downloads. Restart Cockpit after saving. COCKPIT_ART_URL takes precedence.",
+      "type": "string",
+      "minLength": 1,
+      "x-editor-mono": true,
+      "x-editor-placeholder": "https://art.example.com",
+      "x-env": "COCKPIT_ART_URL"
     },
     "appearance": {
       "title": "Appearance",
-      "description": "How the cockpit draws its text. Changes apply as soon as they are saved.",
+      "description": "How the cockpit draws itself: its text and its colours. Changes apply as soon as they are saved.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "theme": {
+          "title": "Theme",
+          "description": "Light or dark colours for the whole app: interface, Squad board, terminals and previews. \"system\" (the default) follows the operating system; \"light\" or \"dark\" overrides it, for example where the system setting is not detected.",
+          "type": "string",
+          "enum": ["system", "light", "dark"],
+          "default": "system"
+        },
         "fontFamily": {
           "title": "Font",
           "description": "The font used wherever the app uses Monaspace Neon (its monospace text and every terminal), by its installed name (for example \"JetBrains Mono\"). Leave blank for the bundled Monaspace Neon, which is also the fallback if this font is not installed. A monospaced font keeps terminals aligned.",
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$",
+          "x-editor-placeholder": "the bundled font"
         },
         "fontSize": {
           "title": "Terminal text size",
           "description": "Terminal text size in pixels (10 to 28). Leave blank for 15.",
           "type": "integer",
           "minimum": 10,
-          "maximum": 28
+          "maximum": 28,
+          "default": 15
         }
       }
+    },
+    "cwFeedIntervalSeconds": {
+      "title": "cw feed poll interval (seconds)",
+      "description": "How often Cockpit asks cw for the session and queue state while a page is watching, from 5 to 3600 seconds. Restart Cockpit after saving. COCKPIT_CW_INTERVAL_S takes precedence.",
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 3600,
+      "default": 20,
+      "x-advanced": true,
+      "x-env": "COCKPIT_CW_INTERVAL_S"
+    },
+    "cwTickSeconds": {
+      "title": "cw scheduler tick (seconds)",
+      "description": "The interval of cw's own scheduler, which the Squad board's waiting rules assume, from 1 to 3600 seconds. Change it only if you run cw on a different tick. Restart Cockpit after saving. COCKPIT_CW_TICK_S takes precedence.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600,
+      "default": 30,
+      "x-advanced": true,
+      "x-env": "COCKPIT_CW_TICK_S"
     }
   }
 }

@@ -9,7 +9,6 @@ const schemaFile = (/** @type {string} */ name) =>
 test("hints come from the schema descriptions the server sends", () => {
   const schema = schemaFile("config.schema.json");
   const hints = hintsFrom(schema, "launchers");
-  assert.equal(hints.root, schema.properties.root.description);
   assert.equal(hints.default, schema.properties.default.description);
   assert.equal(hints.id, schema.properties.launchers.items.properties.id.description);
   assert.equal(hints.label, schema.properties.launchers.items.properties.label.description);

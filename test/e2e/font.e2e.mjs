@@ -72,9 +72,9 @@ test("one face everywhere: every element with text, form controls included, uses
   try {
     await c.page.locator("dialog[open] input").first().waitFor();
     const seen = new Set(await scanFaces("config-editor-font"));
-    // The General item holds the editor's <select> (the default launcher).
+    // The General item holds the editor's <select>s (the default launcher, the theme).
     await c.page.locator("dialog[open]").getByText("General", { exact: true }).click();
-    await c.page.locator("dialog[open] select").waitFor();
+    await c.page.locator("dialog[open] select").first().waitFor();
     for (const tag of await scanFaces("config-editor-general-font")) seen.add(tag);
     // An empty program shows the "Will run:" hint in a <code> without .mono (the UA's monospace).
     const dialog = c.page.locator("dialog[open]");

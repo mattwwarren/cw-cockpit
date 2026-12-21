@@ -11,7 +11,7 @@ import { q } from "../core/api.js";
 import { el, paneButton } from "../core/dom.js";
 import { registerPaneKind } from "../core/pane-kinds.js";
 import { state } from "../core/state.js";
-import { OPEN_FILE_EVENT, PREVIEW_OPEN_EVENT } from "../lib/events.js";
+import { OPEN_FILE_EVENT, PREVIEW_OPEN_EVENT, THEME_CHANGE_EVENT } from "../lib/events.js";
 import { KIND_PREVIEW } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { baseName, dirName } from "../lib/preview-links.js";
@@ -37,6 +37,19 @@ function hideNote(pane) {
 }
 
 /**
+ * The frame's document takes the page's explicit theme as its own `data-theme` (preview-render.mjs sets
+ * its color-scheme from it); with the system theme it follows the system as before.
+ * @param {any} pane
+ */
+function followTheme(pane) {
+  const root = pane.frame.contentDocument?.documentElement;
+  if (!root) return;
+  const theme = document.documentElement.dataset.theme;
+  if (theme) root.dataset.theme = theme;
+  else delete root.dataset.theme;
+}
+
+/**
  * Attaches the per-document wiring. The iframe reloads whenever it is re-parented (a move, a
  * split), so this runs on every `load`, not once. The listeners live in the parent realm, so
  * `window.open` here is not subject to the iframe's sandbox.
@@ -46,6 +59,7 @@ function wireDocument(pane) {
   const win = pane.frame.contentWindow;
   const doc = pane.frame.contentDocument;
   if (!win || !doc) return;
+  followTheme(pane);
   win.scrollTo(0, pane.scroll);
   doc.addEventListener("scroll", () => (pane.scroll = win.scrollY), { passive: true });
   doc.addEventListener("pointerdown", () => focusPane(pane, false));
@@ -245,6 +259,9 @@ export function initPreview() {
   window.addEventListener(PREVIEW_OPEN_EVENT, (event) => {
     const { path, source } = /** @type {CustomEvent} */ (event).detail;
     openPreview({ path, source });
+  });
+  window.addEventListener(THEME_CHANGE_EVENT, () => {
+    for (const pane of state.panes.values()) if (pane.kind === KIND_PREVIEW) followTheme(pane);
   });
   window.addEventListener(OPEN_FILE_EVENT, () => askFile(loadPreview, openPreview));
   setInterval(poll, POLL_MS);

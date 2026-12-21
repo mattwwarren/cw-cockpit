@@ -3,6 +3,7 @@ import { ptyUrl } from "../core/api.js";
 import { el, focusBody, icon, paneButton, reportError, serverDrawer, serverStart } from "../core/dom.js";
 import { onMonoFontLate } from "../core/fonts.js";
 import { state } from "../core/state.js";
+import { readTermTheme } from "../core/term-theme.js";
 import { dirOf } from "../core/workspace.js";
 import { PANE_CONNECTION_EVENT, PANE_DISPOSED_EVENT, PREVIEW_OPEN_EVENT, RESUME_REQUEST_EVENT } from "../lib/events.js";
 import { createInputBuffer } from "../lib/input-buffer.js";
@@ -223,11 +224,7 @@ export function createPane({ kind, id, label, dot, dir, ended, expectedSessionId
     // registerOscHandler below). Option-drag on a Mac (Shift-drag elsewhere) bypasses it for a
     // selection that stays highlighted until Cmd+C, as in iTerm.
     macOptionClickForcesSelection: true,
-    theme: {
-      background: cs.getPropertyValue("--term-bg").trim(),
-      foreground: cs.getPropertyValue("--term-fg").trim(),
-      selectionBackground: cs.getPropertyValue("--term-selection").trim(),
-    },
+    theme: readTermTheme(),
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);

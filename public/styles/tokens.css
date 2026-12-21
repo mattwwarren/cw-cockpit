@@ -20,6 +20,8 @@
   --font-icon: 18px;
   --font-icon-lg: 20px;
 
+  color-scheme: light;
+
   --bg: #f1f1ef;
   --panel: #e4e4e1;
   --fg: #1b1b1d;
@@ -64,25 +66,66 @@
   --control-sm: 34px;
   --control-md: 40px;
   --control-lg: 44px;
+
+  /* The dark palette, defined once. The two blocks below only switch the live tokens to it. */
+  --dark-bg: #0f0f11;
+  --dark-panel: #19191d;
+  --dark-fg: #e8e8ec;
+  --dark-muted: #9a9aa6;
+  --dark-line: #6a6a78;
+  --dark-line-soft: #2e2e36;
+  --dark-accent: #6c93f0;
+  --dark-working: #6c93f0;
+  --dark-idle: #7a7a88;
+  --dark-done: #4fbf86;
+  --dark-warn: #e0a030;
+  --dark-bad: #ff6b5e;
+  --dark-term-bg: #0a0a0c;
+  --dark-term-fg: #e8e8ec;
+  --dark-term-selection: #6c93f066;
+  --dark-on-accent: #0f0f11; /* dark text: white fails on the light dark-theme fills */
 }
 
+/* Dark: when the system prefers it and the theme is not forced light, or when the theme is forced dark
+   (config.json appearance.theme, set as data-theme by features/theme.js). Same switch, two triggers. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f0f11;
-    --panel: #19191d;
-    --fg: #e8e8ec;
-    --muted: #9a9aa6;
-    --line: #6a6a78;
-    --line-soft: #2e2e36;
-    --accent: #6c93f0;
-    --working: #6c93f0;
-    --idle: #7a7a88;
-    --done: #4fbf86;
-    --warn: #e0a030;
-    --bad: #ff6b5e;
-    --term-bg: #0a0a0c;
-    --term-fg: #e8e8ec;
-    --term-selection: #6c93f066;
-    --on-accent: #0f0f11; /* dark text: white fails on the light dark-theme fills */
+    color-scheme: dark;
+    --bg: var(--dark-bg);
+    --panel: var(--dark-panel);
+    --fg: var(--dark-fg);
+    --muted: var(--dark-muted);
+    --line: var(--dark-line);
+    --line-soft: var(--dark-line-soft);
+    --accent: var(--dark-accent);
+    --working: var(--dark-working);
+    --idle: var(--dark-idle);
+    --done: var(--dark-done);
+    --warn: var(--dark-warn);
+    --bad: var(--dark-bad);
+    --term-bg: var(--dark-term-bg);
+    --term-fg: var(--dark-term-fg);
+    --term-selection: var(--dark-term-selection);
+    --on-accent: var(--dark-on-accent);
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: var(--dark-bg);
+  --panel: var(--dark-panel);
+  --fg: var(--dark-fg);
+  --muted: var(--dark-muted);
+  --line: var(--dark-line);
+  --line-soft: var(--dark-line-soft);
+  --accent: var(--dark-accent);
+  --working: var(--dark-working);
+  --idle: var(--dark-idle);
+  --done: var(--dark-done);
+  --warn: var(--dark-warn);
+  --bad: var(--dark-bad);
+  --term-bg: var(--dark-term-bg);
+  --term-fg: var(--dark-term-fg);
+  --term-selection: var(--dark-term-selection);
+  --on-accent: var(--dark-on-accent);
 }

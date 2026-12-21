@@ -25,9 +25,11 @@ import { initServers } from "./features/servers.js";
 import { initTabClose } from "./features/tab-close.js";
 import { initTabOverflow } from "./features/tab-overflow.js";
 import { initTabRename } from "./features/tab-rename.js";
+import { initTheme } from "./features/theme.js";
 import { initTree } from "./features/tree.js";
 
 initDesktopChrome();
+initTheme();
 
 // Before any pane exists: xterm measures its cell from the font it finds at that moment.
 await loadMonoFont();

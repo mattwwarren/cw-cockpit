@@ -3,7 +3,6 @@
 // The server stays the only validator; the one check made here is for environment variable rows,
 // which the saved JSON (an object) cannot express while they are being typed.
 
-import { APPEARANCE_KEYS } from "./appearance.js";
 import { MODES } from "./config-doc.js";
 import { ENV_NAME_RE } from "./identifiers.js";
 
@@ -46,19 +45,22 @@ function put(target, field, message) {
   target[field] = list;
 }
 
-// The General item's fields a problem can name: the root, the default launcher, each appearance key.
-const GENERAL_FIELD = new RegExp(
-  `^(root|default|notesDir|artServerUrl|${APPEARANCE_KEYS.map((k) => `appearance\\.${k}`).join("|")})\\b`,
-);
+/** The General item's fields a problem can name: the root, the default launcher and each setting path. @param {string[]} paths */
+function generalFieldPattern(paths) {
+  const names = ["root", "default", ...paths].map((name) => name.replaceAll(".", "\\."));
+  return new RegExp(`^(${names.join("|")})\\b`);
+}
 
 /**
  * Places each server problem on the item and field it names; everything else is "general".
  * @param {string[]} problems
  * @param {import("./config-doc.js").Doc} doc
  * @param {import("./config-doc.js").ModeName} modeName
+ * @param {string[]} [paths]  the schema's setting paths (lib/config-schema.js), which problems may name
  * @returns {Problems}
  */
-export function placeProblems(problems, doc, modeName) {
+export function placeProblems(problems, doc, modeName, paths = []) {
+  const generalField = generalFieldPattern(paths);
   const collection = MODES[modeName].collection;
   const itemRef = new RegExp(`^${collection}\\[(\\d+)\\](.*)$`, "s");
   const result = noProblems();
@@ -74,7 +76,7 @@ export function placeProblems(problems, doc, modeName) {
       result.items[item.key] ??= {};
       put(result.items[item.key] ?? {}, field, message);
     } else {
-      const field = GENERAL_FIELD.exec(problem)?.[1] ?? "other";
+      const field = generalField.exec(problem)?.[1] ?? "other";
       put(
         result.general,
         field,

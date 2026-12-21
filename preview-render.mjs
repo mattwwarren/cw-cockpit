@@ -43,7 +43,9 @@ export function buildDocument(body) {
     "<!doctype html><html><head>",
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
     '<meta name="color-scheme" content="light dark">',
-    "<style>body{font:1rem/1.5 system-ui,sans-serif;margin:1rem;max-width:90ch;overflow-wrap:anywhere}",
+    // The page sets data-theme on <html> when the operator chose light or dark (features/preview.js).
+    "<style>:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}",
+    "body{font:1rem/1.5 system-ui,sans-serif;margin:1rem;max-width:90ch;overflow-wrap:anywhere}",
     "pre{overflow:auto}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid currentColor;padding:.25rem .5rem}</style>",
     `</head><body>${body}</body></html>`,
   ].join("");

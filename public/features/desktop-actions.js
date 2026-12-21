@@ -3,7 +3,7 @@
 
 import { addTabBtn, isTreeCollapsed, reportError, serverDrawer, serverStart } from "../core/dom.js";
 import { state } from "../core/state.js";
-import { DESKTOP_ACTION_EVENT, NOTE_NEW_EVENT, SHOW_SQUAD_BOARD_EVENT } from "../lib/events.js";
+import { DESKTOP_ACTION_EVENT, NOTE_NEW_EVENT, OPEN_FILE_EVENT, SHOW_SQUAD_BOARD_EVENT } from "../lib/events.js";
 import { openConfigEditor } from "./config-editor/index.js";
 import { splitPane } from "./launch.js";
 import { closeMenu } from "./menu.js";
@@ -49,6 +49,10 @@ export function runAppAction(id) {
     case "close-pane":
       if (pane?.requestClose) void pane.requestClose();
       else if (pane) removePane(pane);
+      break;
+    case "open-file":
+      closeMenu(true);
+      window.dispatchEvent(new Event(OPEN_FILE_EVENT));
       break;
     case "new-note":
       window.dispatchEvent(new Event(NOTE_NEW_EVENT));

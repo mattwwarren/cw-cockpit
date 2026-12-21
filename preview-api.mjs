@@ -1,7 +1,7 @@
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
 
 // GET /api/preview: renders one workspace file for the preview pane. Contract (pinned by
-// test/preview-api.test.mjs): 200 {html, etag, mtimeMs, size} or 200 {unchanged: true, etag};
+// test/preview-api.test.mjs): 200 {source, html, etag, mtimeMs, size} or 200 {unchanged: true, etag};
 // refusals are {error, code} with the status from preview.mjs; any other failure is 502
 // {error: "preview failed", code: "failed"} (a transport fallback, not a typed code).
 

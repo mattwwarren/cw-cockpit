@@ -33,3 +33,4 @@ export const WORK_TAB_DEACTIVATED_EVENT = "cockpit:work-tab-deactivated";
 export const PANE_DISPOSED_EVENT = "cockpit:pane-disposed";
 export const PANE_CONNECTION_EVENT = "cockpit:pane-connection";
 export const BOARD_MANUAL_CHANGED_EVENT = "cockpit:board-manual-changed";
+export const OPEN_FILE_EVENT = "cockpit:open-file";

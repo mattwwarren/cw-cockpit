@@ -114,7 +114,7 @@ export async function resolvePreviewFile(root, path) {
  * Read and render one preview. An unchanged etag returns {unchanged, etag} without rendering.
  * The resolved path is opened once; stat and read run on that handle.
  * @param {{ root: string, path: unknown, etag?: string }} args
- * @returns {Promise<{ html: string, etag: string, mtimeMs: number, size: number } | { unchanged: true, etag: string }>}
+ * @returns {Promise<{ source: string, html: string, etag: string, mtimeMs: number, size: number } | { unchanged: true, etag: string }>}
  */
 export async function readPreview({ root, path, etag }) {
   const { real, kind } = await resolvePreviewFile(root, path);
@@ -137,7 +137,7 @@ export async function readPreview({ root, path, etag }) {
     const text = await handle.readFile("utf8");
     if (Buffer.byteLength(text, "utf8") > MAX_PREVIEW_BYTES)
       throw new PreviewError(PREVIEW_CODES.TOO_LARGE, "file is larger than 2 MB");
-    return { html: renderPreview(kind, text), etag: tag, mtimeMs: opened.mtimeMs, size: opened.size };
+    return { source: text, html: renderPreview(kind, text), etag: tag, mtimeMs: opened.mtimeMs, size: opened.size };
   } finally {
     await handle.close();
   }

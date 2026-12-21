@@ -256,3 +256,9 @@ test("help text lists every bound shortcut once, from the registry", () => {
   assert.match(text, /Servers drawer's tabs/, "Ctrl+Tab inside the Servers drawer cycles server tabs");
   assert.match(text, /editor, Ctrl\+S saves/);
 });
+
+test("Open file leaves Ctrl+O to terminal programs", () => {
+  assert.equal(matchShortcut(key("o", { ctrlKey: true }), "linux")?.id, undefined);
+  assert.equal(matchShortcut(key("o", { ctrlKey: true, altKey: true }), "linux")?.id, "open-file");
+  assert.equal(matchShortcut(key("o", { metaKey: true }), "mac")?.id, "open-file");
+});

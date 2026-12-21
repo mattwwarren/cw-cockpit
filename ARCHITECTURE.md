@@ -40,7 +40,7 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `ports.mjs` picks the desktop window's stable port and parses the port switches (`COCKPIT_DESKTOP_PORT`, `COCKPIT_REMOTE_DEBUG_PORT`); `preflight.mjs` checks tmux,
     python3, claude and the Electron binary before the window opens (read-only; it is also imported by
     `launcher-boot.mjs`); `electron-repair.mjs` is the one side effect, run by `bin/cw-cockpit.mjs`
-    on a launch that has a terminal: it runs Electron's own installer when the download was skipped
+    on a launch that has a terminal: it runs Electron's own installer when the binary is missing (every fresh install)
     (never for `--check`, with an override dir, or with `CW_COCKPIT_NO_AUTO_INSTALL` set); `shell-env.mjs` merges the login shell's PATH in
     when started from the Dock (macOS gives GUI apps a bare PATH) and gives macOS a UTF-8 locale (no LANG
     there, so `pbcopy` in a pane would write Mac Roman); `launcher-install.mjs` is

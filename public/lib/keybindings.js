@@ -237,7 +237,7 @@ export function resolveKeybindings(overrides = {}) {
     for (const [id, override] of accepted) {
       for (const platform of PLATFORMS) {
         const binding = override[platform];
-        if (!binding?.canonical) continue;
+        if (!binding) continue;
         const other = otherOwner(shortcuts, id, platform, binding.canonical);
         if (other === undefined) continue;
         const value = binding.written;

@@ -121,7 +121,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `launch-inputs.js`: the shared modal that collects typed values for launcher argument templates.
   - `confirm.js`: a yes/no question in the same modal (`confirmDialog`), the safe answer focused.
 - `public/features/` one concern per file. May import lib, core and other features.
-  - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; `sendInput` and `showBanner` are how anything writes to or messages a pane),
+  - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; uses WebGL when available and falls back to the DOM renderer if initialization or the GPU context fails; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
     `tab-groups.js` (per-directory collapsible groups; its fold state is private, use its
     functions, among them `groupTabsOf` and `moveTabInGroup`, the in-group reorder),
@@ -132,7 +132,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     resumes on a banner press; it listens for `RESUME_REQUEST_EVENT` and `TERMINALS_POLLED_EVENT`
     from `lib/events.js`, as `preview.js` does for its event, and only `app.js` imports it; `panes.js`
     owns the one transition, `setEnded`).
-  - Preview: `preview.js` (a read-only pane kind: the sandboxed frame, polling, `openPreview`, the page
+  - Preview: `open-file.js` prompts for a workspace path. `preview.js` manages the read-only
+    pane (sandboxed frame, plain text source, polling, `openPreview`, the page
     event `cockpit:preview-open` that Ctrl-click dispatches). Nothing in the import cycle imports it,
     so it sits outside the cycle; it is opened by that page event, not by an import.
   - Notes: `notes.js` (the scratch note pane kind: editor, autosave, conflicts, copy; opened by

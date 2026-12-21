@@ -21,7 +21,7 @@ import { launchCockpit } from "./harness.mjs";
 /** Which terminal is active (its pane label), the family, size and rows it draws with, and the tree's family. */
 const drawn = (/** @type {Cockpit} */ c) =>
   c.page.evaluate(() => {
-    const probe = document.querySelector(".tabview.active .xterm-char-measure-element");
+    const probe = document.querySelector(".tabview.active .xterm-rows");
     const tree = document.querySelector("#treelist .nname");
     const style = probe ? getComputedStyle(probe) : null;
     return {

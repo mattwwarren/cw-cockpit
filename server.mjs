@@ -1,16 +1,11 @@
-// cw-cockpit server: lists Claude sessions and the cw queue, bridges
-// `claude attach <id>` and cockpit-hosted tmux terminals to xterm.js, and
-// launches configured agents/terminals in workspace directories.
-//
+// Serves Claude sessions, the cw queue and xterm.js attachments, and launches agents/terminals in workspaces.
 // Security model (this server can type into your agents and open shells):
 //  - binds 127.0.0.1 by default
 //  - every request needs the random per-run token printed at startup
 //  - the Host header must be one we serve (blocks DNS rebinding)
-//  - WebSocket upgrades and POSTs also require a same-origin Origin header,
-//    which stops a hostile web page from reaching localhost (CSWSH/CSRF)
+//  - WebSocket upgrades and POSTs require a same-origin Origin header (blocks CSWSH/CSRF)
 //  - session ids / names are validated before anything is spawned
-//  - launching and attaching terminals (shell access) is refused when bound to
-//    a non-loopback address unless COCKPIT_ALLOW_LAN_LAUNCH=1
+//  - launching and attaching terminals requires loopback or COCKPIT_ALLOW_LAN_LAUNCH=1
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -21,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createBoardArtApi } from "./board-art-api.mjs";
 import { createSystemAgentsReader, verifyUpgradeIdentity, withValidatedCwSessionIds } from "./claude-agents.mjs";
-import { CONFIG_SCHEMA, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
+import { readArtServerUrl, readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
 import { createFeed } from "./cw_feed.mjs";
 import { cwFeedConfig } from "./cw-feed-config.mjs";
 import { runCw } from "./cw-run.mjs";
@@ -227,7 +222,7 @@ async function handleLauncherApi(req, res, url) {
     } else if (path === "/api/config" && req.method !== "POST") {
       // The config defines what the launcher runs (and may hold env secrets): same gate as launching.
       requireShellAccess();
-      sendJson(res, 200, await readEditorState(CONFIG_PATH, { schema: CONFIG_SCHEMA }));
+      sendJson(res, 200, await readEditorState(CONFIG_PATH));
     } else if (path === "/api/config/validate") {
       requireSameOriginJsonPost(req);
       requireShellAccess();
@@ -248,7 +243,11 @@ async function handleLauncherApi(req, res, url) {
   return true;
 }
 
-const boardArtApi = createBoardArtApi(process.env.COCKPIT_ART_URL, cwFeed, httpDeps);
+const boardArtApi = createBoardArtApi(
+  await readArtServerUrl(CONFIG_PATH, process.env.COCKPIT_ART_URL),
+  cwFeed,
+  httpDeps,
+);
 const server = createServer(async (req, res) => {
   const url = URL.parse(req.url ?? "/", `http://${HOST}:${PORT}`);
   if (!url) {
@@ -277,13 +276,14 @@ const server = createServer(async (req, res) => {
   if (await filesApi(req, res, url)) return;
   if (url.pathname === "/api/cw") {
     const wait = url.searchParams.get("wait") === "1";
+    const read = url.searchParams.get("board") === "0" ? cwFeed.getRail : cwFeed.get;
     cwReadOrdinal++;
     try {
       let ordinal, snapshot;
       // Another viewer can start new source refreshes while this read is waiting.
       do {
         ordinal = cwReadOrdinal;
-        snapshot = await cwFeed.get({ wait });
+        snapshot = await read({ wait });
       } while (wait && ordinal !== cwReadOrdinal);
       return sendJson(res, 200, snapshot);
     } catch (e) {

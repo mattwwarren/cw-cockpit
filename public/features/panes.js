@@ -126,10 +126,8 @@ onMonoFontLate(() => {
 function mountPane(pane) {
   pane.mounted = true;
   pane.term.open(pane.host);
-  // WebGL renderer: the default DOM renderer chokes on a TUI that redraws
-  // constantly, worst on phones. Fall back if the GPU says no. data-renderer records which one
-  // each pane ended on (and a lost context), for live diagnosis over COCKPIT_REMOTE_DEBUG_PORT:
-  // a pane on the DOM renderer keeps its whole screen as DOM nodes.
+  // WebGL keeps constantly-redrawing TUIs responsive; fall back if the GPU cannot initialize.
+  // The data-renderer attribute records the pane's active renderer for live diagnosis.
   try {
     const gl = new WebglAddon.WebglAddon();
     gl.onContextLoss(() => {

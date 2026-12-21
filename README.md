@@ -44,9 +44,15 @@ tested; running the app without cw is not).
 
 ## Optional board art
 
-Set `COCKPIT_ART_URL` to a trusted HTTP(S) origin (scheme and host, with an optional
-port and trailing slash) when starting the desktop app or server. Cockpit contacts that
-origin only on authorized base-pack requests or visible-pane demand for fresh active
+Open the sidebar gear → **Launchers → General** and enter a trusted **Art server URL**
+such as `https://art.example.com:8766`. Use HTTP or HTTPS, a host and an optional port
+and trailing slash. Save, then quit and reopen Cockpit. This also works from the Dock
+or application menu. Clear the field and restart to disable downloads.
+
+The setting is `artServerUrl` at the top level of the launcher config. The process
+environment variable `COCKPIT_ART_URL` overrides it, even when empty or invalid
+(which disables downloads). Restart a standalone server to pick up changes.
+Cockpit contacts the origin only on authorized base-pack requests or visible-pane demand for fresh active
 tickets. Ordinary startup and terminal use do not download art. A verified warm
 cache remains available offline. When art is unavailable, the board uses silhouettes.
 
@@ -89,7 +95,7 @@ recoverable miss. A later eligible demand can download the missing art. Home
 retains families by 64-bit alias. After total local cache loss, an alias collision
 with a retained Home family can display the wrong decorative art.
 
-To remove it, stop Cockpit, unset `COCKPIT_ART_URL`, and remove that board-art cache
+To remove it, clear the setting, stop Cockpit, unset `COCKPIT_ART_URL`, and remove that board-art cache
 directory under the applicable cache root.
 
 ## A Dock / application-menu launcher
@@ -233,10 +239,10 @@ defaults are Claude, Codex, OpenCode and Terminal, and only the ones installed
 here are enabled). `command` is an **argv array**, never a shell string; `null`
 means your login shell. Edits apply the next time you open a menu. Bad config
 never locks you out: problems become warnings in the sidebar and defaults apply.
-Launcher arguments may use `{{name}}` placeholders (for example,
+Launcher arguments and `env` values may use `{{name}}` placeholders (for example,
 `["cw", "orchestrator-start", "--client", "{{client}}"]`). Cockpit asks for
-each value before launching and passes it directly in the existing argument; it
-does not expand shell syntax. A `{{client}}` field suggests every name from the
+each name once, even when shared with `"env": { "CW_CLIENT": "{{client}}" }`.
+Values are passed literally without shell expansion. A `{{client}}` field suggests every name from the
 existing cw status feed, including idle clients omitted from the status rail;
 the field remains editable if the feed is stale or unavailable. Esc or Cancel
 leaves the session unstarted.
@@ -394,6 +400,11 @@ Notes go in `notes/scratch` under the workspace root; set `notesDir` in the conf
 machine. Anything that can read your files, agents included, can read them.
 
 ### Preview
+
+Choose **File → Open File…** or **+ → Open file…**, or press **Ctrl+Alt+O** (**Cmd+O** on macOS).
+Paste an absolute or workspace-relative path and press Enter to preview it in a tab.
+Ctrl+O stays available to terminal programs. Use **Source** in the pane header to read the
+original Markdown or HTML and **Rendered** to switch back. Both views are read-only.
 
 Ctrl-click (Cmd-click on macOS) a printed path to a `.md`, `.markdown`, `.html` or `.htm` file and
 it opens in a read-only preview pane beside the terminal. The pane re-reads the file as it changes,

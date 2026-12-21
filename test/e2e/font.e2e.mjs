@@ -51,10 +51,12 @@ test("a terminal's cell is Monaspace's: 0.62em wide at the terminal size, and dr
   await openShell(c, "alpha");
   await waitForPrompt(c);
   const m = await c.page.evaluate(() => {
-    const probe = /** @type {HTMLElement} */ (document.querySelector(".tabview.active .xterm-char-measure-element"));
+    const rows = document.querySelector(".tabview.active .xterm-rows");
+    const probe = rows?.querySelector("div span:not(.xterm-cursor)");
+    const text = probe?.textContent ?? "";
     const size = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--font-term"));
-    const cell = probe.getBoundingClientRect().width / (probe.textContent?.length || 1);
-    return { family: getComputedStyle(probe).fontFamily, size, cell };
+    const cell = probe ? probe.getBoundingClientRect().width / text.length : 0;
+    return { family: rows ? getComputedStyle(rows).fontFamily : "", size, cell };
   });
   assert.match(m.family, /Monaspace Neon/);
   assert.ok(

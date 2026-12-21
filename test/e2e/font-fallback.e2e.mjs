@@ -29,10 +29,12 @@ test("a terminal opens on the fallback face, and its grid is that font's, not Mo
   await waitForPrompt(c);
   const m = await until("the terminal to be measured", () =>
     c.page.evaluate(() => {
-      const probe = document.querySelector(".tabview.active .xterm-char-measure-element");
+      const rows = document.querySelector(".tabview.active .xterm-rows");
+      const probe = rows?.querySelector("div span:not(.xterm-cursor)");
       if (!probe) return null;
+      const text = probe.textContent ?? "";
       const size = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--font-term"));
-      return { size, cell: probe.getBoundingClientRect().width / (probe.textContent?.length || 1) };
+      return { size, cell: probe.getBoundingClientRect().width / text.length };
     }),
   );
   const neon = /** @type {{size: number, cell: number}} */ (m).size * NEON_ADVANCE_EM;

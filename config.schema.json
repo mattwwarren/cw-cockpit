@@ -62,7 +62,7 @@
           },
           "env": {
             "title": "Environment variables",
-            "description": "Optional environment variables set for this command.",
+            "description": "Optional environment variables. Values may use {{name}} launch prompts.",
             "type": "object",
             "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
             "additionalProperties": {
@@ -73,6 +73,12 @@
           }
         }
       }
+    },
+    "artServerUrl": {
+      "title": "Art server URL",
+      "description": "Trusted HTTP or HTTPS server for Squad board art. Leave blank to disable downloads. Restart Cockpit after saving. COCKPIT_ART_URL takes precedence.",
+      "type": "string",
+      "minLength": 1
     },
     "notesDir": {
       "title": "Scratch notes folder",

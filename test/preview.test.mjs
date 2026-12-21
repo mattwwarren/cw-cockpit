@@ -8,7 +8,7 @@ import { useTempDir } from "./launcher-fixture.mjs";
 /**
  * A render, not the unchanged shape. The union from readPreview narrows on `html`.
  * @param {Awaited<ReturnType<typeof readPreview>>} out
- * @returns {{ html: string, etag: string, mtimeMs: number, size: number }}
+ * @returns {{ source: string, html: string, etag: string, mtimeMs: number, size: number }}
  */
 function asRendered(out) {
   if (!("html" in out)) throw new Error("expected a render, got unchanged");
@@ -125,7 +125,7 @@ test("a file over the cap is too_large (413) and is not rendered", async () => {
 test("a readable file renders as a complete document with an etag and stat fields", async () => {
   const { root } = tree();
   const out = asRendered(await readPreview({ root, path: join(root, "notes.md") }));
-  assert.deepEqual(Object.keys(out).sort(), ["etag", "html", "mtimeMs", "size"]);
+  assert.deepEqual(Object.keys(out).sort(), ["etag", "html", "mtimeMs", "size", "source"]);
   assert.ok(out.html.startsWith(CSP_PREFIX), out.html.slice(0, 120));
   assert.match(out.html, /<h1[^>]*>Notes<\/h1>/);
   assert.equal(out.etag, `${out.mtimeMs}-${out.size}`);

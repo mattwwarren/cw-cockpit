@@ -64,7 +64,7 @@ function suiteName() {
 }
 
 /**
- * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, stubs?: Record<string, string>, appearance?: object, env?: Record<string, string>}} [opts]
+ * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, stubs?: Record<string, string>, appearance?: object, artServerUrl?: string, displaySize?: { width: number, height: number }, contentSize?: { width: number, height: number }, electronArgs?: string[], env?: Record<string, string>}} [opts]
  * @returns {Promise<{
  *   app: import("playwright-core").ElectronApplication,
  *   page: import("playwright-core").Page,
@@ -115,7 +115,7 @@ export async function launchCockpit(opts = {}) {
       rmSync(home.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     });
 
-    const xvfb = await startXvfb();
+    const xvfb = await startXvfb(opts.displaySize);
     cleanup.add("Xvfb", () => killProcess(xvfb.child));
     exitHooks.push(() => void xvfb.child.kill("SIGKILL"));
 
@@ -156,7 +156,7 @@ export async function launchCockpit(opts = {}) {
     // --ozone-platform=x11: never let Electron pick Wayland from XDG_SESSION_TYPE.
     // No --no-sandbox: the sandbox is a security boundary, CI relaxes the runner instead.
     const app = await _electron.launch({
-      args: ["--ozone-platform=x11", "."],
+      args: ["--ozone-platform=x11", ...(opts.electronArgs ?? []), "."],
       cwd: REPO_ROOT,
       env: /** @type {Record<string, string>} */ (env),
       timeout: STEP_TIMEOUT_MS,
@@ -197,6 +197,29 @@ export async function launchCockpit(opts = {}) {
       throw new Error(`e2e window bound the operator's stable port ${DEFAULT_DESKTOP_PORT}`);
     }
 
+    if (opts.contentSize) {
+      const size = opts.contentSize;
+      if (![size.width, size.height].every((n) => Number.isSafeInteger(n) && n > 0))
+        throw new Error("Invalid native content dimensions");
+      await app.evaluate(({ BrowserWindow }, { width, height }) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        window.setPosition(0, 0);
+        window.setContentSize(width, height);
+      }, size);
+      await until(
+        `native content size ${size.width}x${size.height}`,
+        async () => {
+          const [width, height] = await app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()[0].getContentSize(),
+          );
+          const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+          return (
+            width === size.width && height === size.height && viewport.width === width && viewport.height === height
+          );
+        },
+        STEP_TIMEOUT_MS,
+      );
+    }
     let closed = false;
     return {
       app,

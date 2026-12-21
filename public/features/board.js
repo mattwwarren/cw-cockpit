@@ -60,11 +60,13 @@ function createReservation() {
   function acceptBoardPoll() {
     const { outcome, latest } = state.boardPoll;
     const tick = latest?.tickSeconds ?? 30;
-    if (tick !== boardTick) {
+    const awaiting = outcome.status === POLL_STATUS.UNSETTLED;
+    if (tick !== boardTick || awaiting) {
       boardTick = tick;
       boardStep = createBoardStep({ now, tickSeconds: tick });
       boardFrame = boardStep.sample();
-      lastBoardOrdinal = 0;
+      // Keep the retained list, but never replay its old board as a fresh scene across a delivery gap.
+      lastBoardOrdinal = awaiting ? (latest?.requestOrdinal ?? 0) : 0;
     }
     if (latest?.requestOrdinal > lastBoardOrdinal) {
       lastBoardOrdinal = latest.requestOrdinal;
@@ -117,6 +119,10 @@ function createReservation() {
   const close = paneButton("iconbtn-close pclose", "Close Squad board", "Close Squad board", "×");
   head.append(dot, title, move, splitRight, splitDown, close);
   const body = el("div", "pbody board-body");
+  // The canvas fills the pane, so the body scrolls even when no ticket button is inside it to focus.
+  body.tabIndex = 0;
+  body.setAttribute("role", "region");
+  body.setAttribute("aria-label", "Squad board contents");
   const banner = el("p", "board-banner");
   banner.setAttribute("role", "status");
   banner.hidden = true;
@@ -277,7 +283,7 @@ function createReservation() {
     if (event.detail?.tab === result.tab) onVisibility();
   }
   const update = () => {
-    navigation.observeBoard();
+    if (state.boardPoll.outcome.status !== POLL_STATUS.UNSETTLED) navigation.observeBoard();
     acceptBoardPoll();
     invalidateList();
     scene.invalidate();

@@ -48,7 +48,7 @@ function put(target, field, message) {
 
 // The General item's fields a problem can name: the root, the default launcher, each appearance key.
 const GENERAL_FIELD = new RegExp(
-  `^(root|default|notesDir|${APPEARANCE_KEYS.map((k) => `appearance\\.${k}`).join("|")})\\b`,
+  `^(root|default|notesDir|artServerUrl|${APPEARANCE_KEYS.map((k) => `appearance\\.${k}`).join("|")})\\b`,
 );
 
 /**

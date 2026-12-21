@@ -6,6 +6,7 @@ import { settleAgentsPoll, settleCwPoll } from "../lib/board/input.js";
 import { AGENTS_POLLED_EVENT, CW_BOARD_POLLED_EVENT, TERMINALS_POLLED_EVENT } from "../lib/events.js";
 import { BOARD_KEY } from "../lib/layout.js";
 import { cleanEnded } from "../lib/resume.js";
+import { syncKeepAwake } from "./keep-awake.js";
 import { tryRestore } from "./persistence.js";
 import { invalidateRail, renderCwStatus, renderList } from "./rail.js";
 import { restoreServers, updateServerOptions } from "./servers.js";
@@ -42,6 +43,7 @@ async function pollAgentsRead(path) {
   state.agentsOk = agentsSlice.agentsOk;
   state.agentsSettled = agentsSlice.agentsSettled;
   state.agentPoll = agentsSlice.agentPoll;
+  syncKeepAwake();
   window.dispatchEvent(new Event(AGENTS_POLLED_EVENT));
   if (agentsSlice.agentsOk) {
     errEl.textContent = "";

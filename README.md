@@ -51,7 +51,7 @@ or application menu. Clear the field and restart to disable downloads.
 
 The setting is `artServerUrl` at the top level of the launcher config. The process
 environment variable `COCKPIT_ART_URL` overrides it, even when empty or invalid
-(which disables downloads). Restart a standalone server to pick up changes.
+(which disables downloads); the editor marks the field while it does. Restart a standalone server to pick up changes.
 Cockpit contacts the origin only on authorized base-pack requests or visible-pane demand for fresh active
 tickets. Ordinary startup and terminal use do not download art. A verified warm
 cache remains available offline. When art is unavailable, the board uses silhouettes.
@@ -391,6 +391,36 @@ variables (including model pinning). `aws sso login` is still on you. Editing th
 execution (it defines what the launcher runs), so it is refused on a LAN bind just like
 launching.
 
+### Settings and environment variables
+
+Every setting of the launcher config except the launchers themselves is described once, in
+`config.schema.json`, and the editor's **General** item is drawn from that schema: a field per
+setting, with the schema's title as its label, its description as the hint, and its type, range and
+default. Add a setting to the schema and it appears in the editor; there is no second list to keep in
+step. Settings the schema marks `x-advanced` sit in a collapsed **Advanced** group at the end.
+- `root` (default `~/workspace`), `notesDir` (`notes/scratch`): no environment override.
+- `artServerUrl` (no downloads): `COCKPIT_ART_URL`, even when empty or invalid.
+- `appearance.theme` (`system`), `appearance.fontFamily` (the bundled font), `appearance.fontSize` (15): none.
+- `cwFeedIntervalSeconds` (Advanced; 20, from 5 to 3600): `COCKPIT_CW_INTERVAL_S`.
+- `cwTickSeconds` (Advanced; 30, from 1 to 3600): `COCKPIT_CW_TICK_S`.
+
+The two cw timings are read when Cockpit starts. For every setting with an environment override the
+precedence is the same: a usable environment value, else a valid saved value, else the default.
+(A number from the environment is clamped into the schema's range; one that is not a number is ignored.)
+While a variable is overriding a setting, the editor marks its field with a **$** button: hover it,
+or reach it with Tab, to see which variable it is, its value, and that it wins over the value saved
+in the field. Escape hides the detail.
+
+Some variables are deliberately not settings: they locate the config itself or are needed before it
+is read (`COCKPIT_CONFIG`, `COCKPIT_SERVER_CONFIG`, `COCKPIT_HOST`, `COCKPIT_DESKTOP_PORT`,
+`COCKPIT_TMUX_SOCKET`, `COCKPIT_USER_DATA`), are secrets or security decisions that must not live in a
+file (`COCKPIT_TOKEN`, `COCKPIT_ALLOW_LAN_LAUNCH`, `COCKPIT_REMOTE_DEBUG_PORT`), or exist for tests and
+release checks (`COCKPIT_SESSION_RECORDS`, `COCKPIT_CLAUDE_SESSIONS`, `COCKPIT_SMOKE`,
+`COCKPIT_SMOKE_JS`, `COCKPIT_SHOT`, `CW_COCKPIT_NO_AUTO_INSTALL`). `test/config-schema.test.mjs` fails
+when the server's source reads a `COCKPIT_*` name that is neither a schema setting's `x-env` nor on
+that list with its reason, and when a schema property is neither drawn by the generic form nor declared
+as hand-written, so a setting cannot exist without being in the editor.
+
 ### Panes and tabs
 
 A tab is a layout of panes. Each pane has a header with **split right**, **split down** and
@@ -504,13 +534,14 @@ the id `claude agents` / `claude attach` use). Never poll `cw list` / `cw status
 they run a full `reconcile()`.
 
 Demand-driven: nothing runs unless a viewer asks, and N viewers share one
-process per source per interval (`COCKPIT_CW_INTERVAL_S`, default 20, min 5).
+process per source per interval (`cwFeedIntervalSeconds` in the config, or `COCKPIT_CW_INTERVAL_S`;
+default 20, min 5).
 Failed refreshes keep the last good data and mark the source; both ticket
 sources down is an outage, never an empty board.
 
-The board's waiting rules use `COCKPIT_CW_TICK_S` independently (positive
-finite seconds, default 30). Changing the shared HTTP polling interval does not
-change this ticket clock.
+The board's waiting rules use the cw tick (`cwTickSeconds` in the config, or `COCKPIT_CW_TICK_S`;
+seconds, default 30) independently. Changing the shared HTTP polling interval does not
+change this ticket clock. Both are Advanced settings in the editor; see "Settings and environment variables".
 
     pnpm test                 # unit tests on captured, redacted cw fixtures
     COCKPIT_LIVE=1 pnpm test  # also parse this machine's real cw output

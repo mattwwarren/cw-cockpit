@@ -29,7 +29,12 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     default tmux socket (`DEFAULT_TMUX_SOCKET` in launcher.mjs). `claude-sessions.mjs` reads Claude
     Code's per-process session files (captured fixtures in `test/fixtures/`). `resume-plan.mjs` decides
     a resume's command and directory.
-  - `config-editor.mjs` validates and atomically saves the launcher config;
+  - `config-editor.mjs` validates and atomically saves the launcher config (the General settings are
+    validated from `config.schema.json`; `VALIDATED_ELSEWHERE` lists the few with a validator of their own);
+    `env-overrides.mjs` is the one reading of a schema setting's `x-env` variable (precedence: environment,
+    saved value, schema default) and `runtime-settings.mjs` resolves the settings the server reads at startup
+    (`cw-feed-config.mjs`: the cw poll interval and scheduler tick); `readEditorState` also sends the editor the
+    `overrides` map {setting path: {env, value}} so it can mark them;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
     `ports.mjs` picks the desktop window's stable port and parses the port switches (`COCKPIT_DESKTOP_PORT`, `COCKPIT_REMOTE_DEBUG_PORT`); `preflight.mjs` checks tmux,
@@ -163,8 +168,15 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   from the gear, the launch menu, the Servers panel and the `edit-launchers` / `edit-servers`
   actions. `index.js` builds the dialog and owns closing; `state.js` is the editor state, `createEditorState` (document,
   selection, validation verdict; no DOM or network); `sync.js` talks to `/api/config` and
-  `/api/server-config`; `list.js` and `detail.js` draw the two sides; `fields.js` holds the shared
-  form pieces (buttons, labelled fields with errors, the Advanced disclosure, environment rows). The
+  `/api/server-config`; `list.js` and `detail.js` draw the two sides; `general.js` draws the General form
+  from the schema (a text input or select per setting, the Advanced group, the few named custom widgets);
+  `env-mark.js` is the "$" marker and its tooltip for a setting an environment variable overrides;
+  `fields.js` holds the shared form pieces (buttons, labelled fields with errors, the Advanced disclosure,
+  environment rows). `lib/config-schema.js` reads the schema into fields (`settingsLayout`, `settingFields`)
+  and holds the typed text-to-value and validation rules both the editor and the server use. **A setting is a
+  schema property**: `test/config-schema.test.mjs` fails when a property is neither drawn generically nor
+  declared hand-written (`CUSTOM_EDITORS`, collections), when the server source reads a `COCKPIT_*` name
+  that is neither an `x-env` nor on the explicit env-only list, and when a setting is not validated. The
   pure parts live in `lib/config-doc.js` (read, write and edit the document), `lib/config-problems.js`
   (place the server's problem strings on fields) and `lib/command-line.js` (argument tokenization and
   the "Will run:" quoting).

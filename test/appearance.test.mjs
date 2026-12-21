@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -17,19 +17,21 @@ import {
   THEMES,
   termSize,
 } from "../public/lib/appearance.js";
-import {
-  appearanceText,
-  hydrate,
-  removeUnsupported,
-  setAppearance,
-  toDocument,
-  unsupportedPaths,
-} from "../public/lib/config-doc.js";
-import { hintsFrom } from "../public/lib/config-hints.js";
+import { hydrate, removeUnsupported, toDocument, unsupportedPaths } from "../public/lib/config-doc.js";
 import { placeProblems } from "../public/lib/config-problems.js";
+import { setSettingText, settingFields, settingText } from "../public/lib/config-schema.js";
 import { createSessionRecords } from "../session-records.mjs";
 import { createTerminalsApi } from "../terminals-api.mjs";
 
+const FIELDS = settingFields(CONFIG_SCHEMA);
+const appearanceField = (/** @type {string} */ key) => {
+  const found = FIELDS.find((f) => f.path === `appearance.${key}`);
+  assert.ok(found, `the schema has appearance.${key}`);
+  return found;
+};
+const setAppearance = (/** @type {any} */ doc, /** @type {string} */ key, /** @type {string} */ text) =>
+  setSettingText(doc, appearanceField(key), text);
+const appearanceText = (/** @type {any} */ doc, /** @type {string} */ key) => settingText(doc, appearanceField(key));
 const tmp = mkdtempSync(join(tmpdir(), "appearance-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const config = (/** @type {unknown} */ appearance) =>
@@ -124,7 +126,7 @@ test("the page's values: the configured family first, then the token; never a ho
 });
 
 test("the editor sets and clears appearance values, keeps other settings, and drops an emptied block", () => {
-  const { doc } = hydrate({ ...JSON.parse(config(undefined)), $schema: "x" }, "launchers");
+  const { doc } = hydrate({ ...JSON.parse(config(undefined)), $schema: "x" }, "launchers", CONFIG_SCHEMA);
   setAppearance(doc, "fontFamily", "  Fira Code ");
   setAppearance(doc, "fontSize", "16");
   assert.equal(appearanceText(doc, "fontFamily"), "Fira Code");
@@ -133,11 +135,11 @@ test("the editor sets and clears appearance values, keeps other settings, and dr
   setAppearance(doc, "theme", "dark");
   assert.equal(appearanceText(doc, "theme"), "dark");
   assert.deepEqual(toDocument(doc, "launchers").appearance, { fontFamily: "Fira Code", fontSize: 16, theme: "dark" });
-  setAppearance(doc, "theme", "");
+  setAppearance(doc, "theme", "system");
   assert.deepEqual(
     toDocument(doc, "launchers").appearance,
     { fontFamily: "Fira Code", fontSize: 16 },
-    "System removes it",
+    "choosing System (the default) removes it",
   );
   assert.equal(saved.$schema, "x", "other settings are kept");
   setAppearance(doc, "fontSize", "16px");
@@ -148,18 +150,18 @@ test("the editor sets and clears appearance values, keeps other settings, and dr
 });
 
 test("unknown appearance settings are offered for removal, not a dead end", () => {
-  const { doc } = hydrate(JSON.parse(config({ fontSize: 16, colour: "red" })), "launchers");
-  assert.deepEqual(unsupportedPaths(doc, "launchers"), ["appearance.colour"]);
-  removeUnsupported(doc, "launchers");
+  const { doc } = hydrate(JSON.parse(config({ fontSize: 16, colour: "red" })), "launchers", CONFIG_SCHEMA);
+  assert.deepEqual(unsupportedPaths(doc, "launchers", FIELDS), ["appearance.colour"]);
+  removeUnsupported(doc, "launchers", FIELDS);
   assert.deepEqual(toDocument(doc, "launchers").appearance, { fontSize: 16 });
-  const { doc: notObject } = hydrate(JSON.parse(config("big")), "launchers");
-  assert.deepEqual(unsupportedPaths(notObject, "launchers"), ["appearance"]);
-  removeUnsupported(notObject, "launchers");
+  const { doc: notObject } = hydrate(JSON.parse(config("big")), "launchers", CONFIG_SCHEMA);
+  assert.deepEqual(unsupportedPaths(notObject, "launchers", FIELDS), ["appearance"]);
+  removeUnsupported(notObject, "launchers", FIELDS);
   assert.equal("appearance" in toDocument(notObject, "launchers"), false);
   // Typing a value instead replaces the bad one: the notice and the saved text agree.
-  const { doc: typed } = hydrate(JSON.parse(config("big")), "launchers");
+  const { doc: typed } = hydrate(JSON.parse(config("big")), "launchers", CONFIG_SCHEMA);
   setAppearance(typed, "fontSize", "16");
-  assert.deepEqual(unsupportedPaths(typed, "launchers"), []);
+  assert.deepEqual(unsupportedPaths(typed, "launchers", FIELDS), []);
   assert.deepEqual(toDocument(typed, "launchers").appearance, { fontSize: 16 });
 });
 
@@ -173,6 +175,7 @@ test("appearance problems land on their own fields, with their message", () => {
     ],
     doc,
     "launchers",
+    FIELDS.map((f) => f.path),
   );
   assert.deepEqual(Object.keys(placed.general).sort(), [
     "appearance.fontFamily",
@@ -186,12 +189,14 @@ test("appearance problems land on their own fields, with their message", () => {
   assert.deepEqual(placed.general["appearance.fontSize"], ["A whole number of pixels from 10 to 28"]);
 });
 
-test("the hints come from the schema", () => {
-  const schema = JSON.parse(readFileSync(new URL("../config.schema.json", import.meta.url), "utf8"));
-  const hints = hintsFrom(schema, "launchers");
-  assert.match(hints.fontFamily, /installed name/);
-  assert.match(hints.fontSize, /10 to 28/);
-  assert.match(hints.theme, /operating system/);
+test("the editor's hints and labels are the schema's own", () => {
+  assert.match(appearanceField("fontFamily").description, /installed name/);
+  assert.match(appearanceField("fontSize").description, /10 to 28/);
+  assert.match(appearanceField("theme").description, /operating system/);
+  assert.deepEqual(
+    ["theme", "fontFamily", "fontSize"].map((k) => appearanceField(k).title),
+    ["Theme", "Font", "Terminal text size"],
+  );
 });
 
 test("/api/launchers serves only a clean appearance, and reports what was dropped", async () => {

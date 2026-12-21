@@ -49,7 +49,7 @@ export function createSync(editor) {
           source = {};
         }
       }
-      const { doc, notes } = hydrate(source, modeName);
+      const { doc, notes } = hydrate(source, modeName, state.schema);
       const shaped = notes.length
         ? `Some values did not have the expected shape and were replaced by defaults: ${notes.slice(0, 5).join(", ")}${notes.length > 5 ? ", and more" : ""}. Review them before saving.`
         : "";
@@ -58,6 +58,8 @@ export function createSync(editor) {
         exists: !!state.exists,
         recovery: unreadable || shaped,
         hints: hintsFrom(state.schema, mode.collection),
+        schema: state.schema,
+        overrides: isObject(state.overrides) ? state.overrides : {},
       });
       schedule(true); // validate what was just read without the editing pause
     } catch (error) {

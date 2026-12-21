@@ -257,3 +257,43 @@
     flex: 1;
   }
 }
+
+/* ---- a setting an environment variable is overriding ---- */
+.ce-labelrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ce-env-mark {
+  min-width: 24px; /* the WCAG 2.2 target-size minimum */
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  cursor: help;
+}
+.ce-env-tip {
+  position: fixed; /* placed by env-mark.js against the window: the scrolling form never clips it */
+  z-index: var(--z-overlay);
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  max-width: min(48ch, calc(100vw - 16px));
+  padding: var(--space-3) var(--space-4);
+  border: 2px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow-menu);
+  font-size: var(--font-label);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.ce-env-tip:not([hidden]) {
+  display: flex;
+}
+.ce-env-title {
+  font-weight: 600;
+}

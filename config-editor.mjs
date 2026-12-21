@@ -29,16 +29,27 @@ import {
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { parseArtOrigin } from "./board-art-transport.mjs";
+import { envOverrides } from "./env-overrides.mjs";
 import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs";
 import { appearanceProblems } from "./public/lib/appearance.js";
+import { settingFields, settingProblems } from "./public/lib/config-schema.js";
 import { notesDirProblems } from "./public/lib/notes.js";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
 /** @type {Record<string, unknown>} */
 export const CONFIG_SCHEMA = JSON.parse(readFileSync(new URL("./config.schema.json", import.meta.url), "utf8"));
-// These General settings are read separately from normalizeConfig.
-const TOP_LEVEL_KEYS = [...CONFIG_KEYS.top, "appearance", "notesDir", "artServerUrl"];
+const SETTING_FIELDS = settingFields(CONFIG_SCHEMA);
+// The General settings come from the schema; normalizeConfig reads only root, default and launchers.
+const TOP_LEVEL_KEYS = [
+  ...new Set([
+    ...CONFIG_KEYS.top,
+    ...Object.keys(isJsonObject(CONFIG_SCHEMA.properties) ? CONFIG_SCHEMA.properties : {}),
+  ]),
+];
+// Settings with a validator of their own, below, because their rules are more than the schema's
+// (root and the default launcher by normalizeConfig). Every other setting is checked from the schema.
+export const VALIDATED_ELSEWHERE = new Set(["root", "notesDir", "artServerUrl", "appearance"]);
 const LAUNCHER_KEYS = CONFIG_KEYS.launcher;
 
 /**
@@ -99,6 +110,7 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
   if (parsed.artServerUrl !== undefined && !parseArtOrigin(parsed.artServerUrl))
     problems.push("artServerUrl: Use only HTTP or HTTPS, a host and an optional port.");
   problems.push(...appearanceProblems(parsed.appearance), ...notesDirProblems(parsed.notesDir));
+  problems.push(...settingProblems(parsed, SETTING_FIELDS, VALIDATED_ELSEWHERE));
   if (Array.isArray(parsed.launchers)) {
     for (const [i, launcher] of parsed.launchers.entries()) {
       if (!isJsonObject(launcher)) continue; // normalizeConfig reports non-objects
@@ -132,17 +144,23 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
 /**
  * What the editor shows: the file as it is, or the default template when there is no file yet.
  * @param {string} path
- * @param {{ defaultText?: string, schema?: Record<string, unknown> }} [opts]
- * @returns {Promise<{ path: string, exists: boolean, text: string, defaultText: string, schema: Record<string, unknown>, tooLarge?: boolean }>}
+ * `overrides` names the settings an environment variable is overriding right now (the schema's `x-env`),
+ * so the editor can say that the saved value is not the one in use.
+ * @param {{ defaultText?: string, schema?: Record<string, unknown>, env?: Record<string, string | undefined> }} [opts]
+ * @returns {Promise<{ path: string, exists: boolean, text: string, defaultText: string, schema: Record<string, unknown>, overrides: Record<string, import("./env-overrides.mjs").EnvOverride>, tooLarge?: boolean }>}
  */
-export async function readEditorState(path, { defaultText = defaultConfigText(), schema = CONFIG_SCHEMA } = {}) {
+export async function readEditorState(
+  path,
+  { defaultText = defaultConfigText(), schema = CONFIG_SCHEMA, env = process.env } = {},
+) {
+  const overrides = envOverrides(settingFields(schema), env);
   try {
     if ((await stat(path)).size > MAX_CONFIG_BYTES) {
-      return { path, exists: true, text: defaultText, defaultText, schema, tooLarge: true };
+      return { path, exists: true, text: defaultText, defaultText, schema, overrides, tooLarge: true };
     }
-    return { path, exists: true, text: await readFile(path, "utf8"), defaultText, schema };
+    return { path, exists: true, text: await readFile(path, "utf8"), defaultText, schema, overrides };
   } catch (err) {
-    if (errCode(err) === "ENOENT") return { path, exists: false, text: defaultText, defaultText, schema };
+    if (errCode(err) === "ENOENT") return { path, exists: false, text: defaultText, defaultText, schema, overrides };
     throw err;
   }
 }

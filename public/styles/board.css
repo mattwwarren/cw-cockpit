@@ -19,6 +19,8 @@
   padding: var(--space-3);
   color: var(--fg);
   background: var(--bg);
+  /* The canvas sizes itself from the pane (cqw/cqh below), not from its own content. */
+  container-type: size;
 }
 .board-list {
   display: grid;
@@ -174,8 +176,10 @@
 .board-canvas {
   display: block;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  max-height: 22rem;
+  /* Fill the pane: as wide as the content box, 16:9 in a tall pane, the full visible height in a
+     short wide one (the art letterboxes inside, see boardViewport). The list and legends sit below
+     and are reached by scrolling. The floor keeps creatures legible in a narrow pane. */
+  height: max(12rem, min(56.25cqw, 100cqh));
   margin-bottom: var(--space-2);
   background: var(--panel);
 }

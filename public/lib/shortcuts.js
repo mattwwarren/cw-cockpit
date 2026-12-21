@@ -44,6 +44,7 @@ const unbound = { linux: "", mac: "" };
 export const SHORTCUTS = [
   { id: "new-tab", label: "New &Tab…", menu: "File", keys: keys("Control+Shift+T"), scope: "app" },
   { id: "new-note", label: "New Scratch &Note", menu: "File", keys: keys("Control+Shift+N"), scope: "app" },
+  { id: "open-file", label: "&Open File…", menu: "File", keys: keys("Control+Alt+O", "Command+O"), scope: "app" },
   { id: "show-squad-board", label: "Show squad board", menu: "View", keys: keys("Control+Shift+O"), scope: "app" },
   { id: "close-tab", label: "&Close Tab", menu: "File", keys: keys("Control+Shift+W"), scope: "app" },
   {

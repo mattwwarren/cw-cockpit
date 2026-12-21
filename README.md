@@ -449,6 +449,11 @@ machine. Anything that can read your files, agents included, can read them.
 
 ### Preview
 
+Choose **File → Open File…** or **+ → Open file…**, or press **Ctrl+Alt+O** (**Cmd+O** on macOS).
+Paste an absolute or workspace-relative path and press Enter to preview it in a tab.
+Ctrl+O stays available to terminal programs. Use **Source** in the pane header to read the
+original Markdown or HTML and **Rendered** to switch back. Both views are read-only.
+
 Ctrl-click (Cmd-click on macOS) a printed path to a `.md`, `.markdown`, `.html` or `.htm` file and
 it opens in a read-only preview pane beside the terminal. The pane re-reads the file as it changes,
 keeps your scroll position, and moves, splits and closes like any other pane. Scripts in a previewed

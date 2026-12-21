@@ -139,7 +139,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     resumes on a banner press; it listens for `RESUME_REQUEST_EVENT` and `TERMINALS_POLLED_EVENT`
     from `lib/events.js`, as `preview.js` does for its event, and only `app.js` imports it; `panes.js`
     owns the one transition, `setEnded`).
-  - Preview: `preview.js` (a read-only pane kind: the sandboxed frame, polling, `openPreview`, the page
+  - Preview: `open-file.js` prompts for a workspace path. `preview.js` manages the read-only
+    pane (sandboxed frame, plain text source, polling, `openPreview`, the page
     event `cockpit:preview-open` that Ctrl-click dispatches). Nothing in the import cycle imports it,
     so it sits outside the cycle; it is opened by that page event, not by an import.
   - Notes: `notes.js` (the scratch note pane kind: editor, autosave, conflicts, copy; opened by

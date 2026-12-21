@@ -3,7 +3,7 @@
 import { addTabBtn, closestFrom, el, menuEl, reportError, treeList } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { launchDirOf, relDir } from "../core/workspace.js";
-import { NOTE_NEW_EVENT, SHOW_SQUAD_BOARD_EVENT } from "../lib/events.js";
+import { NOTE_NEW_EVENT, OPEN_FILE_EVENT, SHOW_SQUAD_BOARD_EVENT } from "../lib/events.js";
 import { isServerTerminal, KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { navigateKey } from "../lib/list-keys.js";
@@ -220,6 +220,14 @@ function wireAddTab() {
       returnFocus: () => addTabBtn,
       extras: [
         { label: "New scratch note", onPick: () => window.dispatchEvent(new Event(NOTE_NEW_EVENT)) },
+        {
+          label: "Open file…",
+          available: () => true,
+          onPick: () => {
+            addTabBtn.focus();
+            window.dispatchEvent(new Event(OPEN_FILE_EVENT));
+          },
+        },
         {
           label: "Squad board",
           available: () => true,

@@ -16,6 +16,10 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
 - Shift+Enter in a terminal sends ESC CR, the same bytes as Alt+Enter, so a program that takes Alt+Enter
   as "new line" (Claude Code) takes both. It is a translation in the pane, not an app shortcut; Alt+Enter
   still reaches the terminal unchanged (`test/e2e/tab-session.e2e.mjs`).
+- Ctrl+Alt+O (Cmd+O on macOS), File > Open File… or + > Open file… focuses a path field.
+  Enter opens an absolute or workspace-relative path in a new preview tab or focuses an
+  existing preview. A failed open keeps the field editable. Esc returns to the opener
+  (`test/e2e/open-file.e2e.mjs`). Ctrl+O stays with the terminal.
 - Ctrl+Q — quit, including while a terminal is focused. With unsaved config-editor changes it asks
   first and waits for the answer (see Config editor below).
 - Ctrl+Alt+R — restart the cockpit (relaunch the app; tmux sessions survive).
@@ -148,8 +152,9 @@ Panes:
   good text and shows a note; a file outside the workspace root shows the rule and none of its
   content. It moves like any pane and never decides a tab's group unless it is alone in the tab
   (`test/e2e/preview-links.e2e.mjs`). Registered shortcuts still work with it focused. Known gaps:
-  no relative images or stylesheets in a preview; files outside the root cannot be previewed; there
-  is no keyboard route to open a preview.
+  no relative images or stylesheets in a preview; files outside the root cannot be previewed.
+- Source in a preview header shows the original markup as plain text. Rendered switches back
+  in the same pane. Both views follow file updates (`test/e2e/open-file.e2e.mjs`).
 - Input typed while a terminal is still connecting is kept (up to 64 KB) and sent in order when it
   opens. If the connection closes before it opened, the pane shows "connection closed" and the typed
   text is dropped, not replayed on reattach; input past the limit shows a banner instead of vanishing
@@ -279,6 +284,15 @@ arrows, server settings); a menu is `.menu`; text for assistive technology only 
   activating it again closes the disclosure while keeping focus on the row.
   Closing the board detaches only its view. The final board tab returns focus
   to New Tab. (`test/e2e/board-pane.e2e.mjs`)
+- The board canvas is the main thing on the board: it fills the pane's content width, is 16:9 in a tall pane
+  and the pane's full visible height in a short wide one, with a floor of 12rem in a narrow pane. It never
+  exceeds the visible pane height, so the ticket list and legends sit below it and are reached by scrolling.
+  It repaints when the pane or window resizes and picks map through the resized canvas
+  (`test/e2e/board-size.e2e.mjs`).
+- Focus rings on the board follow the last real input (`data-input` on `<html>`, set by
+  `public/core/input-modality.js`): a key press shows the ring on the pane title and on rows, a mouse or
+  touch gesture never does, even when a script moves focus (tab activation, a row that goes away)
+  (`test/e2e/board-focus.e2e.mjs`).
 - The board retains its place during shared cw updates. Loading, partial,
   stale, disconnected, and empty states use text labels; unavailable facts are
   written as “Unavailable”. The feed status stays visible while scrolling.

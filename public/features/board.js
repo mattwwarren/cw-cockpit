@@ -119,6 +119,10 @@ function createReservation() {
   const close = paneButton("iconbtn-close pclose", "Close Squad board", "Close Squad board", "×");
   head.append(dot, title, move, splitRight, splitDown, close);
   const body = el("div", "pbody board-body");
+  // The canvas fills the pane, so the body scrolls even when no ticket button is inside it to focus.
+  body.tabIndex = 0;
+  body.setAttribute("role", "region");
+  body.setAttribute("aria-label", "Squad board contents");
   const banner = el("p", "board-banner");
   banner.setAttribute("role", "status");
   banner.hidden = true;

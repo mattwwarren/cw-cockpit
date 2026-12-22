@@ -54,3 +54,13 @@ export async function openShell(/** @type {Cockpit} */ c, /** @type {string} */ 
   await c.page.locator(".tabview.active .pane.focused .xterm").first().waitFor();
   await waitForPrompt(c);
 }
+
+/**
+ * Opens the Squad board in a new tab through the "+" menu, as a user would with a pointer, and waits
+ * for its canvas. (`revealBoard` in board-parity-kit.mjs is the keyboard-shortcut route.)
+ */
+export async function openBoard(/** @type {Cockpit} */ c) {
+  await c.page.locator("#addtab").click();
+  await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
+  await c.page.locator(".squad-board canvas").waitFor();
+}

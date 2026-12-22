@@ -16,6 +16,8 @@ before(async () => {
   c = await launchCockpit({
     cwFixtures: true,
     workspaceDirs: ["project"],
+    // Larger than the app's 1280x800 window: Chromium shrinks a window that exactly matches the screen by 1px.
+    displaySize: { width: 1440, height: 900 },
     launchers: [
       {
         id: "client-tool",
@@ -32,6 +34,7 @@ before(async () => {
       },
     ],
   });
+  assert.equal(await c.page.evaluate(() => innerWidth), 1280, "the window opens at its default width");
 });
 after(async () => {
   await c?.close();

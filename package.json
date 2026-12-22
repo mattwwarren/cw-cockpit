@@ -2,6 +2,7 @@
   "name": "cw-cockpit",
   "version": "0.1.0",
   "private": true,
+  "license": "Unlicense",
   "type": "module",
   "description": "Spike: browser cockpit that lists Claude background sessions and attaches to them in xterm.js",
   "main": "main.mjs",

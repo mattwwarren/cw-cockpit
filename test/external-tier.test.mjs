@@ -110,6 +110,7 @@ test("the gate calling test:external in any form fails", () => {
     "if ! pnpm test:external; then exit 1; fi",
     `node ${EXTERNAL}`,
     "cd test/external",
+    "echo start & pnpm test:external",
   ]) {
     fails(gateLine(line), RUNS_TIER);
   }

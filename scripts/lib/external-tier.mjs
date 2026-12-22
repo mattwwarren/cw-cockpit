@@ -17,7 +17,7 @@ const isGateOnly = (path) => GATE_TEST.test(path) || GATE_ONLY_FILES.includes(pa
 
 // One piece of shell text: continuation, escape, '…', "…", comment, separator, blank, lone quote, any character.
 const PIECE =
-  /\\\n|\\([\s\S])|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|(?<![^\s;&|()])#[^\n]*|(&&|[;|()\n])|([ \t\r]+)|(["'])|([\s\S])/g;
+  /\\\n|\\([\s\S])|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|(?<![^\s;&|()])#[^\n]*|(&&|(?<![<>])&(?!>)|[;|()\n])|([ \t\r]+)|(["'])|([\s\S])/g;
 
 // One step through shell text, as far as finding substitutions needs. Inside "…", quotes and # are plain text.
 const IN_CODE = /\\[\s\S]|\$\(|(?<![^\s;&|()])#[^\n]*|'[^']*'|[\s\S]/y;

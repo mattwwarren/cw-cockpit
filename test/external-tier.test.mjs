@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -148,6 +149,7 @@ test("a pnpm, npm or node form the parser does not know cannot be verified", () 
     "npm run-script test",
     "npm run missing",
     "node --run test",
+    "pnpm exec",
   ]) {
     fails(gateLine(line), UNVERIFIABLE);
   }
@@ -158,6 +160,27 @@ test("an unterminated quote cannot be verified", () => {
 test("command -v and for loops name tools without running them", () => {
   assert.deepEqual(problems(gateLine("command -v pnpm >/dev/null 2>&1")), []);
   assert.deepEqual(problems(gateLine("for tool in pnpm uv; do true; done")), []);
+});
+test("printed, escaped and quoted text is not run", () => {
+  for (const line of [
+    "echo pnpm test:external",
+    "LANG=C echo pnpm test:external",
+    "if ! echo pnpm test:external; then true; fi",
+    'echo "a; pnpm test:external"',
+  ]) {
+    assert.deepEqual(problems(gateLine(line)), [], line);
+  }
+});
+test("an escaped separator does not start a new command", () => {
+  assert.deepEqual(problems(gateLine("echo a\\; pnpm test:external")), []);
+});
+test("a target that matches no external file passes", () => {
+  for (const command of [
+    "node --test a-directory-with-a-long-name/*.mjs",
+    "node --test test/e2e/../external/*.spec.mjs",
+  ]) {
+    assert.deepEqual(problems(unitScript(command)), [], command);
+  }
 });
 test("a script that calls itself is followed once", () => {
   assert.deepEqual(
@@ -193,7 +216,18 @@ test("an import cycle in the closure ends", () => {
   assert.deepEqual(problems(addFile("preflight.mjs", 'import "./preflight.mjs";\nexport const p = 1;')), []);
 });
 
+test("a bare specifier and a missing file are not followed", () => {
+  assert.deepEqual(problems(addFile("test/c.test.mjs", 'import "external/pkg";')), []);
+  assert.deepEqual(problems(addFile(EXTERNAL, 'import "./missing.mjs";')), []);
+});
+
 // Layout, and failing closed.
+test("a helper alone does not make a tier", () => {
+  fails((t) => {
+    delete t.files[EXTERNAL];
+    t.files["test/external/helper.mjs"] = "";
+  }, /no external test files/);
+});
 test("an external file outside test/external/ fails, at the root of test or nested", () => {
   for (const path of ["test/y.external.mjs", "test/external/deep/y.external.mjs"]) {
     fails(addFile(path, ""), /belongs directly in test\/external\//);
@@ -238,6 +272,27 @@ test("the check passes on this repository", () => {
   const r = spawnSync(process.execPath, ["scripts/check-external-tier.mjs"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^external tier: /);
+});
+test("the check cannot run, and never passes, without something to read", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "cockpit-external-tier-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(join(ROOT, "scripts"), join(dir, "scripts"), { recursive: true });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+  execFileSync("git", ["init", "-q"], { cwd: dir, env });
+  const write = (name, text) => writeFileSync(join(dir, name), text);
+  const cannotRun = (message) => {
+    const r = spawnSync(process.execPath, ["scripts/check-external-tier.mjs"], { cwd: dir, env, encoding: "utf8" });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, message);
+  };
+  cannotRun(/cannot read what the gate runs/);
+  write("package.json", "{}");
+  cannotRun(/is empty/);
+  write("package.json", '{"scripts": {}}');
+  write("scripts/ci-local.sh", "\n");
+  cannotRun(/is empty/);
+  write(".gitignore", "*\n");
+  cannotRun(/no JavaScript files found/);
 });
 test("the merge gate runs the check", () => {
   assert.match(readFileSync(join(ROOT, "scripts/ci-local.sh"), "utf8"), /node scripts\/check-external-tier\.mjs$/m);

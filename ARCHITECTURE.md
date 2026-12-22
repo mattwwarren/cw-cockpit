@@ -11,6 +11,7 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   `tsc --strict`.
   - `server.mjs` serves the page and the API; `launcher.mjs` owns tmux and launching;
     `cw_feed.mjs` reads cw.
+  - `tmux-list.mjs` reads the tmux session list and nudges tmux to reap a dead pane that has no exit status.
   - `pty-input.mjs` is the browser input gate for a tmux pane: it classifies WebSocket input
     (mouse, focus and terminal replies are not keys) and leaves tmux copy-mode before a typed key.
   - `servers-api.mjs` is the Servers drawer's API (`/api/servers`, `/api/servers/launch`,

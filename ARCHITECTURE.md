@@ -78,7 +78,9 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   `public/`), so relative imports inherit the per-run token. `public/index.html` is
   the only HTML and loads `styles/*.css` and `app.js`.
 - `test/*.test.mjs`: node unit tests (`pnpm test`). `test/e2e/*.e2e.mjs`: Electron
-  end-to-end tests (`pnpm test:e2e`). `test/fixtures/` are captured cw output.
+  end-to-end tests (`pnpm test:e2e`). `test/external/*.external.mjs`: tests of behaviour
+  we rely on but do not own (`pnpm test:external`), which the merge gate does not run (see
+  [The external tier](#the-external-tier)). `test/fixtures/` are captured cw output.
 
 ## Front-end module map
 
@@ -250,6 +252,12 @@ names the step. What each step protects:
   may only lose entries or lower counts relative to the merge base, and the code must match it: no
   new cycle, no cycle that grows, and a cycle that shrinks must be lowered in the file.
   `node scripts/check-import-cycles.mjs --list` prints the modules of each cycle.
+- `external tier`: the gate runs no external test, and the external tier imports no gate-only kit
+  (`scripts/lib/external-tier.mjs`). It follows the `package.json` scripts the gate runs, including the
+  lifecycle scripts of `pnpm install`. It fails closed: every `node --test` target the gate reaches must
+  be a literal `.mjs` path or `<dirs>/*<suffix>.mjs`, and a `pnpm`, `npm` or `node` form it does not
+  know is a problem. So are arguments after a followed script name, and a `$(...)` or backtick
+  substitution outside single quotes and comments whose lines name one of those three.
 - `uv lock`, `biome` (warnings are errors), `tsc` (baseline over all JS), `tsc --strict`
   (root `*.mjs`), `ruff`, `mypy --strict`: static correctness.
 - `install: electron binary`: fetches the Electron binary so the first e2e launch is not
@@ -257,6 +265,22 @@ names the step. What each step protects:
 - `tests` (`pnpm test`): node unit tests, including the gate scripts' own tests.
 - `e2e` (`pnpm test:e2e`): the real Electron app, hermetic (below), with an `axe-core`
   scan; serious or critical WCAG 2.x A/AA violations not on the allowlist fail it.
+
+### The external tier
+
+A test that runs no line of ours and asserts external behaviour our code relies on belongs here
+(the test audit's `demote` verdict, `docs/rfcs/0002-test-audit.md`; D-1 of RFC 0002). It is still
+checked, outside the merge gate.
+- **Where and what name**: `test/external/<name>.external.mjs`, directly in that folder, so neither
+  the unit nor the e2e glob can match it. Helpers only external tests use may sit beside it under
+  other names.
+- **Run**: `pnpm test:external`. The files run one at a time, since some will launch Electron.
+- **Gate-only kit, which the tier must not import, directly or through other modules**:
+  `*.test.mjs`, `*.e2e.mjs`, `test/e2e/a11y-kit.mjs`, `test/e2e/axe.mjs` and `scripts/**`. The launch
+  kit (`harness.mjs`, `flows.mjs`, `display.mjs`, `temp-home.mjs`, `terminal-keys.mjs`) is allowed.
+- **Worked example**: `test/external/preflight.external.mjs` (the Electron package has no install
+  script).
+- A weekly job that runs the tier is #123; nothing runs it on a schedule yet.
 
 ### The e2e harness
 
@@ -322,6 +346,10 @@ These holes are accepted and recorded. They are not permission to exploit them.
   - The JS scanner decides what is a regex literal heuristically.
 - **Ratchets.** A ratchet file that is absent at the merge base is created freely
   (bootstrap), so on a long-lived branch a count could rise before the first merge.
+- **External tier check.** It does not follow shell scripts the gate calls, a command held in a
+  `bash -c` string or a variable, or a runner other than `pnpm`, `npm` and `node`. It reads every
+  target from the repository root, so a `cd` before `node --test` is not tracked. Computed imports
+  in gate files are not checked.
 - **E2E.**
   - `claude` and `cw` are stubbed, so their success paths are not exercised end to end.
   - Xvfb + icewm is not GNOME or KDE: window-edge resize and real window-manager

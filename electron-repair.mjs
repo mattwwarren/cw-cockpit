@@ -1,9 +1,9 @@
-// One-time self-repair for a skipped Electron download, for a real `cw-cockpit` launch only.
+// One-time self-repair for a missing Electron binary, for a real `cw-cockpit` launch only.
 //
-// Why it exists: a managed `.npmrc` with `ignore-scripts=true`, a package manager that blocks
-// dependency build scripts, or an offline first install leave the `electron` package without its
-// binary. `preflight.mjs` detects that; this module acts on it by running Electron's own
-// installer (`node_modules/electron/install.js`) and looking again.
+// Why it exists: a fresh install has no binary, because Electron 45's package has no install
+// script, so fetching cw-cockpit downloads nothing. `preflight.mjs` detects that; this module
+// acts on it by running Electron's own installer (`node_modules/electron/install.js`) and
+// looking again.
 //
 // It is a separate module because `preflight.mjs` is imported by code that must stay free of side
 // effects (the generated launcher stub's `launcher-boot.mjs`), and because the policy of when a
@@ -19,9 +19,10 @@
 //    scripts on purpose can keep that policy.
 
 import { spawnSync } from "node:child_process";
+import { OPT_OUT_ENV } from "./preflight.mjs";
 
-/** Environment variable that turns the automatic download off. */
-export const OPT_OUT_ENV = "CW_COCKPIT_NO_AUTO_INSTALL";
+export { OPT_OUT_ENV };
+
 /** Upper bound on the installer: long enough for a slow link, short enough that a stalled one ends. */
 export const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -63,7 +64,7 @@ export function describeInstallResult({ status, signal, error }) {
 /**
  * @param {Finding & { path?: string, installScript?: string }} finding  A `checkElectron` result.
  * @param {{
- *   recheck: () => Finding & { path?: string },
+ *   recheck: (opts: { downloadTried: boolean }) => Finding & { path?: string },
  *   run?: (script: string) => InstallResult,
  *   env?: NodeJS.ProcessEnv,
  *   interactive?: boolean,
@@ -80,7 +81,7 @@ export function repairElectron(
   if (env[OPT_OUT_ENV] || !interactive) return finding;
   console.error("Electron's binary is missing; downloading it now (one time, about 100MB)...");
   const result = run(finding.installScript);
-  const again = recheck();
+  const again = recheck({ downloadTried: true });
   if (again.path !== undefined) return again;
   return {
     ...again,

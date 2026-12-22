@@ -53,7 +53,7 @@ if (args.includes("--uninstall-launcher")) {
   }
 }
 
-// A skipped download is repaired in place on a real launch (and for --install-launcher), when
+// A missing binary is repaired in place on a real launch (and for --install-launcher), when
 // someone can see it; --check only reports, so it stays read-only and offline.
 const checkOnly = args.includes("--check");
 const found = checkElectron();

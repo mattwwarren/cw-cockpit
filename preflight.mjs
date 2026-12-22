@@ -20,6 +20,9 @@ export const MIN_TMUX = { major: 3, minor: 2 };
 /** @type {Version} */
 export const MIN_PYTHON = { major: 3, minor: 9 };
 
+/** Environment variable that turns the automatic Electron download off (see electron-repair.mjs). */
+export const OPT_OUT_ENV = "CW_COCKPIT_NO_AUTO_INSTALL";
+
 /**
  * Parses `tmux -V` output: "tmux 3.4", "tmux 3.3a", "tmux next-3.5". Null for "tmux master".
  * @param {string} text
@@ -185,16 +188,55 @@ export function locateElectron({
 }
 
 /**
- * Whether the Electron binary is actually there. The most likely failure on a clean machine is a
- * skipped download: `ignore-scripts=true` in .npmrc, a package manager that blocks dependency
- * build scripts, or an offline install. The tmux/python/claude checks cannot see that, so
- * without this `--check` would print all-clear and the real launch would then fail. On success
- * the finding carries the binary's path, so the launcher spawns exactly what was checked.
- * @param {{ packageDir?: string, env?: NodeJS.ProcessEnv, exists?: (p: string) => boolean, readFile?: (p: string) => string }} [opts]
+ * Whether npm's config has `ignore-scripts` on. Asking npm covers both `.npmrc` and the
+ * `npm_config_*` environment; a missing, failing or slow npm counts as not set.
+ * @param {Run} run
+ * @returns {boolean}
+ */
+function ignoreScriptsSet(run) {
+  const r = run("npm", ["config", "get", "ignore-scripts", "--logs-max=0", "--no-update-notifier"]);
+  // a line of its own: stdout carries stderr too, so npm's warnings can precede the answer
+  return r.status === 0 && /^true$/m.test(r.stdout);
+}
+
+/**
+ * What to do about a missing binary. `separator` joins it to the lead sentence.
+ * @param {{ script: string, env: NodeJS.ProcessEnv, downloadTried: boolean, separator: ";" | ".", run: Run }} opts
+ * @returns {string}
+ */
+function missingElectronHint({ script, env, downloadTried, separator, run }) {
+  if (env.ELECTRON_OVERRIDE_DIST_PATH) {
+    return `${separator} ELECTRON_OVERRIDE_DIST_PATH is set, so nothing is downloaded: put the binary there, or unset it`;
+  }
+  if (env[OPT_OUT_ENV]) {
+    return `${separator} ${OPT_OUT_ENV} is set, so a launch will not download it; fetch it with: node ${script}`;
+  }
+  if (downloadTried) return `${separator} ${separator === "." ? "Fetch" : "fetch"} it with: node ${script}`;
+  const note = ignoreScriptsSet(run)
+    ? ` (ignore-scripts is set in your npm config; it does not stop that download, so set ${OPT_OUT_ENV}=1 if it should)`
+    : "";
+  return `${separator} ${separator === "." ? "A" : "a"} \`cw-cockpit\` launch from a terminal downloads it, or fetch it now with: node ${script}${note}`;
+}
+
+/**
+ * Whether the Electron binary is actually there. A missing one is normal on a fresh install:
+ * Electron's package has no install script, so nothing downloads it until a launch or a hand run
+ * of its installer. The tmux/python/claude checks cannot see that, so without this `--check`
+ * would print all-clear and the real launch would then fail. On success the finding carries the
+ * binary's path, so the launcher spawns exactly what was checked.
+ * @param {{ packageDir?: string, env?: NodeJS.ProcessEnv, exists?: (p: string) => boolean, readFile?: (p: string) => string, run?: Run, downloadTried?: boolean }} [opts]
+ *   `downloadTried`: the automatic download has just run, so do not promise it again.
  * @returns {Finding & { path?: string, installScript?: string }}  `installScript` is set on a
  *   fatal finding that running Electron's own installer would fix.
  */
-export function checkElectron({ packageDir, env, exists = existsSync, readFile } = {}) {
+export function checkElectron({
+  packageDir,
+  env,
+  exists = existsSync,
+  readFile,
+  run = defaultRun,
+  downloadTried = false,
+} = {}) {
   let dir = packageDir;
   if (dir === undefined) {
     try {
@@ -209,30 +251,26 @@ export function checkElectron({ packageDir, env, exists = existsSync, readFile }
     }
   }
   const script = join(dir, "install.js");
-  const hint = `its download did not run (check for ignore-scripts in .npmrc, or a package manager that blocks build scripts); fetch it with: node ${script}`;
   // Resolve the environment once so the lookup and the repair decision cannot disagree. Running
   // install.js only helps when the lookup then looks where it writes: with an override dir set
   // the binary is expected elsewhere, and a download would not fix anything.
   const lookupEnv = env ?? process.env;
   const installScript = lookupEnv.ELECTRON_OVERRIDE_DIST_PATH ? undefined : script;
   const binary = locateElectron({ packageDir: dir, env: lookupEnv, exists, readFile });
-  if (binary === null) {
-    return {
-      tool: "electron",
-      level: "fatal",
-      message: `Electron's binary was never downloaded (no path.txt): ${hint}`,
-      installScript,
-    };
-  }
-  if (!exists(binary)) {
-    return {
-      tool: "electron",
-      level: "fatal",
-      message: `Electron binary missing at ${binary}: ${hint}`,
-      installScript,
-    };
-  }
-  return { tool: "electron", level: "ok", message: "electron", path: binary };
+  if (binary !== null && exists(binary)) return { tool: "electron", level: "ok", message: "electron", path: binary };
+  // built only here, so a present binary never spawns npm
+  const hint = missingElectronHint({
+    script,
+    env: lookupEnv,
+    downloadTried,
+    separator: binary === null ? ";" : ".",
+    run,
+  });
+  const lead =
+    binary === null
+      ? "Electron's binary was never downloaded. A fresh install has none"
+      : `Electron binary missing at ${binary}`;
+  return { tool: "electron", level: "fatal", message: `${lead}${hint}`, installScript };
 }
 
 /** @param {Finding[]} findings */

@@ -16,8 +16,7 @@ installed" without it). On macOS: `brew install node tmux`.
     npm install -g github:mattwwarren/cw-cockpit
     cw-cockpit
 
-or without installing: `npx github:mattwwarren/cw-cockpit`. The repo is private, so git
-must be able to reach it (an SSH key or a credential helper).
+or without installing: `npx github:mattwwarren/cw-cockpit`.
 
 **A fresh install has no Electron binary.** Electron 45's package has no install script, so fetching
 cw-cockpit (`npm install -g` or `npx`) does not download it, and `cw-cockpit --check` reports it
@@ -598,3 +597,13 @@ Each command writes one compact JSON array and a final LF. It contains 63 frames
 `sequence` is the committed roster sequence, repeated for the nine samples in each
 poll. Live frames expose read-only poses via `frame.poses.get(keyOf(ticketId, client))`
 and `frame.poses.values()`, plus ordered `frame.interactions`.
+
+## License
+
+cw-cockpit is released under the [Unlicense](LICENSE). Bundled third-party assets keep their own
+licences:
+
+- Monaspace Neon (`public/fonts/monaspace-neon-var.woff2`) is under the SIL Open Font License 1.1,
+  whose text ships in `public/fonts/LICENSE-Monaspace.txt`.
+- The app icon (`assets/icon.svg`, `assets/icon.png`, `assets/icon.icns`) is built from glyph
+  outlines of DejaVu Sans Mono, from the [DejaVu fonts](https://dejavu-fonts.github.io/License.html).

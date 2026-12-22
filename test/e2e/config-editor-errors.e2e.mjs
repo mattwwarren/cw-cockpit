@@ -4,7 +4,7 @@
 //  - A save the server refuses (403, with a JSON reason or a plain-text body) or never receives says
 //    "Not saved:" and why, in the footer and to screen readers. The editor never stays on "Saving…".
 //  - The edited text stays in its field, the title still says "Unsaved changes" and the file on disk
-//    is unchanged. Saving again works once the cause is gone; Close still asks "Discard changes?".
+//    is unchanged. An answer that cannot be read is not taken for a save. Saving again works once the cause is gone; Close still asks "Discard changes?".
 //  - A check that cannot reach the server says so and keeps Save disabled; the next edit checks again.
 //  - A save the server rejects because the config has problems puts the problem under its field.
 //  - axe finds nothing in each error state.
@@ -120,6 +120,17 @@ test("a refused save (403) with a plain-text body shows the HTTP status", async 
     await c.page.unroute(configApi);
   }
   await assertCloseAsks();
+});
+
+test("an unreadable answer to a save is a failure, even with a 200", async () => {
+  await failSaves((route) => route.fulfill({ status: 200, contentType: "text/plain", body: "proxy page" }));
+  try {
+    await renameAndSave("Unread");
+    await until("the save to be reported as failed", async () => /^Not saved: ./.test(await textOf(footer())));
+    assert.equal(await dialog().locator(".ce-dirty").isVisible(), true, "not taken for saved");
+  } finally {
+    await c.page.unroute(configApi);
+  }
 });
 
 test("a save that never reaches the server says so and can be retried", async () => {

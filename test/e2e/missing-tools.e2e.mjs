@@ -12,11 +12,15 @@
 //  - axe finds nothing in any of these states.
 
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { KEYS } from "../../public/core/store.js";
 import { assertAccessible } from "./axe.mjs";
 import { openShell, until } from "./flows.mjs";
 import { focusTerminal, launchCockpit } from "./harness.mjs";
+import { makeTempHome } from "./temp-home.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
@@ -78,6 +82,40 @@ async function assertNoticeGone(/** @type {Cockpit} */ c) {
   assert.equal(await notice(c).textContent(), "");
   assert.equal(await c.page.locator("#restorenotice-dismiss").isVisible(), false);
 }
+
+test("the harness's PATH without a tool keeps every other program, found as the shell would", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cockpit-path-"));
+  const saved = process.env.PATH;
+  /** @type {string | undefined} */
+  let home;
+  try {
+    const program = (/** @type {string} */ path, mode = 0o755) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), "#!/bin/sh\n", { mode });
+    };
+    program("one/cw");
+    program("one/both");
+    program("one/plain", 0o644);
+    program("two/both");
+    program("two/plain");
+    process.env.PATH = ["one", "absent", "two"].map((name) => join(dir, name)).join(delimiter);
+    const made = makeTempHome({ missing: ["cw"] });
+    home = made.dir;
+    assert.deepEqual(readdirSync(made.path).sort(), ["both", "plain"]);
+    assert.equal(readlinkSync(join(made.path, "both")), join(dir, "one/both"), "the first directory wins");
+    assert.equal(
+      readlinkSync(join(made.path, "plain")),
+      join(dir, "two/plain"),
+      "a file that cannot run is passed over",
+    );
+    assert.equal(existsSync(join(made.stubs, "cw")), false);
+    assert.equal(existsSync(join(made.stubs, "claude")), true);
+  } finally {
+    process.env.PATH = saved;
+    rmSync(dir, { recursive: true, force: true });
+    if (home) rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test("without cw the Cockpit panel says it is unavailable and terminals still work", async () => {
   const c = await launchCockpit({ workspaceDirs: ["alpha"], missing: ["cw"] });

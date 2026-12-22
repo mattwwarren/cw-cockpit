@@ -602,7 +602,6 @@ and `frame.poses.values()`, plus ordered `frame.interactions`.
 
 cw-cockpit is released under the [Unlicense](LICENSE). Bundled third-party assets keep their own
 licences:
-
 - Monaspace Neon (`public/fonts/monaspace-neon-var.woff2`) is under the SIL Open Font License 1.1,
   whose text ships in `public/fonts/LICENSE-Monaspace.txt`.
 - The app icon (`assets/icon.svg`, `assets/icon.png`, `assets/icon.icns`) is built from glyph

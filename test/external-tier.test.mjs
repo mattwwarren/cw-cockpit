@@ -143,6 +143,29 @@ test("redirections after a script name are not arguments", () => {
     assert.deepEqual(problems(gateLine(line)), [], line);
   }
 });
+test("a command substitution the parser reads as text cannot be verified", () => {
+  for (const line of [
+    'x="$(pnpm test:external)"',
+    "x=`pnpm test:external`",
+    'x="`npm test`"',
+    'echo "$(pnpm test:external)"',
+    'x="$(cd "a" && pnpm test)"',
+    "echo `node --test`",
+  ]) {
+    fails(gateLine(line), UNVERIFIABLE);
+  }
+});
+test("substitutions naming no runner, and quoted or escaped ones, pass", () => {
+  for (const line of [
+    'cd "$(dirname "$0")/.."',
+    'x="$(dirname "$0")/node_modules"',
+    "x=`date`",
+    "printf 'run $(pnpm test:external) or `node --test`\\n'",
+    'echo "run \\`pnpm test\\` or \\$(npm test)"',
+  ]) {
+    assert.deepEqual(problems(gateLine(line)), [], line);
+  }
+});
 test("pre and post scripts of a followed script are followed", () => {
   for (const name of ["pretest", "posttest"]) {
     fails((t) => {

@@ -19,9 +19,17 @@ const isGateOnly = (path) => GATE_TEST.test(path) || GATE_ONLY_FILES.includes(pa
 const PIECE =
   /\\\n|\\([\s\S])|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|(?<![^\s;&|()])#[^\n]*|(&&|[;|()\n])|([ \t\r]+)|(["'])|([\s\S])/g;
 
-/** The script's commands as word lists, split where the shell splits them; quotes and comments respected. */
+// A substitution the shell runs inside double quotes; backslash-escaped characters are removed before the test.
+const QUOTED_SUBSTITUTION = /\$\(|`/;
+const RUNNER_NAME = /\b(pnpm|npm|node)\b/;
+
+/**
+ * The script's commands as word lists, split where the shell splits them; quotes and comments respected.
+ * `substituted` holds the commands with a substitution read as text: in double quotes, or in backticks.
+ */
 function commandsOf(script) {
   const commands = [[]];
+  const substituted = new Set();
   let word = null;
   let unterminated = false;
   const endWord = () => {
@@ -30,6 +38,8 @@ function commandsOf(script) {
   };
   for (const [, escaped, single, double, separator, blank, quote, char] of script.matchAll(PIECE)) {
     const literal = escaped ?? single ?? double ?? char;
+    if (char === "`" || QUOTED_SUBSTITUTION.test(double?.replace(/\\[\s\S]/g, "") ?? ""))
+      substituted.add(commands.at(-1));
     if (literal !== undefined) word = (word ?? "") + literal;
     else if (blank !== undefined) endWord();
     else if (separator !== undefined) {
@@ -38,7 +48,7 @@ function commandsOf(script) {
     } else if (quote !== undefined) unterminated = true;
   }
   endWord();
-  return { commands, unterminated };
+  return { commands, substituted, unterminated };
 }
 
 const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "{"]);
@@ -79,8 +89,12 @@ function follow(shellText, scripts) {
   const followed = new Set();
 
   function script(text) {
-    const { commands, unterminated } = commandsOf(text);
+    const { commands, substituted, unterminated } = commandsOf(text);
     if (unterminated) run.unverifiable.add("an unterminated quote");
+    // Checked before assignments and naming commands are dropped: both still run a substitution.
+    for (const words of substituted) {
+      if (words.some((w) => RUNNER_NAME.test(w))) run.unverifiable.add(words.join(" "));
+    }
     for (const words of commands.map(bareCommand)) if (!onlyNames(words)) command(words);
   }
 

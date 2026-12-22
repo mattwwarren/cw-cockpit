@@ -132,8 +132,10 @@ Panes:
   "light" or "dark". An explicit theme wins over the system's preference everywhere at once: the interface,
   terminals, the Squad board and file previews, and in the desktop app the window itself
   (`nativeTheme`); saving it from the editor's General item (Theme) re-themes all of them with no reload
-  (`test/e2e/theme.e2e.mjs`). On Linux, "system" also asks the desktop settings (`gsettings`) when Electron
-  reports light, because Electron sees no dark preference on a desktop without xdg-desktop-portal.
+  (`test/e2e/theme.e2e.mjs`). In both light and dark, the terminal, the Squad board and the pane header
+  edges show their own token colours, never an off-token frame (`test/e2e/theme-surfaces.e2e.mjs`).
+  On Linux, "system" also asks the desktop settings (`gsettings`) when Electron reports light, because
+  Electron sees no dark preference on a desktop without xdg-desktop-portal.
 - A work terminal whose session ended with its tmux server (a reboot, or a shutdown that stopped
   tmux first) is never closed for it. Its pane stays, and after a restart the saved layout brings it
   back, with a banner: "This Claude session ended with its terminal (a restart?). Resume the

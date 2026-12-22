@@ -242,7 +242,8 @@ names the step. What each step protects:
   and a file that drops under 400 must be removed from the list. New files get no
   exemption: split by responsibility.
 - `ratchets`: `test/e2e/axe-allowlist.json` may only lose entries relative to the merge
-  base. Fix the violation and delete its entry; never add one without operator approval.
+  base. Fix the violation and delete its entry; never add one without operator approval. No number in
+  `scripts/e2e-budget.json` may rise and no entry may be removed (see `e2e time budget`).
 - `design tokens`: raw colours, `font-size` px and `z-index` numbers only in
   `tokens.css`; inline JS styles limited to geometry (`scripts/lib/design-tokens.mjs`,
   `css-scan.mjs`, `js-scan.mjs`).
@@ -264,7 +265,17 @@ names the step. What each step protects:
   racing a download inside its timeout.
 - `tests` (`pnpm test`): node unit tests, including the gate scripts' own tests.
 - `e2e` (`pnpm test:e2e`): the real Electron app, hermetic (below), with an `axe-core`
-  scan; serious or critical WCAG 2.x A/AA violations not on the allowlist fail it.
+  scan; serious or critical WCAG 2.x A/AA violations not on the allowlist fail it. Its output ends
+  with a timing report (`scripts/e2e-timing-reporter.mjs`): wall time and app launches per file, the ten
+  slowest files and the run's total. The same numbers go to `test-results/e2e-timing.json`.
+- `e2e time budget`: the total of that run may not exceed the budget in `scripts/e2e-budget.json` plus
+  its tolerance (`total_ms` is a measured run with no margin, `tolerance_pct` the allowance for noise).
+  - **Entries** are per kind of machine and record where they were measured: `local`, and optionally
+    `actions`, used when `GITHUB_ACTIONS=true`. Without an `actions` entry, `local` judges Actions too.
+  - **Both numbers only shrink.** Time for a new e2e flow is paid from the tolerance; never raise
+    either number. Work that makes the suite faster (#122) lowers the budget and may lower the tolerance.
+  - **Only a full, passing run is judged.** A failed or partial run, or one without the runner's
+    run-level `test:summary` event, exits 2, never a pass. Supported Node: `>=22.12` (`engines`).
 
 ### The external tier
 

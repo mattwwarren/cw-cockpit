@@ -131,6 +131,11 @@
 .phost .xterm {
   padding: var(--space-1);
 }
+/* xterm.css paints this layer black, and it shows through the padding above. This ties its
+   specificity and wins by order: panes.css is linked after #xtermcss. */
+.phost .xterm .xterm-viewport {
+  background-color: var(--term-bg);
+}
 /* xterm's off-screen input (opacity 0, parked on the cursor cell): never outline it, so a focus
    ring cannot land on the terminal's last row wherever the cursor is left. */
 .xterm-helper-textarea:focus-visible {

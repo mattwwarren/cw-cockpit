@@ -95,9 +95,16 @@ test("package: the PTY bridge, tmux config, UI and launcher entry point are ship
     "public/fonts/LICENSE-Monaspace.txt",
     "config.example.json",
     "package.json",
+    "LICENSE",
   ]) {
     assert.ok(files.includes(f), `${f} missing from the package`);
   }
+});
+
+test("package: the licence is declared and the package stays private", () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  assert.equal(pkg.license, "Unlicense");
+  assert.equal(pkg.private, true);
 });
 
 test("package: tests, CI, local tooling and agent state are not shipped", () => {

@@ -16,15 +16,21 @@ installed" without it). On macOS: `brew install node tmux`.
     npm install -g github:mattwwarren/cw-cockpit
     cw-cockpit
 
-or without installing: `npx github:mattwwarren/cw-cockpit`. The repo is private, so git
-must be able to reach it (an SSH key or a credential helper). The first install downloads
-Electron (about 100MB). If that download was skipped (`ignore-scripts=true` in a managed
-`.npmrc`, an offline install), a `cw-cockpit` launch from a terminal runs Electron's installer
-itself (10 minute limit); behind a proxy, set `ELECTRON_GET_USE_PROXY=true` together with
-`HTTPS_PROXY` (Electron's downloader ignores the proxy variables without it), or set `ELECTRON_MIRROR`.
-`--check` never downloads, nor does a launch with no terminal (the application-menu entry), which
-reports the manual command instead. To keep a machine's no-install-scripts policy, set
-`CW_COCKPIT_NO_AUTO_INSTALL=1`.
+or without installing: `npx github:mattwwarren/cw-cockpit`.
+
+**A fresh install has no Electron binary.** Electron 45's package has no install script, so fetching
+cw-cockpit (`npm install -g` or `npx`) does not download it, and `cw-cockpit --check` reports it
+missing until something does; `--check` never downloads. `cw-cockpit` is written to fetch it itself:
+on a launch from a terminal, or `--install-launcher` run from one, it runs Electron's own installer
+(about 100MB, 10 minute limit). **That download has not yet been observed on a clean Mac:** the one
+recorded run there (#18) saw `--check` report the binary missing, then fetched it by hand. If the
+automatic download does not work for you, run the `node .../install.js` command that
+`cw-cockpit --check` prints. A launch with no terminal (such as the Linux application-menu entry)
+does not download, so after an install or update run `cw-cockpit` once from a terminal. Behind a
+proxy, set `ELECTRON_GET_USE_PROXY=true` together with `HTTPS_PROXY` (Electron's downloader ignores
+the proxy variables without it), or set `ELECTRON_MIRROR`. `ignore-scripts=true` in `.npmrc` does not
+stop the launch-time download; to stop it, set `CW_COCKPIT_NO_AUTO_INSTALL=1` and fetch the binary
+with that same command.
 
 `cw-cockpit --check` prints what it found and exits non-zero if something required is
 missing, with the command to fix it. Update by re-running the install; remove with
@@ -38,9 +44,9 @@ machine at install time. Tracked in #11.
 Verified here: packing the repo, then booting the server from a copy of exactly the packed files
 in a hoisted layout and fetching every asset (an automated test); the launcher's checks with a
 stripped `PATH`; the PTY bridge on Python 3.9 (the macOS system version) in a container.
-**Not yet verified on a real Mac.** Without `cw` installed the rail should degrade to "cw:
-unavailable" while sessions and the launcher keep working (the feed's failure handling is
-tested; running the app without cw is not).
+**Only partly verified on a real Mac**: #18 records what was run and what is still open. Without `cw` installed the
+Cockpit panel says "cw: unavailable" and terminals keep working (an automated test runs the app with
+`cw` absent from `PATH`).
 
 ## Optional board art
 
@@ -596,3 +602,12 @@ Each command writes one compact JSON array and a final LF. It contains 63 frames
 `sequence` is the committed roster sequence, repeated for the nine samples in each
 poll. Live frames expose read-only poses via `frame.poses.get(keyOf(ticketId, client))`
 and `frame.poses.values()`, plus ordered `frame.interactions`.
+
+## License
+
+cw-cockpit is released under the [Unlicense](LICENSE). Bundled third-party assets keep their own
+licences:
+- Monaspace Neon (`public/fonts/monaspace-neon-var.woff2`) is under the SIL Open Font License 1.1,
+  whose text ships in `public/fonts/LICENSE-Monaspace.txt`.
+- The app icon (`assets/icon.svg`, `assets/icon.png`, `assets/icon.icns`) is built from glyph
+  outlines of DejaVu Sans Mono, from the [DejaVu fonts](https://dejavu-fonts.github.io/License.html).

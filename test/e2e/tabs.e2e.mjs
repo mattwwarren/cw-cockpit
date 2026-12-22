@@ -49,6 +49,13 @@ const tabInView = (/** @type {Cockpit} */ c, /** @type {number} */ index) =>
     return !!box && !!view && box.left >= view.left - 1 && box.right <= view.right + 1;
   }, index);
 
+// tab-overflow.js updates the arrows in the frame after a scroll: two frames later they are current.
+// Deliberately not a long poll: the app's polls also re-run the update and would hide a lost scroll handler.
+const framesSettled = (/** @type {Cockpit} */ c) =>
+  c.page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))),
+  );
+
 test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async () => {
   const c = await launchCockpit({ workspaceDirs: ["ws-a", "ws-b", "ws-c"] });
   try {
@@ -73,9 +80,12 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
       0,
       "the strip's overflow stays inside the strip: the window has nothing to scroll sideways",
     );
+    await framesSettled(c);
+    assert.ok(await left.isEnabled(), "precondition: the strip starts scrolled");
     await c.page.evaluate(() => {
       /** @type {HTMLElement} */ (document.getElementById("tabs")).scrollLeft = 0;
     });
+    await framesSettled(c);
     await left.waitFor({ state: "visible" });
     await right.waitFor({ state: "visible" });
     assert.ok(await left.isDisabled(), "left arrow is disabled at the start");
@@ -90,9 +100,11 @@ test("overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click", async 
 
     await right.click();
     await until("the right arrow to scroll the strip", async () => (await strip(c)).left > 100);
+    await framesSettled(c);
     assert.ok(await left.isEnabled(), "left arrow enables once scrolled");
     await left.click();
     await until("the left arrow to scroll back to the start", async () => (await strip(c)).left === 0);
+    await framesSettled(c);
     assert.ok(await left.isDisabled(), "left arrow disables again at the start");
 
     const before = (await strip(c)).left;

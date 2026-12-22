@@ -20,6 +20,8 @@ const fakePkg = (files, env = {}) => ({
   env,
   exists: (p) => p in files,
   readFile: (p) => files[p] ?? "",
+  // no npm: unit tests never spawn the real one
+  run: () => ({ status: null, stdout: "", missing: true }),
 });
 const INSTALLED = { [`${DIR}/path.txt`]: "electron", [`${DIR}/dist/electron`]: "" };
 const OK_RUN = { status: 0, signal: null };
@@ -50,17 +52,26 @@ test("repair: a working Electron is returned untouched and the installer never r
 
 test("repair: a failed download stays fatal, says why, and points at proxy/mirror and the opt-out", () => {
   const missing = checkElectron(fakePkg({}));
+  assert.match(missing.message, /launch from a terminal downloads it/);
   const still = repairElectron(missing, {
     interactive: true,
     env: {},
     run: () => ({ status: 1, signal: null }),
-    recheck: () => missing,
+    recheck: (opts) => checkElectron({ ...fakePkg({}), ...opts }),
   });
   assert.equal(still.level, "fatal");
   assert.equal(still.path, undefined);
   assert.match(still.message, /exited with status 1/);
   assert.match(still.message, /ELECTRON_MIRROR/);
   assert.match(still.message, new RegExp(`${OPT_OUT_ENV}=1`));
+  assert.doesNotMatch(still.message, /launch from a terminal downloads it/);
+  assert.ok(
+    still.message.startsWith(
+      `Electron's binary was never downloaded. A fresh install has none; fetch it with: node ${DIR}/install.js\n`,
+    ),
+    still.message,
+  );
+  assert.doesNotMatch(still.message, /ignore-scripts/);
 });
 
 test("repair: an installer that exits 0 but leaves no binary is reported as exactly that", () => {
@@ -146,6 +157,9 @@ function withFakeCockpit(body) {
       const clean = { ...process.env };
       delete clean.ELECTRON_OVERRIDE_DIST_PATH;
       delete clean[OPT_OUT_ENV];
+      // nor may the developer's .npmrc decide whether ignore-scripts is mentioned
+      delete clean.NPM_CONFIG_IGNORE_SCRIPTS;
+      clean.npm_config_ignore_scripts = "false";
       // a relative SHELL makes applyLoginPath skip the login shell, so the host's dotfiles (a slow
       // nvm, an auto-attaching tmux) cannot slow the run or change PATH on a Mac
       clean.SHELL = "sh";
@@ -176,7 +190,17 @@ test("cli: --check on the same machine reports the missing binary and never runs
     const r = run(["--check"], { tty: true });
     assert.equal(r.status, 1);
     assert.match(r.out, /FAIL +Electron's binary was never downloaded/);
+    assert.doesNotMatch(r.out, /ignore-scripts/);
     assert.equal(installed(), false, "a check must stay read-only and offline");
+  });
+});
+
+test("cli: --check asks the real npm, and says when ignore-scripts is set", () => {
+  withFakeCockpit((run, installed) => {
+    const r = run(["--check"], { tty: false, env: { npm_config_ignore_scripts: "true" } });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /ignore-scripts is set/);
+    assert.equal(installed(), false);
   });
 });
 
@@ -197,6 +221,7 @@ test("cli: the opt-out variable and an override dir each stop a launch from down
     assert.equal(optOut.status, 1, optOut.out);
     assert.match(optOut.out, /FAIL +Electron's binary was never downloaded/);
     assert.doesNotMatch(optOut.out, /downloading it now/);
+    assert.match(optOut.out, /CW_COCKPIT_NO_AUTO_INSTALL is set/);
     assert.equal(installed(), false, "opt-out");
     const override = run([], {
       tty: true,

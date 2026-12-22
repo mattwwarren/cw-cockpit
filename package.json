@@ -2,6 +2,7 @@
   "name": "cw-cockpit",
   "version": "0.1.0",
   "private": true,
+  "license": "Unlicense",
   "type": "module",
   "description": "Spike: browser cockpit that lists Claude background sessions and attaches to them in xterm.js",
   "main": "main.mjs",
@@ -29,7 +30,8 @@
     "start": "node server.mjs",
     "desktop": "electron .",
     "test": "node --test test/*.test.mjs",
-    "test:e2e": "node --test --test-concurrency=1 --test-reporter=./scripts/e2e-timing-reporter.mjs test/e2e/*.e2e.mjs"
+    "test:e2e": "node --test --test-concurrency=1 --test-reporter=./scripts/e2e-timing-reporter.mjs test/e2e/*.e2e.mjs",
+    "test:external": "node --test --test-concurrency=1 test/external/*.external.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.12.0-beta.336",

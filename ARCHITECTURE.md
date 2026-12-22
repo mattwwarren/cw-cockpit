@@ -11,6 +11,7 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   `tsc --strict`.
   - `server.mjs` serves the page and the API; `launcher.mjs` owns tmux and launching;
     `cw_feed.mjs` reads cw.
+  - `tmux-list.mjs` reads the tmux session list and nudges tmux to reap a dead pane that has no exit status.
   - `pty-input.mjs` is the browser input gate for a tmux pane: it classifies WebSocket input
     (mouse, focus and terminal replies are not keys) and leaves tmux copy-mode before a typed key.
   - `servers-api.mjs` is the Servers drawer's API (`/api/servers`, `/api/servers/launch`,
@@ -40,7 +41,7 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `ports.mjs` picks the desktop window's stable port and parses the port switches (`COCKPIT_DESKTOP_PORT`, `COCKPIT_REMOTE_DEBUG_PORT`); `preflight.mjs` checks tmux,
     python3, claude and the Electron binary before the window opens (read-only; it is also imported by
     `launcher-boot.mjs`); `electron-repair.mjs` is the one side effect, run by `bin/cw-cockpit.mjs`
-    on a launch that has a terminal: it runs Electron's own installer when the download was skipped
+    on a launch that has a terminal: it runs Electron's own installer when the binary is missing (every fresh install)
     (never for `--check`, with an override dir, or with `CW_COCKPIT_NO_AUTO_INSTALL` set); `shell-env.mjs` merges the login shell's PATH in
     when started from the Dock (macOS gives GUI apps a bare PATH) and gives macOS a UTF-8 locale (no LANG
     there, so `pbcopy` in a pane would write Mac Roman); `launcher-install.mjs` is
@@ -77,7 +78,9 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
   `public/`), so relative imports inherit the per-run token. `public/index.html` is
   the only HTML and loads `styles/*.css` and `app.js`.
 - `test/*.test.mjs`: node unit tests (`pnpm test`). `test/e2e/*.e2e.mjs`: Electron
-  end-to-end tests (`pnpm test:e2e`). `test/fixtures/` are captured cw output.
+  end-to-end tests (`pnpm test:e2e`). `test/external/*.external.mjs`: tests of behaviour
+  we rely on but do not own (`pnpm test:external`), which the merge gate does not run (see
+  [The external tier](#the-external-tier)). `test/fixtures/` are captured cw output.
 
 ## Front-end module map
 
@@ -112,7 +115,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `dom.js`: the registry of the page's fixed elements by id (including ones that belong to one
     feature, such as the tree list and the Servers drawer: they are `index.html` ids, looked up once
     here, not feature logic), the tree-collapsed body class, `el()`, `icon()`, `tabBox()` (one tab: dot, label and close button), `ownTabs()` (attach tab
-    buttons to a tablist with aria-owns), `reportError()`. Feature-specific lookups of elements a
+    buttons to a tablist with aria-owns), `reportError()` (launch and tree errors, overwritten by polls and launches),
+    `showRestoreNotice()` (why saved panes did not come back; stays until dismissed). Feature-specific lookups of elements a
     feature creates itself stay in that feature.
   - `fonts.js`: `loadMonoFont()`, awaited once in `app.js` before any pane exists, so xterm measures
     its cell from the bundled monospace face and not the fallback. The face is
@@ -128,6 +132,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     kind restores, so `persistence.js` restores it without importing the feature. Imports nothing.
   - `launch-inputs.js`: the shared modal that collects typed values for launcher argument templates.
   - `confirm.js`: a yes/no question in the same modal (`confirmDialog`), the safe answer focused.
+    `host` mounts the question inside an open modal, whose own key listeners then still see the keys.
 - `public/features/` one concern per file. May import lib, core and other features.
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; uses WebGL when available and falls back to the DOM renderer if initialization or the GPU context fails; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),
@@ -248,6 +253,12 @@ names the step. What each step protects:
   may only lose entries or lower counts relative to the merge base, and the code must match it: no
   new cycle, no cycle that grows, and a cycle that shrinks must be lowered in the file.
   `node scripts/check-import-cycles.mjs --list` prints the modules of each cycle.
+- `external tier`: the gate runs no external test, and the external tier imports no gate-only kit
+  (`scripts/lib/external-tier.mjs`). It follows the `package.json` scripts the gate runs, including the
+  lifecycle scripts of `pnpm install`. It fails closed: every `node --test` target the gate reaches must
+  be a literal `.mjs` path or `<dirs>/*<suffix>.mjs`, and a `pnpm`, `npm` or `node` form it does not
+  know is a problem. So are arguments after a followed script name, and a `$(...)` or backtick
+  substitution outside single quotes and comments whose lines name one of those three.
 - `uv lock`, `biome` (warnings are errors), `tsc` (baseline over all JS), `tsc --strict`
   (root `*.mjs`), `ruff`, `mypy --strict`: static correctness.
 - `install: electron binary`: fetches the Electron binary so the first e2e launch is not
@@ -266,12 +277,28 @@ names the step. What each step protects:
   - **Only a full, passing run is judged.** A failed or partial run, or one without the runner's
     run-level `test:summary` event, exits 2, never a pass. Supported Node: `>=22.12` (`engines`).
 
+### The external tier
+
+A test that runs no line of ours and asserts external behaviour our code relies on belongs here
+(the test audit's `demote` verdict, `docs/rfcs/0002-test-audit.md`; D-1 of RFC 0002). It is still
+checked, outside the merge gate.
+- **Where and what name**: `test/external/<name>.external.mjs`, directly in that folder, so neither
+  the unit nor the e2e glob can match it. Helpers only external tests use may sit beside it under
+  other names.
+- **Run**: `pnpm test:external`. The files run one at a time, since some will launch Electron.
+- **Gate-only kit, which the tier must not import, directly or through other modules**:
+  `*.test.mjs`, `*.e2e.mjs`, `test/e2e/a11y-kit.mjs`, `test/e2e/axe.mjs` and `scripts/**`. The launch
+  kit (`harness.mjs`, `flows.mjs`, `display.mjs`, `temp-home.mjs`, `terminal-keys.mjs`) is allowed.
+- **Worked example**: `test/external/preflight.external.mjs` (the Electron package has no install
+  script).
+- A weekly job that runs the tier is #123; nothing runs it on a schedule yet.
+
 ### The e2e harness
 
 `test/e2e/harness.mjs` (launch and cleanup; it re-exports the terminal helpers, and keeps
 to the 400-line budget by delegating: `display.mjs` is Xvfb, the window manager and process
 helpers, `temp-home.mjs` the temp workspace, configs and stubs, `terminal-keys.mjs` the
-keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, stubs, env })` (`stubs` replaces a stub command such as `claude` with a suite's own script; `env` adds a suite's own switches) starts a
+keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, stubs, missing, env })` (`stubs` replaces a stub command such as `claude` with a suite's own script; `missing: ["cw"]` makes a tool really absent: no stub, and PATH is a mirror of links without it; `env` adds a suite's own switches) starts a
 private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
 launcher and server configs, its own tmux socket, a temp Electron storage dir
 (`COCKPIT_USER_DATA`), a temp session-records file and Claude session dir (`COCKPIT_SESSION_RECORDS`,
@@ -330,6 +357,10 @@ These holes are accepted and recorded. They are not permission to exploit them.
   - The JS scanner decides what is a regex literal heuristically.
 - **Ratchets.** A ratchet file that is absent at the merge base is created freely
   (bootstrap), so on a long-lived branch a count could rise before the first merge.
+- **External tier check.** It does not follow shell scripts the gate calls, a command held in a
+  `bash -c` string or a variable, or a runner other than `pnpm`, `npm` and `node`. It reads every
+  target from the repository root, so a `cd` before `node --test` is not tracked. Computed imports
+  in gate files are not checked.
 - **E2E.**
   - `claude` and `cw` are stubbed, so their success paths are not exercised end to end.
   - Xvfb + icewm is not GNOME or KDE: window-edge resize and real window-manager

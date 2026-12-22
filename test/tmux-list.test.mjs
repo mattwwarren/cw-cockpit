@@ -38,15 +38,15 @@ test("the read asks tmux for the dead pane's signal as the eleventh field", asyn
 });
 
 test("a live, exited or signal-killed pane is read once", async () => {
-  for (const [fields, exited, exitCode] of [
-    [["0", "", ""], false, null],
-    [["1", "0", ""], true, 0],
-    [["1", "", "9"], true, null],
+  for (const { dead, status, signal, exitCode } of [
+    { dead: "0", status: "", signal: "", exitCode: null },
+    { dead: "1", status: "0", signal: "", exitCode: 0 },
+    { dead: "1", status: "", signal: "9", exitCode: null },
   ]) {
-    const { calls, list } = fakeTmux(pane(...fields));
+    const { calls, list } = fakeTmux(pane(dead, status, signal));
     const [session] = await list();
-    assert.deepEqual(calls, ["list-sessions"], `fields ${JSON.stringify(fields)}`);
-    assert.equal(session.exited, exited);
+    assert.deepEqual(calls, ["list-sessions"], `dead=${dead} status=${status} signal=${signal}`);
+    assert.equal(session.exited, dead === "1");
     assert.equal(session.exitCode, exitCode);
   }
 });

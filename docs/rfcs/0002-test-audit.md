@@ -337,7 +337,7 @@ keep	cli: --check always reports Electron (ok where it is installed, FAIL where 
 keep	cli: a missing Electron binary fails --check fast with a fix and no download attempt
 ```
 
-The demoted title reads only `electron/package.json` and asserts it has no `scripts`. `preflight.mjs` (the missing-binary message), `electron-repair.mjs` and the README's Install section rely on that being true. Everything else runs our checks.
+The demoted title reads only `electron/package.json` and asserts it has no `scripts`. `preflight.mjs` (the missing-binary message), `electron-repair.mjs` and the README's Install section rely on that being true. Everything else runs our checks. X3 moved this title to `test/external/preflight.external.mjs`.
 
 ## Axe scans
 

@@ -142,6 +142,13 @@ Panes:
   conversation." or "This terminal ended with its tmux server (a restart?). Start it again here."
   Pressing the banner starts it again under the same session name and attaches
   (`test/e2e/resume.e2e.mjs`).
+- A saved pane whose source (the Claude session list, the terminal list) stays unavailable for 15 s after a
+  start is skipped, and the stored layout is left untouched. A message at the top of the sidebar names the
+  source and gives the next step: the skipped panes are still saved, and restarting the cockpit once
+  the source is available brings them back. It shows with the workspace tree open or collapsed, is
+  announced once, and stays until its "Dismiss restore message" button is used; focus then moves to the
+  next sidebar control (`test/e2e/missing-tools.e2e.mjs`).
+- Without WebGL, terminals draw with the DOM renderer (`test/e2e/terminal-renderer.e2e.mjs`).
 - Focus indicator never overlaps terminal content: the terminal's rows are
   fully visible in both focused and unfocused panes. The focused pane shows
   focus with its header (accent underline) and its outer border colour only;
@@ -247,6 +254,8 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
   for items created in the editor, follows renames until it is edited by hand.
 - Validation is the server's: problems show under the field they belong to and the footer counts
   them ("N problems" jumps to the first). Save is disabled while the file is unchanged or invalid.
+- A check or save that fails says why in the footer, keeps the text and never stays on "Saving…"; it can be
+  tried again (`test/e2e/config-editor-errors.e2e.mjs`).
 - Save keeps the editor open (focus moves to Close) and the rest of the app reloads its config.
   Esc or Close with unsaved changes asks "Discard changes?" (Keep editing has focus; Esc keeps
   editing). Focus returns to whatever opened the editor.

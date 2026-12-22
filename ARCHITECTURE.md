@@ -113,7 +113,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `dom.js`: the registry of the page's fixed elements by id (including ones that belong to one
     feature, such as the tree list and the Servers drawer: they are `index.html` ids, looked up once
     here, not feature logic), the tree-collapsed body class, `el()`, `icon()`, `tabBox()` (one tab: dot, label and close button), `ownTabs()` (attach tab
-    buttons to a tablist with aria-owns), `reportError()`. Feature-specific lookups of elements a
+    buttons to a tablist with aria-owns), `reportError()` (launch and tree errors, overwritten by polls and launches),
+    `showRestoreNotice()` (why saved panes did not come back; stays until dismissed). Feature-specific lookups of elements a
     feature creates itself stay in that feature.
   - `fonts.js`: `loadMonoFont()`, awaited once in `app.js` before any pane exists, so xterm measures
     its cell from the bundled monospace face and not the fallback. The face is
@@ -262,7 +263,7 @@ names the step. What each step protects:
 `test/e2e/harness.mjs` (launch and cleanup; it re-exports the terminal helpers, and keeps
 to the 400-line budget by delegating: `display.mjs` is Xvfb, the window manager and process
 helpers, `temp-home.mjs` the temp workspace, configs and stubs, `terminal-keys.mjs` the
-keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, stubs, env })` (`stubs` replaces a stub command such as `claude` with a suite's own script; `env` adds a suite's own switches) starts a
+keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, stubs, missing, env })` (`stubs` replaces a stub command such as `claude` with a suite's own script; `missing: ["cw"]` makes a tool really absent: no stub, and PATH is a mirror of links without it; `env` adds a suite's own switches) starts a
 private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
 launcher and server configs, its own tmux socket, a temp Electron storage dir
 (`COCKPIT_USER_DATA`), a temp session-records file and Claude session dir (`COCKPIT_SESSION_RECORDS`,

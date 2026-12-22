@@ -64,7 +64,7 @@ function suiteName() {
 }
 
 /**
- * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, stubs?: Record<string, string>, appearance?: object, artServerUrl?: string, displaySize?: { width: number, height: number }, contentSize?: { width: number, height: number }, electronArgs?: string[], env?: Record<string, string>}} [opts]
+ * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, stubs?: Record<string, string>, missing?: string[], appearance?: object, artServerUrl?: string, displaySize?: { width: number, height: number }, contentSize?: { width: number, height: number }, electronArgs?: string[], env?: Record<string, string>}} [opts]
  * @returns {Promise<{
  *   app: import("playwright-core").ElectronApplication,
  *   page: import("playwright-core").Page,
@@ -130,7 +130,7 @@ export async function launchCockpit(opts = {}) {
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !DROPPED_ENV.test(key)));
     const isolation = {
       TMUX_TMPDIR: home.tmuxDir,
-      PATH: `${home.stubs}${delimiter}${process.env.PATH ?? ""}`,
+      PATH: `${home.stubs}${delimiter}${home.path}`,
       DISPLAY: xvfb.display,
       COCKPIT_DESKTOP_PORT: "0",
       COCKPIT_CONFIG: home.config,

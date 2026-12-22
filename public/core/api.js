@@ -25,7 +25,7 @@ export async function getJson(path, { useResponseError = false } = {}) {
 
 /**
  * POST a JSON payload and return the parsed body. On a non-2xx it throws the server's own error
- * message, with the HTTP status as the error's `status`.
+ * message (or "HTTP <status>" when it sent none), with the HTTP status as the error's `status`.
  */
 export async function postJson(path, payload) {
   const r = await fetch(`${path}?${q}`, {
@@ -33,7 +33,10 @@ export async function postJson(path, payload) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const body = await r.json();
+  const body = await r.json().catch((error) => {
+    if (r.ok) throw error;
+    return {}; // a refusal without a JSON body (a plain-text 403) is reported by its HTTP status
+  });
   if (!r.ok) throw Object.assign(new Error(body.error ?? `HTTP ${r.status}`), { status: r.status });
   return body;
 }

@@ -41,6 +41,9 @@ export async function reset() {
   writeFileSync(configFile("servers.json"), JSON.stringify({ root: c.root, servers: SERVERS }));
 }
 
+/** Matches the launcher config's load and save requests: one predicate, so `unroute` removes what `route` added. */
+export const configApi = (/** @type {URL} */ url) => url.pathname === "/api/config";
+
 export const configFile = (/** @type {string} */ name) => join(dirname(cockpit().root), name);
 const read = (/** @type {string} */ name) => JSON.parse(readFileSync(configFile(name), "utf8"));
 export const saved = () => read("config.json");

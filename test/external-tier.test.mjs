@@ -1,0 +1,244 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { externalTierProblems } from "../scripts/lib/external-tier.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const TIER = "test/external/*.external.mjs";
+const EXTERNAL = "test/external/x.external.mjs";
+
+const baseline = () => ({
+  files: {
+    [EXTERNAL]: 'import "../e2e/harness.mjs";\nimport { p } from "../../preflight.mjs";\nimport "node:fs";',
+    "test/a.test.mjs": 'import "../preflight.mjs";',
+    "test/e2e/a.e2e.mjs": 'import "./harness.mjs";',
+    "test/e2e/harness.mjs": "",
+    "test/e2e/a11y-kit.mjs": "",
+    "test/e2e/axe.mjs": "",
+    "scripts/lib/thing.mjs": "",
+    "preflight.mjs": "export const p = 1;",
+  },
+  scripts: {
+    test: "node --test test/*.test.mjs",
+    "test:e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.mjs",
+    "test:external": `node --test --test-concurrency=1 ${TIER}`,
+  },
+  gate: [
+    "#!/usr/bin/env bash",
+    "# pnpm test:external and node --test are only mentioned here; it's a comment",
+    "printf 'run: pnpm test:external; node --test test/external/\\n' >&2",
+    'run() { "$@"; }',
+    'run "install" pnpm install --frozen-lockfile',
+    'run "tests (unit; all)" pnpm test',
+    'run "e2e" pnpm test:e2e',
+  ],
+});
+
+/**
+ * Problems of the baseline after `mutate` has changed it.
+ * @param {(tree: ReturnType<typeof baseline>) => void} [mutate]
+ */
+function problems(mutate) {
+  const tree = baseline();
+  mutate?.(tree);
+  const files = Object.entries(tree.files).map(([path, text]) => ({ path, text }));
+  return externalTierProblems({ files, scripts: tree.scripts, gateScript: tree.gate.join("\n") });
+}
+
+const fails = (mutate, pattern) => {
+  const found = problems(mutate);
+  assert.ok(
+    found.some((p) => pattern.test(p)),
+    `expected ${pattern}, got ${JSON.stringify(found)}`,
+  );
+};
+const gateLine = (line) => (tree) => tree.gate.push(line);
+const unitScript = (command) => (tree) => {
+  tree.scripts.test = command;
+};
+const addFile = (path, text) => (tree) => {
+  tree.files[path] = text;
+};
+
+const RUNS_TIER = /the gate runs the external tier/;
+const UNVERIFIABLE = /cannot verify what the gate runs/;
+
+test("the clean baseline passes", () => assert.deepEqual(problems(), []));
+
+// Direction A: the gate would run external files.
+test("a unit glob widened to ** cannot be verified", () => {
+  fails(unitScript("node --test test/**/*.mjs"), UNVERIFIABLE);
+});
+test("a * directory, braces, a bare directory and bare node --test cannot be verified", () => {
+  for (const command of [
+    "node --test test/*/*.mjs",
+    "node --test test/{a,external}.mjs",
+    "node --test test",
+    "node --test",
+    "node --test ../*.mjs",
+  ]) {
+    fails(unitScript(command), UNVERIFIABLE);
+  }
+});
+test("a widening to test/*.mjs passes: it cannot reach the subfolder", () => {
+  assert.deepEqual(problems(unitScript("node --test test/*.mjs")), []);
+});
+test("the e2e script pointed at the tier fails", () => {
+  fails((t) => {
+    t.scripts["test:e2e"] = `node --test ${TIER}`;
+  }, RUNS_TIER);
+});
+test("a path that climbs back into the tier fails", () => {
+  fails(unitScript("node --test test/e2e/../external/*.external.mjs"), RUNS_TIER);
+  fails(unitScript("node --test ./test/e2e/../external/x.external.mjs"), RUNS_TIER);
+});
+test("the gate calling test:external in any form fails", () => {
+  for (const line of [
+    "pnpm test:external",
+    'run "x" pnpm test:external',
+    "npm run test:external",
+    "pnpm --silent test:external",
+    "pnpm run -s test:external",
+    "node --run test:external",
+    "xvfb-run pnpm test:external",
+    "true && FOO=1 pnpm test:external",
+    "(pnpm test:external)",
+    "if ! pnpm test:external; then exit 1; fi",
+  ]) {
+    fails(gateLine(line), RUNS_TIER);
+  }
+});
+test("a script chaining pnpm test:external fails", () => {
+  fails(unitScript("node --test test/*.test.mjs && pnpm test:external"), RUNS_TIER);
+});
+test("pre and post scripts of a followed script are followed", () => {
+  for (const name of ["pretest", "posttest"]) {
+    fails((t) => {
+      t.scripts[name] = "pnpm test:external";
+    }, RUNS_TIER);
+  }
+});
+test("pnpm exec, npm exec and a wrapper are followed into node --test", () => {
+  fails(gateLine(`pnpm exec node --test ${EXTERNAL}`), RUNS_TIER);
+  fails(gateLine("npm exec node --test"), UNVERIFIABLE);
+  fails(gateLine("uv run node --test"), UNVERIFIABLE);
+  fails((t) => {
+    t.scripts.wide = "node --test";
+    t.gate.push("xvfb-run pnpm wide");
+  }, UNVERIFIABLE);
+});
+test("a continued line is read as one command", () => {
+  fails(gateLine("node --test \\\n  test/**/*.mjs"), UNVERIFIABLE);
+});
+test("a comment ending in a backslash does not swallow the next command", () => {
+  fails(gateLine("# note \\\npnpm test:external"), RUNS_TIER);
+});
+test("an inline comment is not a command", () => {
+  assert.deepEqual(problems(gateLine("true # pnpm test:external")), []);
+});
+test("a pnpm, npm or node form the parser does not know cannot be verified", () => {
+  for (const line of [
+    "pnpm -s test",
+    "pnpm run -s test",
+    "pnpm exec -c 'node --test'",
+    "pnpm t",
+    "npm run-script test",
+    "npm run missing",
+    "node --run test",
+  ]) {
+    fails(gateLine(line), UNVERIFIABLE);
+  }
+});
+test("an unterminated quote cannot be verified", () => {
+  fails(gateLine("printf 'oops"), UNVERIFIABLE);
+});
+test("command -v and for loops name tools without running them", () => {
+  assert.deepEqual(problems(gateLine("command -v pnpm >/dev/null 2>&1")), []);
+  assert.deepEqual(problems(gateLine("for tool in pnpm uv; do true; done")), []);
+});
+test("a script that calls itself is followed once", () => {
+  assert.deepEqual(
+    problems((t) => {
+      t.scripts.loop = "pnpm loop";
+      t.gate.push("pnpm loop");
+    }),
+    [],
+  );
+});
+test("a gate file importing an external file fails", () => {
+  fails(addFile("test/b.test.mjs", 'import "./external/x.external.mjs";'), /b\.test\.mjs:1: imports test\/external/);
+});
+
+// Direction B: an external file reaches the gate-only kit.
+test("direct imports of each part of the gate-only kit fail", () => {
+  for (const specifier of ["../e2e/axe.mjs", "../e2e/a11y-kit.mjs", "../a.test.mjs", "../e2e/a.e2e.mjs"]) {
+    fails(addFile(EXTERNAL, `import "${specifier}";`), /reaches the gate-only kit/);
+  }
+  fails(addFile(EXTERNAL, 'import "../../scripts/lib/thing.mjs";'), /reaches the gate-only kit/);
+});
+test("a transitive import through a helper fails and names the chain", () => {
+  fails((t) => {
+    t.files[EXTERNAL] = 'import "./helper.mjs";';
+    t.files["test/external/helper.mjs"] = 'import "../e2e/harness.mjs";';
+    t.files["test/e2e/harness.mjs"] = 'export * from "./axe.mjs";';
+  }, /x\.external\.mjs -> test\/external\/helper\.mjs -> test\/e2e\/harness\.mjs -> test\/e2e\/axe\.mjs/);
+});
+test("a computed import in the closure fails", () => {
+  fails(addFile("test/e2e/harness.mjs", "await import(name);"), /computed import/);
+});
+test("an import cycle in the closure ends", () => {
+  assert.deepEqual(problems(addFile("preflight.mjs", 'import "./preflight.mjs";\nexport const p = 1;')), []);
+});
+
+// Layout, and failing closed.
+test("an external file outside test/external/ fails, at the root of test or nested", () => {
+  for (const path of ["test/y.external.mjs", "test/external/deep/y.external.mjs"]) {
+    fails(addFile(path, ""), /belongs directly in test\/external\//);
+  }
+});
+test("a .test.mjs or .e2e.mjs file under test/external/ fails", () => {
+  for (const path of ["test/external/x.test.mjs", "test/external/deep/x.e2e.mjs"]) {
+    fails(addFile(path, ""), /would never run/);
+  }
+});
+test("an empty tier fails", () => {
+  fails((t) => {
+    delete t.files[EXTERNAL];
+  }, /no external test files/);
+});
+test("a gate with no node --test fails", () => {
+  fails((t) => {
+    t.gate = ['run "x" true'];
+  }, /no node --test/);
+});
+test("test:external missing or widened fails", () => {
+  const wrong = /"test:external" must run exactly/;
+  fails((t) => {
+    delete t.scripts["test:external"];
+  }, wrong);
+  for (const command of ["node --test test/*.mjs", `node --test ${TIER} test/a.test.mjs`, `echo ${TIER}`]) {
+    fails((t) => {
+      t.scripts["test:external"] = command;
+    }, wrong);
+  }
+});
+test("a renamed gate-only file is a stale entry", () => {
+  for (const path of ["test/e2e/axe.mjs", "test/e2e/a11y-kit.mjs"]) {
+    fails((t) => {
+      delete t.files[path];
+    }, /stale gate-only entry/);
+  }
+});
+
+// The real repository.
+test("the check passes on this repository", () => {
+  const r = spawnSync(process.execPath, ["scripts/check-external-tier.mjs"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^external tier: /);
+});
+test("the merge gate runs the check", () => {
+  assert.match(readFileSync(join(ROOT, "scripts/ci-local.sh"), "utf8"), /node scripts\/check-external-tier\.mjs$/m);
+});

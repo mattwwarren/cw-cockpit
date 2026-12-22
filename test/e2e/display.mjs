@@ -67,7 +67,17 @@ export async function startXvfb(size) {
   if (!onPath("Xvfb")) throw new Error(NO_XVFB);
   const child = spawn(
     "Xvfb",
-    ["-displayfd", "3", "-screen", "0", `${width}x${height}x24`, "-nolisten", "tcp", "-noreset", ...(size ? ["-dpi", "96"] : [])],
+    [
+      "-displayfd",
+      "3",
+      "-screen",
+      "0",
+      `${width}x${height}x24`,
+      "-nolisten",
+      "tcp",
+      "-noreset",
+      ...(size ? ["-dpi", "96"] : []),
+    ],
     {
       stdio: ["ignore", "pipe", "pipe", "pipe"],
     },

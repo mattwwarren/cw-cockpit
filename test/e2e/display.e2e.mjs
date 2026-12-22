@@ -10,7 +10,8 @@ test("the display keeps its state after its last client disconnects", async () =
   const x = await startXvfb();
   try {
     const env = { ...process.env, DISPLAY: x.display };
-    const xprop = (/** @type {string[]} */ ...args) => spawnSync("xprop", ["-root", ...args], { env, encoding: "utf8" });
+    const xprop = (/** @type {string[]} */ ...args) =>
+      spawnSync("xprop", ["-root", ...args], { env, encoding: "utf8" });
     const set = xprop("-f", "_CW_E2E_PROBE", "8s", "-set", "_CW_E2E_PROBE", "kept");
     assert.equal(set.status, 0, set.stderr);
     assert.match(xprop("_CW_E2E_PROBE").stdout, /"kept"/);

@@ -308,7 +308,8 @@ const server = createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", async (req, socket, head) => {
-  const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
+  const url = URL.parse(req.url ?? "/", `http://${HOST}:${PORT}`);
+  if (!url) return socket.destroy();
   const id = url.searchParams.get("id") ?? "";
   const kind = url.searchParams.get("kind") ?? "";
   const targetOk =

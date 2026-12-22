@@ -8,7 +8,10 @@
 
 **Totals by verdict**
 
-_To be filled._
+- keep: 163 (102 unit, 61 e2e)
+- split: 4 (1 unit, 3 e2e)
+- demote: 0 (0 unit, 0 e2e)
+- delete: 0 (0 unit, 0 e2e)
 
 **Duplicate axe scans:** 3 groups, 4 scans that may be collapsed.
 
@@ -180,11 +183,153 @@ These rules apply to test titles. Duplicate axe scans are marked under the axe s
 
 ### E2E
 
-_To be filled._
+- `test/e2e/a11y-dark.e2e.mjs` — verdict: split — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: dark run of a11y-kit.mjs: pins our ARIA, contrast, focus rings, 24px targets and axe cleanliness; only the colour-scheme title asserts emulation alone (demote)
+- `test/e2e/a11y.e2e.mjs` — verdict: split — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: light run of a11y-kit.mjs: pins our ARIA, contrast, focus rings, 24px targets and axe cleanliness; only the colour-scheme title asserts emulation alone (demote)
+- `test/e2e/appearance.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, fonts, library:axe-core — reason: pins our appearance.fontFamily and fontSize apply, live refit, per-field validation and key removal; needs DejaVu Sans Mono and Liberation Mono names to resolve in CSS
+- `test/e2e/art-setting.e2e.mjs` — verdict: keep — external: art-service, electron, chromium, library:axe-core — reason: pins General art URL validation, keyboard and touch save, no download until board open on next launch, and launchers untouched
+- `test/e2e/board-art-outage.e2e.mjs` — verdict: keep — external: chromium, art-service, tmux, electron — reason: pins that our startup makes no art request or cache and the terminal stays usable while our index route is held and then returns 503
+- `test/e2e/board-connection.e2e.mjs` — verdict: keep — external: claude-code, electron, chromium, library:axe-core — reason: pins the pre-attach identity guard, no bridge on abandoned guard, child-exit removal and same-identity keyboard reattach after socket drop
+- `test/e2e/board-focus.e2e.mjs` — verdict: keep — external: chromium, electron, tmux — reason: pins our focus ring behaviour (none after mouse, solid after keyboard) on the board title and rows, which relies on chromium :focus-visible heuristics
+- `test/e2e/board-list.e2e.mjs` — verdict: keep — external: cw, electron, chromium, library:axe-core — reason: pins stale gate memory, one-time departure announcement, selection and focus preservation, scroll anchoring, invalid publication handling and listener lifetime
+- `test/e2e/board-live-art.e2e.mjs` — verdict: keep — external: art-service, chromium, electron, tmux, library:axe-core — reason: pins art lease demand and release and evolution-gated art swap; slow (15s waits) and the LAN test needs a non-loopback IPv4 address
+- `test/e2e/board-manual-link.e2e.mjs` — verdict: keep — external: tmux, claude-code, electron, chromium, library:axe-core — reason: pins manual link create, reuse, unlink, disposal and no new socket or launch
+- `test/e2e/board-navigation.e2e.mjs` — verdict: keep — external: cw, claude-code, electron, chromium, library:axe-core — reason: pins the verified Open fail-closed rules across both feeds, partly through exercises in board-navigation-kit.mjs
+- `test/e2e/board-pane.e2e.mjs` — verdict: keep — external: cw, tmux, electron, chromium, linux-desktop, library:axe-core — reason: pins single board pane, move and swap identity, restore, close focus successors and LAN phone menu; the phone test needs a non-loopback IPv4 address
+- `test/e2e/board-parity.e2e.mjs` — verdict: keep — external: art-service, electron, chromium, tmux, linux-desktop, library:axe-core — reason: pins native 1920 and 2560 layout, zoom, split, phone and offline art cache reuse; slow, and an optional COCKPIT_PARITY_PACK changes the pack
+- `test/e2e/board-poll.e2e.mjs` — verdict: keep — external: cw, tmux, electron, chromium, library:axe-core — reason: pins board=0 payload selection by pane presence against a real server and rail-only gap retention and late-response rejection
+- `test/e2e/board-render-lifecycle.e2e.mjs` — verdict: keep — external: art-service, electron, chromium, linux-desktop, library:axe-core — reason: pins no board work while hidden, minimized, zero-area or closed; has timed sleeps, a style-recalc budget and a synthetic visibility fallback
+- `test/e2e/board-render.e2e.mjs` — verdict: keep — external: art-service, chromium, electron, library:axe-core — reason: pins canvas picking, per-form art fallback, painter and scene replay, wear pip visibility and backlog keyboard inspection
+- `test/e2e/board-size.e2e.mjs` — verdict: keep — external: chromium, electron, linux-desktop, library:axe-core — reason: pins our canvas sizing CSS, backing store repaint and picking after window resize and at phone width
+- `test/e2e/boot.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: pins hermetic boot, workspace tree, editor Esc focus return to #treeconfig and a live shell round trip
+- `test/e2e/chrome.e2e.mjs` — verdict: keep — external: electron, chromium, linux-desktop, tmux, xterm.js, library:axe-core — reason: pins our title-row buttons, window-controls.mjs actions, drag region, focus ring and last terminal row; needs python3, libXtst and icewm or openbox
+- `test/e2e/config-editor-actions.e2e.mjs` — verdict: keep — external: electron, chromium, linux-desktop, library:axe-core — reason: pins editor add, duplicate, remove, login shell, discard guard, missing file, stacked layout, server commands, schema hints and Ctrl+S
+- `test/e2e/config-editor-exit.e2e.mjs` — verdict: keep — external: electron, chromium, linux-desktop — reason: pins exit-guard.mjs ask, keep, discard and wedged-renderer timeout for quit, restart and close; real process exits, timing budgets
+- `test/e2e/config-editor-focus.e2e.mjs` — verdict: keep — external: electron, chromium, linux-desktop — reason: pins focus after Revert in the stacked layout and re-announcement of a repeated footer status
+- `test/e2e/config-editor.e2e.mjs` — verdict: keep — external: electron, chromium, library:axe-core — reason: pins the launcher editor list, roving tabindex, argv parsing, validation, save, reorder and default contracts
+- `test/e2e/config-schema.e2e.mjs` — verdict: keep — external: electron, chromium, library:axe-core — reason: pins the schema-driven General form, Advanced group and environment-override marker
+- `test/e2e/debug-switch.e2e.mjs` — verdict: split — external: electron, chromium, tmux, xterm.js — reason: pins the opt-in debug switch in main.mjs and ports.mjs and data-renderer in panes.js; two titles assert Chromium behaviour only (the outward-address one skips with no non-loopback IPv4)
+- `test/e2e/font-fallback.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, fonts — reason: pins that boot and terminal open survive a failed bundled font (public/core/fonts.js catch and fallback stack)
+- `test/e2e/font-late.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, fonts — reason: pins onMonoFontLate re-measure (public/core/fonts.js, public/features/panes.js:115); slow by design (4.5 s font delay)
+- `test/e2e/font-order.e2e.mjs` — verdict: keep — external: electron, chromium, fonts — reason: pins that public/app.js:35 awaits loadMonoFont before the tree is wired
+- `test/e2e/font.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, fonts — reason: pins bundled face serving, @font-face descriptors, --font-mono order (also test/font-stack.test.mjs), terminal cell width and one face on all controls; overlaps test/font-stack.test.mjs "the token puts the bundled face first and keeps the system stack behind it"
+- `test/e2e/idle-motion.e2e.mjs` — verdict: keep — external: electron, chromium, cw — reason: pins public/styles/sidebar.css stopping the hidden working-dot pulse, using captured cw fixtures; recalc-rate bound is timing sensitive
+- `test/e2e/keep-awake.e2e.mjs` — verdict: keep — external: electron, chromium — reason: pins desktop-power.mjs (did-start-navigation main-frame release) and keep-awake.js with lib/keep-awake.js against the real powerSaveBlocker hook
+- `test/e2e/keyboard.e2e.mjs` — verdict: keep — external: electron, chromium, xterm.js, tmux, linux-desktop — reason: pins our shortcut registry, main-process before-input-event actions and strip-order cycling with no leak into the terminal; slow (six titles each launch the app) and an after hook allows one input resend per run
+- `test/e2e/long-press.e2e.mjs` — verdict: keep — external: electron, chromium — reason: pins public/core/long-press.js timing, touch-only filter and the swallowed click after a long press on a split button; pointer events are synthetic and timing is real
+- `test/e2e/mac-titlebar.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: pins the mac-titlebar class and CSS drag row; macOS is faked through navigator.platform
+- `test/e2e/notes-safety.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: pins data-loss guards in notes.js, notes.mjs and the exit guard; slow (fixed 500ms and 1s sleeps)
+- `test/e2e/notes.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: pins scratch note create, save, conflict, close question, notesDir setting and save-on-quit
+- `test/e2e/open-file.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, library:marked, library:sanitize-html, library:axe-core — reason: pins open-file.js dialog, shortcut and focus return, preview source toggle and reuse, and the phone width
+- `test/e2e/pane-drag.e2e.mjs` — verdict: keep — external: chromium, electron, xterm.js, tmux — reason: pins pane-drag drop zones, mark geometry, Esc swallowing, lost-release recovery, in-group tab reorder and no click after drag; fresh launch per title so slow
+- `test/e2e/pane-focus.e2e.mjs` — verdict: keep — external: electron, chromium — reason: pins the focused-pane border and header underline colours, 3:1 contrast and focus moving on click
+- `test/e2e/pane-menu.e2e.mjs` — verdict: keep — external: chromium, electron, library:axe-core — reason: pins pane and tab menu entries, disabled states, keyboard route and focus return; context-menu key titles fall back to native input if page input opens nothing
+- `test/e2e/pane-move.e2e.mjs` — verdict: keep — external: electron, chromium, tmux — reason: pins pane-move, swap and moveTabInGroup keeping sessions alive with one layout write and no duplicated pane; driven by module calls, slow (fresh launch per title)
+- `test/e2e/pane-scenario.e2e.mjs` — verdict: keep — external: electron, chromium, tmux — reason: pins the menu-only split, move and swap story and that the arrangement is restored after reload
+- `test/e2e/pane-tree.e2e.mjs` — verdict: keep — external: electron, chromium — reason: pins detachLeaf, swapPanes, insertSplit and closeTab-with-keep semantics through our own modules
+- `test/e2e/panel-alignment.e2e.mjs` — verdict: keep — external: electron, chromium — reason: pins our CSS aligning the collapsed Cockpit and Servers separators within 1px
+- `test/e2e/preview-links.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, library:marked, library:sanitize-html — reason: pins Ctrl-click path links in panes.js and lib/preview-links.js, preview focus, move, key forwarding and restore in preview.js
+- `test/e2e/preview.e2e.mjs` — verdict: keep — external: electron, chromium, library:marked, library:sanitize-html, library:axe-core — reason: pins preview.js sandbox, refresh, scroll and link rules and preview.mjs and preview-render.mjs sanitizing and root containment
+- `test/e2e/resume.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, claude-code, library:axe-core — reason: pins ended-pane banners, resume through /api/terminals/resume and the captured Claude session file shape (test/fixtures/claude_session_file.json); slow (waits up to 20s)
+- `test/e2e/server-availability.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: pins servers-api.mjs command availability resolved in the server's project directory and launch from it
+- `test/e2e/servers-keys.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js — reason: pins our Ctrl+Tab and Ctrl+PageUp/Down routing between the Servers drawer and work tabs
+- `test/e2e/servers-reattach.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: pins restoreServers in servers.js and the one-running-copy rule in servers-api.mjs against real tmux
+- `test/e2e/split-divider.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, fonts, library:axe-core — reason: pins separator ARIA values, key and drag and touch bounds, restored ratio, 24px target and narrow layout; touch is emulated over CDP and live-terminal contrast depends on the shell prompt
+- `test/e2e/status-colours.e2e.mjs` — verdict: keep — external: electron, chromium, cw, library:axe-core — reason: pins rail.js status words and lamp text alternatives over captured cw fixtures, plus light and dark rail accessibility
+- `test/e2e/tab-close.e2e.mjs` — verdict: keep — external: electron, tmux, chromium, library:axe-core — reason: pins the close flow (activity check, confirm dialog, kill, failure and 404 handling) for button, middle-click and shortcut
+- `test/e2e/tab-overflow-focus.e2e.mjs` — verdict: keep — external: electron, chromium — reason: pins tab-overflow.js handing focus from a hidden scroll arrow to the add button; slow (opens 12 shells)
+- `test/e2e/tab-ownership.e2e.mjs` — verdict: keep — external: electron, chromium — reason: pins single tablist ownership via aria-owns when a tab changes workspace group, checked in the DOM and the accessibility tree
+- `test/e2e/tab-session.e2e.mjs` — verdict: keep — external: electron, chromium, xterm.js, tmux, library:axe-core — reason: pins tab rename by menu, double-click and F2 with persistence, and Shift+Enter sending ESC CR once
+- `test/e2e/tabs.e2e.mjs` — verdict: keep — external: chromium, electron, linux-desktop, library:axe-core — reason: pins overflow arrows, wheel scroll, scroll-into-view, middle-click close and hand-only group folding; slow. Flaky under #45, in the title "overflowing tabs: arrows, wheel, Ctrl+1 / Ctrl+9 and middle-click" only: lines 81 and 82 read the arrows' disabled state straight after scrollLeft = 0 on line 77, while public/features/tab-overflow.js updates it in a requestAnimationFrame, and the axe scan on line 89 needs the same settled state; overlaps test/e2e/tab-overflow-focus.e2e.mjs "a focused scroll arrow that disappears hands focus to the + button"
+- `test/e2e/template-arguments.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, cw, library:axe-core — reason: pins launch-inputs.js dialog, argv containment of template values, narrow-window fit and Escape focus return; its afterEach wait for a 1280 px window times out in some environments (#28)
+- `test/e2e/terminal-exit.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: pins command exit falling back to a login shell, tab close, and the exited-server relaunch banner in the same session
+- `test/e2e/terminal-input.e2e.mjs` — verdict: keep — external: electron, chromium, xterm.js, tmux — reason: pins the input buffer while the socket connects (order, failure, overflow, replacement socket) using a stand-in WebSocket
+- `test/e2e/terminal-mouse.e2e.mjs` — verdict: keep — external: chromium, tmux, xterm.js, electron, linux-desktop — reason: pins tmux.conf mouse bindings, OSC 52 clipboard write, the copy shortcut and Ctrl-click link opening
+- `test/e2e/terminal-renderer.e2e.mjs` — verdict: keep — external: xterm.js, chromium, electron — reason: pins that panes.js loads the WebGL addon and the terminal stays usable; runs on SwiftShader software GL and the MacIntel platform override does not affect renderer selection
+- `test/e2e/terminal-scroll-typing.e2e.mjs` — verdict: keep — external: electron, tmux, xterm.js, chromium — reason: pins pty-input.mjs copy-mode cancel on typed keys and tmux.conf wheel and alternate-screen bindings
+- `test/e2e/theme.e2e.mjs` — verdict: keep — external: electron, chromium, linux-desktop, tmux, xterm.js, library:axe-core — reason: pins appearance.theme across page, terminal, board and preview, plus desktop-theme.mjs gsettings fallback
 
 ## Split and delete detail
 
-_To be filled._
+Tab-separated: the outcome, then the title as written in the source. No file or title is `delete`: no test was found that pins no contract of ours, asserts nothing our code relies on and is repeated elsewhere. No title is `divide`.
+
+### test/e2e/a11y-dark.e2e.mjs
+
+```titles test/e2e/a11y-dark.e2e.mjs
+demote	${scheme}: the colour scheme under test is really applied
+keep	${scheme}: main window and an expanded nested tree have no violations
+keep	${scheme}: a tab strip with several groups, one folded, has no violations and holds real tabs
+keep	${scheme}: the Servers drawer with a server view has no violations
+keep	${scheme}: the launcher menu has no violations
+keep	${scheme}: hovered controls keep AA text contrast
+keep	${scheme}: the config editor has no violations
+keep	${scheme}: keyboard-only pass: every Tab stop has a focus ring and a 24x24 target
+```
+
+The titles are declared in `test/e2e/a11y-kit.mjs`, which both scheme files run. The demoted title asserts `matchMedia` after `emulateMedia`, so it runs no line of ours. `public/styles/tokens.css:91` and `public/features/board-scene.js:31` rely on that media query. In this file it also guards that the sweep really is dark: see point 1 for the operator's review.
+
+### test/e2e/a11y.e2e.mjs
+
+```titles test/e2e/a11y.e2e.mjs
+demote	${scheme}: the colour scheme under test is really applied
+keep	${scheme}: main window and an expanded nested tree have no violations
+keep	${scheme}: a tab strip with several groups, one folded, has no violations and holds real tabs
+keep	${scheme}: the Servers drawer with a server view has no violations
+keep	${scheme}: the launcher menu has no violations
+keep	${scheme}: hovered controls keep AA text contrast
+keep	${scheme}: the config editor has no violations
+keep	${scheme}: keyboard-only pass: every Tab stop has a focus ring and a 24x24 target
+```
+
+The titles are declared in `test/e2e/a11y-kit.mjs`, which both scheme files run. The demoted title asserts `matchMedia` after `emulateMedia`, so it runs no line of ours. `public/styles/tokens.css:91` and `public/features/board-scene.js:31` rely on that media query. See point 1 for the operator's review before moving it.
+
+### test/e2e/debug-switch.e2e.mjs
+
+```titles test/e2e/debug-switch.e2e.mjs
+keep	the DevTools Protocol answers on loopback and lists the cockpit window
+demote	the DevTools Protocol does not answer on this machine's other addresses
+demote	performance metrics are readable over the protocol
+keep	a mounted terminal pane says which renderer it ended on
+```
+
+- "does not answer on this machine's other addresses": `main.mjs:42` restates Chromium's loopback default, so the test passes with that line removed. The README's live-diagnosis section relies on the behaviour. It skips on a machine with no non-loopback IPv4 address.
+- "performance metrics are readable over the protocol": asserts CDP's own metrics. The README's live-diagnosis section relies on them, and `test/e2e/idle-motion.e2e.mjs` also reads `RecalcStyleCount`.
+- The two kept titles pin our opt-in switch and our `data-renderer` attribute.
+
+### test/preflight.test.mjs
+
+```titles test/preflight.test.mjs
+keep	tmux version parsing: release, letter suffix, next-, and unparseable
+keep	python version parsing
+keep	atLeast compares major then minor, not lexically (3.10 is newer than 3.9)
+keep	preflight: everything present is clean, including the macOS system python 3.9
+keep	preflight: missing or too-old tmux is fatal, with a Mac-aware hint
+keep	preflight: an unreadable tmux version warns instead of blocking
+keep	preflight: python3 missing or older than 3.9 is fatal
+keep	preflight: claude missing is only a warning (presets show 'not installed')
+keep	a command that exits non-zero counts as missing
+keep	installHint differs by platform
+keep	cli: --version prints the package version; --help prints usage
+keep	cli: --check fails with an actionable message when tmux and python3 are not on PATH
+keep	cli: launching without tmux refuses before opening any window
+keep	pty_bridge.py stays importable on Python 3.9 (macOS system python): annotations must be lazy
+keep	preflight: a timeout is a warning, not 'not found' (a cold python3/claude on a loaded Mac is slow, not missing)
+keep	preflight: tmux exiting non-zero says so instead of claiming it is missing
+keep	preflight: python3 failing (the macOS stub without the command line tools) points at xcode-select
+keep	electron check: finds the binary the way Electron's installer lays it out, without loading electron
+keep	electron check: a missing binary is fatal and says how to get it, naming the real install script
+keep	electron check: ignore-scripts is mentioned when npm says it is set
+keep	electron check: ignore-scripts is not mentioned when npm says false, fails, is absent or is slow
+keep	electron check: an npm warning on stderr does not hide that ignore-scripts is set
+keep	electron check: the opt-out and override variables change the advice and never probe npm
+keep	electron check: after a tried download only the manual command is offered
+keep	electron check: a present binary never spawns npm
+demote	the electron package has no install script, so a fresh install has no binary
+keep	electron check: ELECTRON_OVERRIDE_DIST_PATH is honoured, as Electron's own lookup does
+keep	cli: --check always reports Electron (ok where it is installed, FAIL where it is not, e.g. CI)
+keep	cli: a missing Electron binary fails --check fast with a fix and no download attempt
+```
+
+The demoted title reads only `electron/package.json` and asserts it has no `scripts`. `preflight.mjs` (the missing-binary message), `electron-repair.mjs` and the README's Install section rely on that being true. Everything else runs our checks.
 
 ## Axe scans
 

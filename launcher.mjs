@@ -18,6 +18,7 @@ import { fillLaunch, launchIssue, terminalArgv } from "./launcher-terminal.mjs";
 import { ENV_NAME_RE, ID_RE } from "./public/lib/identifiers.js";
 import { PURPOSE_SERVER, PURPOSE_TERMINAL } from "./public/lib/kinds.js";
 import { createServerRelauncher } from "./server-relaunch.mjs";
+import { createSessionList, LIST_SEPARATOR, NO_SERVER_RE } from "./tmux-list.mjs";
 
 /**
  * An argv-only launch preset. `command: null` starts in the login shell; an argv command returns
@@ -55,11 +56,7 @@ import { createServerRelauncher } from "./server-relaunch.mjs";
 
 /** @typedef {import("./errors.mjs").JsonObject} JsonObject */
 
-// Field separator for `tmux list-sessions -F`. Printable and UTF-8 on purpose: a control
-// character such as 0x1f is passed through by tmux 3.3 but printed as the four literal
-// characters `\037` by tmux 3.4, so splitting on it silently found nothing on the CI runner.
-// U+241F (SYMBOL FOR UNIT SEPARATOR) survives both, given `tmux -u`.
-export const LIST_SEPARATOR = "\u241f";
+export { LIST_SEPARATOR };
 export const DEFAULT_TMUX_SOCKET = "cw-cockpit"; // the operator's own; tests run on sockets of their own
 export const SESSION_RE = /^cockpit-[a-z0-9-]{1,40}$/;
 export const SOCKET_RE = /^[a-z0-9-]{1,40}$/;
@@ -404,8 +401,6 @@ function execP(file, args, opts = {}) {
   });
 }
 
-const NO_SERVER_RE = /no server running|error connecting to|No such file or directory|failed to connect/i;
-
 /** @param {string} dirName */
 export function slugOf(dirName) {
   const slug = dirName
@@ -445,44 +440,7 @@ export function createTmux({ socket = DEFAULT_TMUX_SOCKET, conf, run = execP }) 
   /** @param {string[]} args */
   const tmux = (args) => run("tmux", [...base, ...args], { env: tmuxClientEnv(process.env) });
 
-  async function list() {
-    const fmt = [
-      "#{session_name}",
-      "#{@cockpit_launcher}",
-      "#{@cockpit_label}",
-      "#{@cockpit_dir}",
-      "#{session_attached}",
-      "#{session_created}",
-      "#{pane_current_command}",
-      "#{@cockpit_purpose}",
-      "#{pane_dead}",
-      "#{pane_dead_status}",
-    ].join(LIST_SEPARATOR);
-    let stdout = "";
-    try {
-      ({ stdout } = await tmux(["list-sessions", "-F", fmt]));
-    } catch (err) {
-      if (NO_SERVER_RE.test(`${errStderr(err)}${errMessage(err)}`)) return [];
-      throw err;
-    }
-    return stdout
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.split(LIST_SEPARATOR))
-      .filter(([name]) => SESSION_RE.test(name))
-      .map(([name, launcher, label, dir, attached, created, command, purpose, dead, exit]) => ({
-        name,
-        launcher,
-        label: label || name,
-        dir,
-        attached: Number(attached) || 0,
-        created: Number(created) * 1000 || null,
-        command,
-        purpose: purpose === PURPOSE_SERVER ? PURPOSE_SERVER : PURPOSE_TERMINAL,
-        exited: dead === "1",
-        exitCode: dead === "1" && exit !== "" && exit !== undefined ? Number(exit) : null,
-      }));
-  }
+  const list = createSessionList(tmux, SESSION_RE);
 
   /** @param {{cwd:string,launcher:Launcher,purpose?:typeof PURPOSE_SERVER|typeof PURPOSE_TERMINAL,values?:unknown,name?:string,label?:string}} target  name/label: keep a resumed session's own (terminals-api.mjs) */
   async function launch({ cwd, launcher, purpose = PURPOSE_TERMINAL, values, name: fixedName, label: fixedLabel }) {

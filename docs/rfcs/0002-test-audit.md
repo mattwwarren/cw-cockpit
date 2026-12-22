@@ -17,7 +17,20 @@
 
 ## Points for the operator's review
 
-_To be filled._
+1. **The dark sweep loses its guard if the colour-scheme title moves alone.** `${scheme}: the colour scheme under test is really applied` asserts only that Playwright's emulation reaches `matchMedia`, so the rubric makes it `demote`. It is also the only direct check in the sweep that the dark run scans a dark page. X4 should move the assertion into the kit's `before` (or its first scan test) in the same change, or defer this one.
+2. **A security-related check moves to the external tier.** "the DevTools Protocol does not answer on this machine's other addresses" is `demote` by the RFC's own example: `main.mjs:42` only restates Chromium's default. After X4 it no longer runs on every push.
+3. **Judgement calls kept rather than demoted or divided:**
+   - `test/tmux-conf.test.mjs` "the operand counter sees nesting" tests only that file's own helper. It stops the real check from passing on nothing.
+   - `test/board-art-api.integration.test.mjs` contains an assertion about the test's own Home fixture. It was read as a precondition of the test around it, not as a second test.
+4. **Weak or misnamed tests, all `keep`.** They run our code, so the rubric keeps them, but they prove less than their titles say. Strengthening them is outside X4 as written:
+   - `test/board-art-transport.test.mjs`: the identity-encoding title accepts any rejection, and its bodies are invalid JSON in any case.
+   - `test/cw-projection.test.mjs` "a task row's own stage wins; unknown stages read null, not an exception" asserts only that nothing throws.
+   - `test/e2e/notes-safety.e2e.mjs` "a terminal opened from a new note starts in the workspace root" never checks the directory.
+   - `test/e2e/terminal-renderer.e2e.mjs` "a Mac terminal uses WebGL and remains interactive": the platform override does not affect which renderer is chosen.
+   - `test/launcher.integration.test.mjs` "a preset whose own PATH omits /usr/bin still launches (env is found by absolute path)": the title describes an older mechanism.
+   - `test/e2e/chrome.e2e.mjs` "controls exist only in the desktop window, not in the browser UI" toggles the body class by hand.
+5. **A near-duplicate the operator may still choose to collapse:** `test/e2e/boot.e2e.mjs:36` against the light run of `test/e2e/a11y-kit.mjs:121`. The second covers every kind of element in the first and adds an expandable tree row, so the states are not equal and the rubric does not group them.
+
 
 ## Rubric
 
@@ -555,8 +568,66 @@ Names are shortened here: `boot:36` is `test/e2e/boot.e2e.mjs:36`, and a name en
 
 ## Machine-dependent results
 
-_To be filled._
+Results that can change with the machine and not with the code. None of these affects a verdict.
+
+- `test/appearance.test.mjs:100` "the config validator explains a bad appearance and accepts good ones, boundaries included" needs `~/workspace` to exist, because `config-editor.mjs:130` reports a missing root as a problem.
+- **Scans with a live terminal on the page.** Their contrast result depends on the colours of the shell prompt:
+  - `test/e2e/board-parity.e2e.mjs:148` at 1920x1080 and 2560x1440
+  - every scan in `test/e2e/split-divider.e2e.mjs`, row and column
+  - `test/e2e/tab-session.e2e.mjs:44`
+  - the same risk applies to any other scan whose state above names a live terminal
+- `test/e2e/template-arguments.e2e.mjs:50` waits for the window to be 1280 px wide again ("the default window width") and times out where the window manager does not restore it, as in a container. Tracked in #28.
+- These need a non-loopback IPv4 address: the outward-address title in `test/e2e/debug-switch.e2e.mjs` (which skips without one), the LAN test in `test/e2e/board-live-art.e2e.mjs` and the phone test in `test/e2e/board-pane.e2e.mjs`.
+- Skipped without tmux: `test/launcher.integration.test.mjs` and `test/terminals-resume.integration.test.mjs`. `test/launcher-terminal.integration.test.mjs` has no such guard.
+- `test/cli-launcher.test.mjs` has Linux-only and macOS-only tests, so no single machine runs all of them.
 
 ## Files that are not test files
 
-_To be filled._
+These carry no verdict. X4 and later moves must keep them reachable from the files that import them.
+
+### Unit support
+
+- `test/board-art-fixtures.mjs`: art pack and Home fixtures
+- `test/board-browser-art-fixtures.mjs`: browser art test doubles
+- `test/board-fixtures.mjs`: board data builders
+- `test/board-scheduler-fixtures.mjs`: fake scheduler for the board
+- `test/cw-captures.mjs`: loads the captured cw output
+- `test/cw-link-fixtures.mjs`: session-link inputs
+- `test/http-fixtures.mjs`: raw HTTP requests without URL normalization
+- `test/launcher-fixture.mjs`: a package root and a fake Electron.app for the installer tests
+- `test/schema-helpers.mjs`: narrows schema fields for tests
+- `test/smoke.mjs`: a manual script against a running server, selected by neither test glob. Only its token and Origin checks are covered by `test/launcher.integration.test.mjs`; that file does not cover `/api/agents`, the vendored xterm.js route or attach, resize and Ctrl+Z detach with `kind=claude`
+- `test/fixtures/`: captured external output and files, with their README. Captures are not to be tidied
+
+### Replay
+
+- `test/replay/board-frames.mjs`: replay frames shared by scene and render tests
+- `test/replay/board-moments.mjs`: the deterministic replay command, run by `test/board-moments-replay.test.mjs` and by hand (README)
+- `test/replay/board-render-art.mjs`: synthetic art pack for render tests
+- `test/replay/transitions_demo.json`: authored replay polls, not a cw capture
+
+### E2E support
+
+`test/cw-session-links.test.mjs` is a unit test that imports `display.mjs`, `flows.mjs` and `temp-home.mjs` from here.
+
+- `test/e2e/a11y-kit.mjs`: declares the accessibility sweep's tests for both scheme files
+- `test/e2e/ax-tree.mjs`: reads Chromium's accessibility tree
+- `test/e2e/axe.mjs`: the axe gate; the only caller of `axe.run`
+- `test/e2e/axe-allowlist.json`: accepted violations, empty at the audited commit; may only shrink
+- `test/e2e/board-kit.mjs`: board route and lifetime probes, with scans of its own
+- `test/e2e/board-measure.mjs`: a manual resource measurement, run by name and outside the gate. It declares tests, but the e2e glob does not select it, so it has no gate verdict
+- `test/e2e/board-navigation-kit.mjs`: board navigation exercises, with scans of its own
+- `test/e2e/board-parity-kit.mjs`: fixtures and instrumentation for native board captures
+- `test/e2e/config-editor-kit.mjs`: config editor launch, files and locators
+- `test/e2e/display.mjs`: Xvfb, window manager and process helpers
+- `test/e2e/flows.mjs`: waiting and opening a shell tab
+- `test/e2e/harness.mjs`: launches the isolated Electron app
+- `test/e2e/note-flows.mjs`: scratch note steps
+- `test/e2e/pane-kit.mjs`: pane helpers
+- `test/e2e/preview-kit.mjs`: preview helpers
+- `test/e2e/temp-home.mjs`: temporary home, configs and stub programs
+- `test/e2e/terminal-byte-viewer.mjs`: shows terminal input byte for byte
+- `test/e2e/terminal-cells-kit.mjs`: terminal cell positions and a stub for opening URLs
+- `test/e2e/terminal-keys.mjs`: terminal focus and key helpers
+- `test/e2e/terminal-rows.mjs`: terminal readiness and last-row measurement
+- `test/e2e/x-input.mjs`: real X11 mouse input

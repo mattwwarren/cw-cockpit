@@ -7,6 +7,36 @@
   border-right: 2px solid var(--line);
   min-height: 0;
 }
+/* Why saved panes did not come back (core/dom.js showRestoreNotice). The text is an alert region, so
+   it is always rendered: empty it takes no space, and filling it announces it. */
+#restorenotice {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+}
+#restorenotice:has(> p:not(:empty)) {
+  border-bottom: 2px solid var(--bad);
+}
+#restorenotice p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--bad);
+  font-size: var(--font-label);
+  overflow-wrap: anywhere;
+}
+#restorenotice p:not(:empty) {
+  padding: var(--space-3) var(--space-4);
+}
+#restorenotice button {
+  flex: none;
+  min-width: var(--control-sm);
+  min-height: var(--control-sm);
+}
+/* .iconbtn's display would override the hidden attribute */
+#restorenotice button[hidden] {
+  display: none;
+}
 #cockpit {
   flex: none;
   border-top: 2px solid var(--line);

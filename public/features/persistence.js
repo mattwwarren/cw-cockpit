@@ -1,5 +1,5 @@
 // Layout persistence: save the tab/pane layout to localStorage, restore it once the sources settle.
-import { reportError } from "../core/dom.js";
+import { showRestoreNotice } from "../core/dom.js";
 import { paneKindDef } from "../core/pane-kinds.js";
 import { state } from "../core/state.js";
 import { KEYS, store } from "../core/store.js";
@@ -37,6 +37,8 @@ export function saveLayout() {
 // Filled while restoring: a leaf whose source is down is "skipped", a leaf whose source is up
 // but whose session is absent is "gone" (correctly pruned).
 const unavailable = new Set();
+/** What the operator reads for each source in `unavailable`. */
+const SOURCE_NAMES = { agents: "the Claude session list", terminals: "the terminal list" };
 const built = []; // panes created by the restore in progress, for cleanup if it throws
 
 // The live session behind a saved pane, or null when it is gone, or when its source cannot be
@@ -134,8 +136,8 @@ function restoreLayout(saved) {
     // vanish. While frozen the stored layout is never rewritten, so the next launch (with
     // the source back) restores everything. Do not remove this as "dead weight".
     state.layoutFrozen = true;
-    const down = [...unavailable].join(" and ");
-    reportError(
+    const down = [...unavailable].map((source) => SOURCE_NAMES[source]).join(" and ");
+    showRestoreNotice(
       `some saved panes could not be restored because ${down} ${unavailable.size > 1 ? "are" : "is"} unavailable; layout changes are not saved this session`,
     );
   }

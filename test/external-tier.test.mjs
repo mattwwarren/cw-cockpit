@@ -175,8 +175,8 @@ test("substitutions naming no runner, and quoted or escaped ones, pass", () => {
     assert.deepEqual(problems(gateLine(line)), [], line);
   }
 });
-test("pre and post scripts of a followed script are followed", () => {
-  for (const name of ["pretest", "posttest"]) {
+test("pre, post and install lifecycle scripts are followed", () => {
+  for (const name of ["pretest", "posttest", "prepare", "postinstall"]) {
     fails((t) => {
       t.scripts[name] = "pnpm test:external";
     }, RUNS_TIER);

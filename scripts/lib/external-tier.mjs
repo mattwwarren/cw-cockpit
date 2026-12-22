@@ -23,6 +23,8 @@ const PIECE =
 const IN_CODE = /\\[\s\S]|\$\(|(?<![^\s;&|()])#[^\n]*|'[^']*'|[\s\S]/y;
 const IN_QUOTES = /\\[\s\S]|\$\(|[\s\S]/y;
 const RUNNER_NAME = /\b(pnpm|npm|node)\b/;
+// The package.json scripts an install runs by itself.
+const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall", "preprepare", "prepare", "postprepare"];
 
 /**
  * The source of each substitution the shell runs, `$(…)` or backticks, on the whole lines it spans: coarse, so
@@ -111,6 +113,7 @@ function argumentsOf(words) {
 function follow(shellText, scripts) {
   const run = { tests: [], reached: new Set(), unverifiable: new Set() };
   const followed = new Set();
+  let installed = false;
 
   function script(text) {
     const { commands, unterminated } = commandsOf(text);
@@ -136,9 +139,22 @@ function follow(shellText, scripts) {
     if (args.includes("--test")) run.tests.push(args.filter((a) => !a.startsWith("-")));
   }
 
+  function scriptsNamed(names) {
+    for (const name of names) if (Object.hasOwn(scripts, name)) script(scripts[name]);
+  }
+
+  function install() {
+    if (installed) return;
+    installed = true;
+    scriptsNamed(INSTALL_SCRIPTS);
+  }
+
   function packageManager(args, words) {
     const [first, second] = args;
-    if (first === "install") return;
+    if (first === "install") {
+      install();
+      return;
+    }
     if (first === "exec" && second !== undefined && !second.startsWith("-")) {
       command(args.slice(1));
       return;
@@ -152,7 +168,7 @@ function follow(shellText, scripts) {
     }
     if (followed.has(name)) return;
     followed.add(name);
-    for (const each of [`pre${name}`, name, `post${name}`]) if (Object.hasOwn(scripts, each)) script(scripts[each]);
+    scriptsNamed([`pre${name}`, name, `post${name}`]);
   }
 
   script(shellText);

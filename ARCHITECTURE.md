@@ -252,7 +252,8 @@ names the step. What each step protects:
   new cycle, no cycle that grows, and a cycle that shrinks must be lowered in the file.
   `node scripts/check-import-cycles.mjs --list` prints the modules of each cycle.
 - `external tier`: the gate runs no external test, and the external tier imports no gate-only kit
-  (`scripts/lib/external-tier.mjs`). It fails closed: every `node --test` target the gate reaches must
+  (`scripts/lib/external-tier.mjs`). It follows the `package.json` scripts the gate runs, including the
+  lifecycle scripts of `pnpm install`. It fails closed: every `node --test` target the gate reaches must
   be a literal `.mjs` path or `<dirs>/*<suffix>.mjs`, and a `pnpm`, `npm` or `node` form it does not
   know is a problem. So are arguments after a followed script name, and a `$(...)` or backtick
   substitution outside single quotes and comments whose lines name one of those three.

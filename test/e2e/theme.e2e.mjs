@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
-import { openShell, until } from "./flows.mjs";
+import { openBoard, openShell, until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 import { openPreviewPage, previewFrame, untilFrameShows, writeWorkspaceFile } from "./preview-kit.mjs";
 
@@ -79,13 +79,6 @@ async function general(/** @type {Cockpit} */ c) {
     save: dialog.getByRole("button", { name: "Save", exact: true }),
     close: dialog.getByRole("button", { name: "Close", exact: true }),
   };
-}
-
-/** Opens the Squad board in a new tab (the cw feed is stubbed to fail, so it is empty but painted). */
-async function openBoard(/** @type {Cockpit} */ c) {
-  await c.page.locator("#addtab").click();
-  await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
-  await c.page.locator(".squad-board canvas").waitFor();
 }
 
 test("dark overrides a light system, light overrides a dark system, and system follows it", async () => {
@@ -160,7 +153,7 @@ test("choosing a theme in the editor re-themes the page, the terminal, the board
     await openPreviewPage(c, file);
     await untilFrameShows(c, "Release notes");
     await c.page.keyboard.press("Control+1");
-    await openBoard(c);
+    await openBoard(c); // the cw feed is stubbed to fail, so the board is empty but painted
     await until("the board painted light", async () => (await boardField(c)) === LIGHT.page);
 
     const editor = await general(c);

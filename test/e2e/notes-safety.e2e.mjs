@@ -153,12 +153,14 @@ test("a save that never answers does not block quitting", async () => {
     await button("Discard text").click();
     await until("the tab to close", async () => (await tabCount(c)) === 0);
   } finally {
+    // Unroute sends a held save on to the server, where it writes while the next reset removes the
+    // folder. Reloading first drops the held request and any save queued behind it.
+    await c.page.reload();
     await c.page.unroute(stalled);
   }
 });
 
 test("a plain browser window holds back a reload while text cannot be saved", async () => {
-  rmSync(join(c.root, "notes"), { recursive: true, force: true }); // the released save may have made it
   writeFileSync(join(c.root, "notes"), "a file where the folder should be");
   const opening = c.app.waitForEvent("window");
   await c.app.evaluate(({ BrowserWindow }) => {

@@ -151,6 +151,14 @@ test("a command substitution the parser reads as text cannot be verified", () =>
     'echo "$(pnpm test:external)"',
     'x="$(cd "a" && pnpm test)"',
     "echo `node --test`",
+    'x="$(cd "$(dirname "$0")/.." && pnpm test:external)"',
+    'x="$(grep -E "a|b" f; pnpm test:external)"',
+    'x="$(echo ";" && node --test)"',
+    'x="$(sed "s/(a)/b/" f && pnpm test:external)"',
+    'x="$(grep " #" f; pnpm test:external)"',
+    'echo "$(echo "(" && pnpm test:external)"',
+    'x="$(echo "(" &&\n  pnpm test:external)"',
+    'x="$(echo ")"\n  pnpm test:external)"',
   ]) {
     fails(gateLine(line), UNVERIFIABLE);
   }

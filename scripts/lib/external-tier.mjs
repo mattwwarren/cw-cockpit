@@ -19,17 +19,43 @@ const isGateOnly = (path) => GATE_TEST.test(path) || GATE_ONLY_FILES.includes(pa
 const PIECE =
   /\\\n|\\([\s\S])|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|(?<![^\s;&|()])#[^\n]*|(&&|[;|()\n])|([ \t\r]+)|(["'])|([\s\S])/g;
 
-// A substitution the shell runs inside double quotes; backslash-escaped characters are removed before the test.
-const QUOTED_SUBSTITUTION = /\$\(|`/;
+// One step through shell text, as far as finding substitutions needs. Inside "…", quotes and # are plain text.
+const IN_CODE = /\\[\s\S]|\$\(|(?<![^\s;&|()])#[^\n]*|'[^']*'|[\s\S]/y;
+const IN_QUOTES = /\\[\s\S]|\$\(|[\s\S]/y;
 const RUNNER_NAME = /\b(pnpm|npm|node)\b/;
 
 /**
- * The script's commands as word lists, split where the shell splits them; quotes and comments respected.
- * `substituted` holds the commands with a substitution read as text: in double quotes, or in backticks.
+ * The source of each substitution the shell runs, `$(…)` or backticks, on the whole lines it spans: coarse, so
+ * that a paren the scan misjudges does not hide the rest of a line. An unclosed one runs to the end.
  */
+function substitutionLines(script) {
+  const found = [];
+  const open = [];
+  const take = (start, end) => {
+    const newline = script.indexOf("\n", end);
+    found.push(script.slice(script.lastIndexOf("\n", start) + 1, newline < 0 ? script.length : newline));
+  };
+  for (let at = 0; at < script.length; ) {
+    const inside = open.at(-1)?.close;
+    const step = inside === '"' ? IN_QUOTES : IN_CODE;
+    step.lastIndex = at;
+    const [token] = step.exec(script);
+    if (token === inside) {
+      const { start } = open.pop();
+      if (start !== undefined) take(start, at);
+    } else if (token === "$(") open.push({ close: ")", start: at });
+    else if (token === "`") open.push({ close: "`", start: at });
+    else if (token === '"') open.push({ close: '"' });
+    else if (token === "(" && inside !== '"') open.push({ close: ")" });
+    at += token.length;
+  }
+  for (const { start } of open) if (start !== undefined) take(start, script.length);
+  return found;
+}
+
+/** The script's commands as word lists, split where the shell splits them; quotes and comments respected. */
 function commandsOf(script) {
   const commands = [[]];
-  const substituted = new Set();
   let word = null;
   let unterminated = false;
   const endWord = () => {
@@ -38,8 +64,6 @@ function commandsOf(script) {
   };
   for (const [, escaped, single, double, separator, blank, quote, char] of script.matchAll(PIECE)) {
     const literal = escaped ?? single ?? double ?? char;
-    if (char === "`" || QUOTED_SUBSTITUTION.test(double?.replace(/\\[\s\S]/g, "") ?? ""))
-      substituted.add(commands.at(-1));
     if (literal !== undefined) word = (word ?? "") + literal;
     else if (blank !== undefined) endWord();
     else if (separator !== undefined) {
@@ -48,7 +72,7 @@ function commandsOf(script) {
     } else if (quote !== undefined) unterminated = true;
   }
   endWord();
-  return { commands, substituted, unterminated };
+  return { commands, unterminated };
 }
 
 const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "{"]);
@@ -89,11 +113,11 @@ function follow(shellText, scripts) {
   const followed = new Set();
 
   function script(text) {
-    const { commands, substituted, unterminated } = commandsOf(text);
+    const { commands, unterminated } = commandsOf(text);
     if (unterminated) run.unverifiable.add("an unterminated quote");
     // Checked before assignments and naming commands are dropped: both still run a substitution.
-    for (const words of substituted) {
-      if (words.some((w) => RUNNER_NAME.test(w))) run.unverifiable.add(words.join(" "));
+    for (const lines of substitutionLines(text)) {
+      if (RUNNER_NAME.test(lines)) run.unverifiable.add(`a substitution naming a runner: ${lines}`);
     }
     for (const words of commands.map(bareCommand)) if (!onlyNames(words)) command(words);
   }

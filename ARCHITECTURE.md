@@ -129,6 +129,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     kind restores, so `persistence.js` restores it without importing the feature. Imports nothing.
   - `launch-inputs.js`: the shared modal that collects typed values for launcher argument templates.
   - `confirm.js`: a yes/no question in the same modal (`confirmDialog`), the safe answer focused.
+    `host` mounts the question inside an open modal, whose own key listeners then still see the keys.
 - `public/features/` one concern per file. May import lib, core and other features.
   - Layout and sessions: `panes.js` (one terminal pane: xterm, WebSocket, focus; uses WebGL when available and falls back to the DOM renderer if initialization or the GPU context fails; `sendInput` and `showBanner` are how anything writes to or messages a pane),
     `splits.js` (split nodes, dividers), `tabs.js` (tabs, opening sessions),

@@ -16,8 +16,7 @@
   display: flex;
   flex-direction: column;
 }
-.ce::backdrop,
-.ce-ask::backdrop {
+.ce::backdrop {
   background: var(--backdrop);
 }
 .ce [hidden] {
@@ -162,23 +161,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
-}
-
-/* ---- the discard question ---- */
-.ce-ask {
-  width: min(420px, calc(100vw - 32px));
-  padding: var(--space-5);
-  border: 2px solid var(--line);
-  background: var(--bg);
-  color: var(--fg);
-}
-.ce-ask-title {
-  margin: 0 0 var(--space-3);
-  font: 600 var(--font-heading) / 1.25 var(--font-mono);
-}
-.ce-ask-text {
-  margin: 0 0 var(--space-5);
-}
-.ce-ask .ce-actions {
-  justify-content: flex-end;
 }

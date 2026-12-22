@@ -1,6 +1,11 @@
 // Config editor, second half (the first is config-editor.e2e.mjs, which lists the acceptance criteria):
 // adding, duplicating and removing entries, login shell, the discard guard, a missing file, the
 // stacked layout and server commands. Same fixtures and reset as the first file (config-editor-kit.mjs).
+//
+// The discard question (#52) is the shared yes/no modal, mounted inside the editor:
+//  - it has the shared dialog's look and passes the accessibility scan on its own;
+//  - Ctrl+S while it is up is still taken from the browser and saves nothing;
+//  - Esc keeps editing and puts focus back where it was.
 
 import assert from "node:assert/strict";
 import { readFileSync, unlinkSync } from "node:fs";
@@ -24,7 +29,7 @@ import {
   saveEnabled,
   textOf,
 } from "./config-editor-kit.mjs";
-import { until } from "./flows.mjs";
+import { sleep, until } from "./flows.mjs";
 
 /** @type {import("./flows.mjs").Cockpit} */
 let c;
@@ -117,15 +122,26 @@ test("Esc with unsaved changes asks to discard; Keep editing keeps them; Discard
   await openEditor();
   await option(/Shell/).click();
   await field("Name").fill("Changed");
+  assert.equal(await saveEnabled(), true, "the edit could be saved");
   await c.page.keyboard.press("Escape");
   const ask = c.page.getByRole("dialog", { name: "Discard changes?" });
   await ask.waitFor();
   assert.match(await focusedText(), /Keep editing/);
   await c.shot("discard");
-  await assertAccessible(c.page, "config-editor", { within: "dialog.ce-ask[open]" });
+  await assertAccessible(c.page, "config-editor", { within: "dialog.launch-values[open]" });
+  await c.page.evaluate(() => {
+    window.addEventListener("keydown", (event) => {
+      if (event.key.toLowerCase() === "s") document.body.dataset.savePrevented = String(event.defaultPrevented);
+    });
+  });
+  await c.page.keyboard.press("Control+s");
+  assert.equal(await c.page.evaluate(() => document.body.dataset.savePrevented), "true");
+  await sleep(500); // a save that should not happen would have reached the file by now
+  assert.equal(saved().launchers.find((/** @type {{ id: string }} */ l) => l.id === "sh").label, "Shell");
   await c.page.keyboard.press("Escape"); // Esc on the question means "keep editing"
   await ask.waitFor({ state: "hidden" });
   assert.equal(await field("Name").inputValue(), "Changed");
+  assert.equal(await field("Name").evaluate((el) => el === document.activeElement), true, "focus is back on Name");
   assert.equal(await dialog().isVisible(), true);
   await button("Close").click();
   await ask.getByRole("button", { name: "Discard", exact: true }).click();

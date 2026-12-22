@@ -489,7 +489,69 @@ One line per distinct executed variant, so a call site inside a loop appears mor
 
 ## Duplicate axe scans
 
-_To be filled._
+Each group is one state scanned more than once. `keep` is the scan that stays; the others may be collapsed by X4.
+
+### board-replay-canvas
+
+Files: `board-render.e2e.mjs`
+
+State: one board tab with no tickets and the unavailable state, replay canvas in place, light, reduced motion, 1280x800
+
+- keep — `test/e2e/board-render.e2e.mjs:305` (label "board-render-replay", light, scope document)
+- duplicate — `test/e2e/board-render.e2e.mjs:326` (label "board-render-egg-wear", light, scope document)
+
+Only the pixels of an `aria-hidden` canvas change between the two, and axe does not read those. The pixel assertions around each scan stay.
+
+### board-crowded-canvas
+
+Files: `board-render.e2e.mjs`
+
+State: the same board after the canvas has been clicked, light, reduced motion, 1280x800
+
+- keep — `test/e2e/board-render.e2e.mjs:360` (label "board-render-crowded-finalize-left", light, scope document)
+- duplicate — `test/e2e/board-render.e2e.mjs:360` (label "board-render-crowded-finalize-right", light, scope document)
+- duplicate — `test/e2e/board-render.e2e.mjs:360` (label "board-render-crowded-finalize-dense", light, scope document)
+
+One call site in a loop over three canvas layouts with the same elements and focus. It is separate from `board-replay-canvas` because the click probably moves focus to the board body.
+
+### menu-bar-at-rest
+
+Files: `a11y-kit.mjs`, `chrome.e2e.mjs`
+
+State: desktop window at rest with no tabs, menu bar neither hovered, focused nor maximized, light, 1280x800
+
+- keep — `test/e2e/a11y-kit.mjs:121` (label "main", light, scope document)
+- duplicate — `test/e2e/chrome.e2e.mjs:135` (label "window-controls", light, scope #desktopmenubar)
+
+The full-document scan covers the menu bar in the same state, so the narrower `#desktopmenubar` scan is the duplicate. The dark variant of the kept call site is not in the group.
+
+### Near-duplicates deliberately kept
+
+These look alike but differ in the state key, or the source does not prove them equal. X4 must not collapse them on the strength of this document.
+
+- `boot:36` and `a11y-kit:121` (light): the kit's tree also has a collapsed expandable row.
+- `boot:44` and `a11y-kit:188` (light): the same dialog, but the kit has five tabs and terminals behind it. `config-editor:78` has three launchers.
+- `appearance:75`, `config-schema:52`, `theme:172` and `notes:124`: the General form with different fields filled, dirty state and scroll position.
+- `config-editor:162` and `:192`: different fields in error.
+- `config-schema:164` and `:179`: the marker detail opened by focus, then by hover.
+- `board-navigation:234`, two labels: a failed read shows the "Disconnected" banner, an unpaired one the partial state; which text is up depends on timing.
+- `board-navigation:197` and `:265`: the second shows source status text and the "Link orchestrator" button.
+- `board-navigation:342` and `board-navigation-kit:313`: Open by click and by keyboard.
+- `board-navigation:46` and `board-navigation-kit:241`: focus on "Link orchestrator" in the first and on the row in the second, with a different action status.
+- `board-list:316` and `:349`: different banner text, and focus after a reopen.
+- `board-size:70`, `board-live-art:324` and `board-render:47`: `board-render:47` has the ticket expanded and focused. The other two look alike, but `board-live-art:324` follows a stage change, and the source does not prove its announcements and status text equal.
+- `board-live-art:270` and `:281`: the second follows a reopen, with the live region and focus not settled.
+- `board-pane:66` and `:109`: before a disconnect with touch emulation on and the row focused, and after recovery.
+- `board-kit:379` and `:398`: scroll kept, and focus moved to a successor.
+- `board-connection:284` and `board-manual-link:50`: the rail drawer open with one tab, and two tabs with an ended shell in the hidden one.
+- `board-render:305` and `:326` against `:360`: focus after the canvas click.
+- `split-divider:43` and `:133`: ratio 50 with a hovered split button, and about 62 without. `split-divider:31` and `:154`: hover and pointer input, and a fresh reload.
+- `notes:58`, `notes:89` and `notes-safety:52`: saved, conflict and file-gone notes with different buttons.
+- `open-file:26` and `:38`: the dialog empty, and with an error.
+- `server-availability:37` and `servers-reattach:67`: a disabled missing command, and a running server, in the picker.
+- `theme:127` and `mac-titlebar:47`: only the second has the macOS drag row.
+
+Names are shortened here: `boot:36` is `test/e2e/boot.e2e.mjs:36`, and a name ending in `-kit` is the `.mjs` file of that name in `test/e2e/`.
 
 ## Machine-dependent results
 

@@ -19,7 +19,6 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron } from "playwright-core";
 import { DEFAULT_DESKTOP_PORT, pickPort } from "../../ports.mjs";
-import { LAUNCH_MARKER } from "../../scripts/lib/e2e-timing.mjs";
 import { killProcess, sleep, startWindowManager, startXvfb, tailOf } from "./display.mjs";
 import { until } from "./flows.mjs";
 import { makeTempHome } from "./temp-home.mjs";
@@ -162,7 +161,8 @@ export async function launchCockpit(opts = {}) {
       env: /** @type {Record<string, string>} */ (env),
       timeout: STEP_TIMEOUT_MS,
     });
-    process.stderr.write(`${LAUNCH_MARKER}\n`); // counted per file by scripts/e2e-timing-reporter.mjs
+    // LAUNCH_MARKER, spelled out: the external tier may import this file but not scripts/.
+    process.stderr.write("cockpit-e2e:launch\n"); // counted per file by scripts/e2e-timing-reporter.mjs
     const appProcess = app.process();
     const appTail = tailOf(appProcess);
     cleanup.add("electron", async () => {

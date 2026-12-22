@@ -9,6 +9,8 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BUDGET_FILE, budgetProblem, budgetRegressions, limitMs, selectEntry } from "../scripts/lib/e2e-budget.mjs";
 import { createTiming, formatReport, LAUNCH_MARKER, TIMING_FILE, unjudgeable } from "../scripts/lib/e2e-timing.mjs";
+import { externalTierProblems } from "../scripts/lib/external-tier.mjs";
+import { readTree } from "../scripts/lib/git-files.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CWD = "/repo";
@@ -356,5 +358,17 @@ test("wiring: test:e2e names the reporter and ci-local.sh runs the budget check 
   const gate = readFileSync(join(ROOT, "scripts", "ci-local.sh"), "utf8");
   assert.match(gate, /^run "e2e: .*pnpm test:e2e\nrun ".*" node scripts\/check-e2e-budget\.mjs$/m);
   const harness = readFileSync(join(ROOT, "test", "e2e", "harness.mjs"), "utf8");
-  assert.match(harness, /_electron\.launch\([\s\S]*process\.stderr\.write\(`\$\{LAUNCH_MARKER\}\\n`\)/);
+  // The harness spells the marker out: it may not import scripts/ (see the next test).
+  assert.match(
+    harness,
+    new RegExp(`_electron\\.launch\\([\\s\\S]*process\\.stderr\\.write\\("${LAUNCH_MARKER}\\\\n"\\)`),
+  );
+});
+
+test("wiring: an external test may import the e2e harness", () => {
+  const probe = { path: "test/external/probe.external.mjs", text: 'import "../e2e/harness.mjs";\n' };
+  const files = [...readTree(["*.mjs", "*.js", "*.cjs"]), probe];
+  const { scripts } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  const gateScript = readFileSync(join(ROOT, "scripts", "ci-local.sh"), "utf8");
+  assert.deepEqual(externalTierProblems({ files, scripts, gateScript }), []);
 });

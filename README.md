@@ -16,8 +16,7 @@ installed" without it). On macOS: `brew install node tmux`.
     npm install -g github:mattwwarren/cw-cockpit
     cw-cockpit
 
-or without installing: `npx github:mattwwarren/cw-cockpit`. The repo is private, so git
-must be able to reach it (an SSH key or a credential helper).
+or without installing: `npx github:mattwwarren/cw-cockpit`.
 
 **A fresh install has no Electron binary.** Electron 45's package has no install script, so fetching
 cw-cockpit (`npm install -g` or `npx`) does not download it, and `cw-cockpit --check` reports it
@@ -45,9 +44,9 @@ machine at install time. Tracked in #11.
 Verified here: packing the repo, then booting the server from a copy of exactly the packed files
 in a hoisted layout and fetching every asset (an automated test); the launcher's checks with a
 stripped `PATH`; the PTY bridge on Python 3.9 (the macOS system version) in a container.
-**Not yet verified on a real Mac.** Without `cw` installed the rail should degrade to "cw:
-unavailable" while sessions and the launcher keep working (the feed's failure handling is
-tested; running the app without cw is not).
+**Only partly verified on a real Mac**: #18 records what was run and what is still open. Without `cw` installed the
+Cockpit panel says "cw: unavailable" and terminals keep working (an automated test runs the app with
+`cw` absent from `PATH`).
 
 ## Optional board art
 
@@ -528,6 +527,11 @@ screenshots to `test-results/` (git-ignored) for review. Violations that already
 existed are recorded in `test/e2e/axe-allowlist.json`, which may only shrink
 (compared with the merge base by `scripts/check-ratchets.mjs`).
 
+The run ends with a timing report: each file's wall time and app launches, the ten slowest files and
+the total. The gate then compares the total of a full, passing run with `scripts/e2e-budget.json`
+(a measured total plus a tolerance; both may only shrink), so pay for a new flow from the tolerance
+or make another one cheaper. See "The gates" in [ARCHITECTURE.md](ARCHITECTURE.md).
+
 Run it alone with `pnpm test:e2e` (after `pnpm install`; the Electron binary comes from
 `node node_modules/electron/install.js`, which the gate runs for you). Each test saves
 screenshots to `test-results/<test-file>/<name>.png`; open the ones a change touched.
@@ -598,3 +602,12 @@ Each command writes one compact JSON array and a final LF. It contains 63 frames
 `sequence` is the committed roster sequence, repeated for the nine samples in each
 poll. Live frames expose read-only poses via `frame.poses.get(keyOf(ticketId, client))`
 and `frame.poses.values()`, plus ordered `frame.interactions`.
+
+## License
+
+cw-cockpit is released under the [Unlicense](LICENSE). Bundled third-party assets keep their own
+licences:
+- Monaspace Neon (`public/fonts/monaspace-neon-var.woff2`) is under the SIL Open Font License 1.1,
+  whose text ships in `public/fonts/LICENSE-Monaspace.txt`.
+- The app icon (`assets/icon.svg`, `assets/icon.png`, `assets/icon.icns`) is built from glyph
+  outlines of DejaVu Sans Mono, from the [DejaVu fonts](https://dejavu-fonts.github.io/License.html).

@@ -79,7 +79,7 @@ fi
 gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$BODY_FILE" $DRAFT
 ```
 
-The repo is private, but the body is still composed text leaving this machine:
+The body is composed text leaving this machine:
 re-read it before sending for client names, ticket IDs from other projects, and
 any path that embeds an employer or private repo. Redact or drop them.
 

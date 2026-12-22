@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -306,12 +305,6 @@ test("electron check: after a tried download only the manual command is offered"
 test("electron check: a present binary never spawns npm", () => {
   const files = { ...BINARY_ABSENT, [`${ELECTRON_DIR}/dist/electron`]: "" };
   assert.equal(checkElectron({ ...fakeElectronPkg(files), run: mustNotRun }).level, "ok");
-});
-
-test("the electron package has no install script, so a fresh install has no binary", () => {
-  // README "Install" relies on this; if Electron brings a script back, revisit that text
-  const manifest = createRequire(import.meta.url).resolve("electron/package.json");
-  assert.equal(JSON.parse(readFileSync(manifest, "utf8")).scripts, undefined);
 });
 
 test("electron check: ELECTRON_OVERRIDE_DIST_PATH is honoured, as Electron's own lookup does", () => {

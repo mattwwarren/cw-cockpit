@@ -1,13 +1,56 @@
 // The e2e harness's temp home: workspace, launcher and server configs, Electron storage, tmux
 // socket dir and stub `claude` / `cw` binaries. Everything lives under one temp dir.
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** Whether the shell would run `file`: an executable regular file (links followed). */
+function isExecutable(/** @type {string} */ file) {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false; // a dangling link, or not ours to run
+  }
+}
+
+/**
+ * Fills `mirror` with a link to every program on PATH except the `missing` ones, which are then really
+ * absent (dropping their whole PATH directory could take tmux or python3 with them).
+ */
+function mirrorPath(/** @type {string} */ mirror, /** @type {string[]} */ missing) {
+  mkdirSync(mirror);
+  const taken = new Set(missing);
+  for (const dir of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
+    let names;
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue; // PATH may name directories that do not exist
+    }
+    for (const name of names) {
+      const target = resolve(dir, name);
+      if (taken.has(name) || !isExecutable(target)) continue;
+      taken.add(name); // the first directory wins, as in a PATH lookup
+      symlinkSync(target, join(mirror, name));
+    }
+  }
+}
+
 /** Writes the temp workspace, launcher config, server config and Electron storage dir.
- * Options: workspaceDirs, workspaceFiles, launchers, servers, cwFixtures. */
+ * Options: workspaceDirs, workspaceFiles, launchers, servers, cwFixtures, missing (tool names that are
+ * on no PATH directory: no stub, and the returned `path` leaves out the operator's own). */
 export function makeTempHome(/** @type {Record<string, any>} */ opts) {
   const dir = mkdtempSync(join(tmpdir(), "cockpit-e2e-"));
   const workspace = join(dir, "workspace");
@@ -46,8 +89,10 @@ export function makeTempHome(/** @type {Record<string, any>} */ opts) {
   // both with commands that fail, so a run (and its screenshots) never shows or touches them.
   const stubs = join(dir, "stub-bin");
   mkdirSync(stubs);
+  /** @type {string[]} */
+  const missing = opts.missing ?? [];
   // gsettings too: the desktop theme fallback (desktop-theme.mjs) must not read the operator's desktop.
-  for (const tool of ["claude", "cw", "gsettings"]) {
+  for (const tool of ["claude", "cw", "gsettings"].filter((name) => !missing.includes(name))) {
     writeFileSync(
       join(stubs, tool),
       `#!/bin/sh\necho "${tool}: unavailable in the hermetic e2e harness" >&2\nexit 127\n`,
@@ -77,5 +122,10 @@ export function makeTempHome(/** @type {Record<string, any>} */ opts) {
       { mode: 0o755 },
     );
   }
-  return { dir, workspace, config, servers, userData, stubs, tmuxDir, sessionRecords, claudeSessions };
+  let path = process.env.PATH ?? "";
+  if (missing.length > 0) {
+    path = join(dir, "path-mirror");
+    mirrorPath(path, missing);
+  }
+  return { dir, workspace, config, servers, userData, stubs, path, tmuxDir, sessionRecords, claudeSessions };
 }

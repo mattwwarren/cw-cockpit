@@ -33,6 +33,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
 import {
   button,
+  configApi,
   dialog,
   field,
   focusedId,
@@ -252,13 +253,10 @@ test("typing while a save is in flight stays unsaved and is saved by the next Sa
   await field("Name").fill("One");
   await until("Save to enable", saveEnabled);
   // Hold the save request so there is time to type while it runs.
-  await c.page.route(
-    (url) => url.pathname === "/api/config",
-    async (route) => {
-      if (route.request().method() === "POST") await new Promise((resolve) => setTimeout(resolve, 1500));
-      await route.continue();
-    },
-  );
+  await c.page.route(configApi, async (route) => {
+    if (route.request().method() === "POST") await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
   try {
     await button("Save").click();
     await until("the save to be in flight", () => dialog().locator(".ce-status[data-validity='saving']").isVisible());
@@ -274,7 +272,7 @@ test("typing while a save is in flight stays unsaved and is saved by the next Sa
     await button("Save").click();
     await until("the second save to land", () => saved().launchers[0].label === "Two");
   } finally {
-    await c.page.unroute((url) => url.pathname === "/api/config");
+    await c.page.unroute(configApi);
   }
 });
 

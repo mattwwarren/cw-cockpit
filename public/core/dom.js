@@ -11,6 +11,8 @@ export const cwStatusEl = byId("cwstatus");
 export const countEl = byId("count");
 export const treeList = byId("treelist");
 const treeMsg = byId("treemsg");
+const restoreNoticeText = byId("restorenotice-text");
+const restoreNoticeDismiss = byId("restorenotice-dismiss");
 export const menuEl = byId("menu");
 export const addTabBtn = byId("addtab");
 export const tabsLeftBtn = /** @type {HTMLButtonElement} */ (byId("tabs-left"));
@@ -142,4 +144,19 @@ export const isTreeCollapsed = () => document.body.classList.contains(TREE_COLLA
 export function reportError(message) {
   setTreeMsg(message, true);
   if (isTreeCollapsed()) errEl.textContent = message;
+}
+
+/**
+ * Says why saved panes did not come back, at the top of the sidebar (tree open or collapsed). Unlike
+ * reportError's lines, which polls and launches overwrite, it stays until the operator dismisses it.
+ * @param {string} message
+ */
+export function showRestoreNotice(message) {
+  restoreNoticeText.textContent = message;
+  restoreNoticeDismiss.hidden = false;
+  restoreNoticeDismiss.onclick = () => {
+    restoreNoticeText.textContent = "";
+    restoreNoticeDismiss.hidden = true;
+    (isTreeCollapsed() ? treeOpenBtn : treeConfigBtn).focus(); // the next sidebar control
+  };
 }

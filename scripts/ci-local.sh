@@ -50,10 +50,11 @@ run "install: electron binary" node node_modules/electron/install.js
 
 run "no suppression comments" scripts/check-no-suppressions.sh
 run "size budget (<=400 lines, shrink-only ratchet)" node scripts/check-size-budget.mjs
-run "ratchets (axe allowlist may only shrink)" node scripts/check-ratchets.mjs
+run "ratchets (axe allowlist and e2e time budget may only shrink)" node scripts/check-ratchets.mjs
 run "design tokens (raw values only in tokens.css)" node scripts/check-design-tokens.mjs
 run "layering (lib <- core <- features <- app)" node scripts/check-layering.mjs
 run "import cycles (feature cycles may only shrink)" node scripts/check-import-cycles.mjs
+run "external tier (the gate runs none of it)" node scripts/check-external-tier.mjs
 run "uv lockfile is current" uv lock --check
 run "biome: lint + format + imports (warnings are errors)" pnpm exec biome check --error-on-warnings .
 run "tsc: all JS, baseline" pnpm exec tsc -p tsconfig.json
@@ -63,5 +64,6 @@ run "ruff: format" uv run ruff format --check .
 run "mypy --strict" uv run mypy
 run "tests" pnpm test
 run "e2e: electron flows + axe (hermetic)" pnpm test:e2e
+run "e2e time budget (may only shrink)" node scripts/check-e2e-budget.mjs
 
 printf '\nGATE PASSED\n'

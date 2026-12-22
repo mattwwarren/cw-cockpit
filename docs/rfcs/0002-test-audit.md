@@ -191,8 +191,8 @@ These rules apply to test titles. Duplicate axe scans are marked under the axe s
 
 ### E2E
 
-- `test/e2e/a11y-dark.e2e.mjs` — verdict: split — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: dark run of a11y-kit.mjs: pins our ARIA, contrast, focus rings, 24px targets and axe cleanliness; only the colour-scheme title asserts emulation alone (demote)
-- `test/e2e/a11y.e2e.mjs` — verdict: split — external: electron, chromium, tmux, xterm.js, library:axe-core — reason: light run of a11y-kit.mjs: pins our ARIA, contrast, focus rings, 24px targets and axe cleanliness; only the colour-scheme title asserts emulation alone (demote)
+- `test/e2e/a11y-dark.e2e.mjs` — verdict: split — external: electron, chromium, tmux, xterm.js, library:axe-core, library:playwright — reason: dark run of a11y-kit.mjs: pins our ARIA, contrast, focus rings, 24px targets and axe cleanliness; only the colour-scheme title asserts emulation alone (demote)
+- `test/e2e/a11y.e2e.mjs` — verdict: split — external: electron, chromium, tmux, xterm.js, library:axe-core, library:playwright — reason: light run of a11y-kit.mjs: pins our ARIA, contrast, focus rings, 24px targets and axe cleanliness; only the colour-scheme title asserts emulation alone (demote)
 - `test/e2e/appearance.e2e.mjs` — verdict: keep — external: electron, chromium, tmux, xterm.js, fonts, library:axe-core — reason: pins our appearance.fontFamily and fontSize apply, live refit, per-field validation and key removal; needs DejaVu Sans Mono and Liberation Mono names to resolve in CSS
 - `test/e2e/art-setting.e2e.mjs` — verdict: keep — external: art-service, electron, chromium, library:axe-core — reason: pins General art URL validation, keyboard and touch save, no download until board open on next launch, and launchers untouched
 - `test/e2e/board-art-outage.e2e.mjs` — verdict: keep — external: chromium, art-service, tmux, electron — reason: pins that our startup makes no art request or cache and the terminal stays usable while our index route is held and then returns 503

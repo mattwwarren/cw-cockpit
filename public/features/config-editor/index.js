@@ -1,7 +1,8 @@
 // The config editor: a dialog with a list of launchers (or server commands) on the left and the
 // form for the selected one on the right. This file builds the dialog, wires the list, the form and
 // the server together, and owns closing (with a guard for unsaved changes) and focus return.
-import { closestFrom, el } from "../../core/dom.js";
+import { confirmDialog } from "../../core/confirm.js";
+import { el } from "../../core/dom.js";
 import { plural } from "../../lib/values.js";
 import { createDetail } from "./detail.js";
 import { button, uid } from "./fields.js";
@@ -109,53 +110,26 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   foot.append(status, live, actions);
 
   // ---- the discard question ----
-  const ask = el("dialog", "ce-ask");
-  const askTitleId = uid("ce-ask");
-  ask.setAttribute("aria-labelledby", askTitleId);
-  const askTitle = el("h3", "ce-ask-title", "Discard changes?");
-  askTitle.id = askTitleId;
-  // Who is waiting on the question because the app is leaving (askToDiscardForExit). They are answered
-  // at the click, not from the dialog's "close" event: that event is a queued task and can arrive after
-  // the next question was already put (a stale close would answer the new one "keep").
-  /** @type {((discarded: boolean) => void)[]} */
-  const exitWaiters = [];
-  const answerExit = (/** @type {boolean} */ discarded) => {
-    for (const answer of exitWaiters.splice(0)) answer(discarded);
-  };
-  const keep = button("Keep editing", {
-    onClick() {
-      answerExit(false);
-      ask.close();
-    },
-  });
-  const discard = button("Discard", {
-    className: "ce-danger",
-    onClick() {
-      answerExit(true);
-      ask.close();
-      dialog.close();
-    },
-  });
-  const askActions = el("div", "ce-actions");
-  askActions.append(keep, discard);
-  ask.append(askTitle, el("p", "ce-ask-text", `Your unsaved changes to the ${mode.plural} will be lost.`), askActions);
-  ask.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    answerExit(false);
-    ask.close();
-  });
-  /** @type {Element | null} */
-  let askedFrom = null;
-  ask.addEventListener("close", () => {
-    // Closed some other way (the native Esc cancel): keep editing. A stale event for an earlier close can
-    // arrive after the question was put again (the dialog is open once more): it answers nothing.
-    if (!ask.open) answerExit(false);
-    if (askedFrom instanceof HTMLElement && askedFrom.isConnected && dialog.open) askedFrom.focus();
-  });
+  // One question however often it is asked (Close, Esc, a quit): every caller shares its answer. It is
+  // mounted inside the editor, so Ctrl+S is still taken here while it is up.
+  /** @type {Promise<boolean> | null} */
+  let asking = null;
+  function askDiscard() {
+    asking ??= confirmDialog({
+      title: "Discard changes?",
+      body: `Your unsaved changes to the ${mode.plural} will be lost.`,
+      keepLabel: "Keep editing",
+      confirmLabel: "Discard",
+      host: dialog,
+    }).then((discard) => {
+      asking = null;
+      if (discard) dialog.close();
+      return discard;
+    });
+    return asking;
+  }
 
-  dialog.append(header, banner, blocked, body, foot, ask);
+  dialog.append(header, banner, blocked, body, foot);
 
   // ---- painting ----
   function paintBanner() {
@@ -243,26 +217,16 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     if (await sync.save()) close.focus();
   }
 
-  function showAsk() {
-    if (ask.open) return;
-    askedFrom = document.activeElement;
-    ask.showModal();
-    keep.focus();
-  }
-
   function closeOrAsk() {
     if (editor.s.saving) return;
     if (editor.s.status !== "ready" || !editor.dirty()) dialog.close();
-    else showAsk();
+    else void askDiscard();
   }
 
   exitGuard = {
     askToDiscard() {
       if (editor.s.status !== "ready" || !editor.dirty()) return null;
-      return new Promise((resolve) => {
-        exitWaiters.push(resolve);
-        showAsk();
-      });
+      return askDiscard();
     },
   };
 
@@ -272,11 +236,11 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
   dialog.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "s") return;
     event.preventDefault();
-    if (!ask.open && editor.canSave()) void doSave();
+    if (!asking && editor.canSave()) void doSave();
   });
 
   dialog.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || closestFrom(event, ".ce-ask")) return;
+    if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
     if (!list.dismiss()) closeOrAsk();
@@ -286,9 +250,9 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     if (!list.dismiss()) closeOrAsk();
   });
   dialog.addEventListener("close", () => {
-    // A quit or restart still waiting on the question must not hang: the editor is gone, so it
-    // keeps the app open (the same as "Keep editing"). After a Discard there is nobody left to answer.
-    answerExit(false);
+    // A quit or restart still waiting on the question must not hang: the editor is gone, so closing
+    // the question keeps the app open (the same as "Keep editing"). After a Discard none is left.
+    dialog.querySelector("dialog")?.close();
     sync.dispose();
     dialog.remove();
     openDialog = null;

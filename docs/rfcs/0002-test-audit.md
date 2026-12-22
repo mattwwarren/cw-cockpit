@@ -7,7 +7,6 @@
 - **Method:** every file was read in full and classified per title. The audit is a reading of the source: no test was run for it.
 
 **Totals by verdict**
-
 - keep: 163 (102 unit, 61 e2e)
 - split: 4 (1 unit, 3 e2e)
 - demote: 0 (0 unit, 0 e2e)
@@ -39,7 +38,6 @@
 **Not ours** (use these names in the `external` field, comma-separated, or `none`): `tmux`, `electron`, `chromium` (including CDP and CSS engine behaviour), `xterm.js`, `cw`, `claude-code`, `art-service`, `node`, `python`, `git`, `npm`, `linux-desktop` (X11, window manager, `.desktop`), `macos`, `fonts`, `library:<name>` (ws, marked, sanitize-html, axe-core, playwright).
 
 **Decide per test title, in this order:**
-
 1. Read the assertions, not just the title and header comment.
 2. Decide whether the test **pins a contract of ours**. It does only when it runs or reads a line of ours and the asserted behaviour is something our code implements, configures or handles at a boundary, so that an edit to our code, or a boundary change our code relies on, breaks it. This includes running our code against a real tmux, Electron or Python, and pinning a captured cw or Claude shape. A test with no explicit assertion that runs our code and fails if that code throws also counts. It **pins no contract of ours** when it runs no line of ours, or would pass or fail the same with our behaviour removed: it asserts only the external system's own behaviour or default, or the test harness's, or it asserts nothing (no explicit assertion, and nothing in it can fail on our behaviour or an external one). A line of ours that only restates the external system's default, where the test would still pass with that line removed, does not make a contract. For a test that pins no contract of ours, also decide whether it **asserts external behaviour our code relies on**, meaning that a file of ours would misbehave if that behaviour changed. Running no line of ours does not rule this out.
 3. **Duplicate check, before any keep or demote.** Only for a test that pins no contract of ours and, in all of its assertions, asserts no external behaviour our code relies on: does another named test assert the same behaviour with the same or stronger inputs? For a test that asserts nothing, this means another test runs the same steps with the same or stronger inputs. If yes, **delete**, naming the covering file and title. The covering test must not itself be `delete`, so of two such copies exactly one survives and goes on to step 5.
@@ -54,7 +52,6 @@ These rules apply to test titles. Duplicate axe scans are marked under the axe s
 **Never demote for these reasons alone:** slow, flaky, needs a real process, or skipped on some platforms. Note those in the reason.
 
 **Calibration anchors:**
-
 - `test/tmux-conf.test.mjs` is keep (our config against a tmux 3.4 limit).
 - `test/e2e/debug-switch.e2e.mjs` is split:
   - Keep "answers on loopback and lists the cockpit window" and "a mounted terminal pane says which renderer it ended on".
@@ -66,7 +63,6 @@ These rules apply to test titles. Duplicate axe scans are marked under the axe s
 - A test that runs no line of ours and asserts external behaviour our code relies on is demote, even when another test asserts the same.
 
 **Axe state key:** visible UI and interaction state, theme, viewport and zoom, reduced motion, scope.
-
 - Two scans are **duplicates** only if theme, motion and layout are the same and the rendered element kinds, roles, status classes and focus or hover state are the same.
 - **Layout is the same** only for equal sizes, or sizes with no difference in matching media queries and no visible reflow. The `@media` queries are listed below. Zoom is distinct.
 - **Scope:** a full-document scan covers a `within` scan of the same state, so the narrower one is the duplicate. The reverse never holds.
@@ -77,7 +73,6 @@ These rules apply to test titles. Duplicate axe scans are marked under the axe s
 - **One call site may run several times** (orientation, width, edge and scheme loops, and `test/e2e/board-navigation.e2e.mjs:234` with two labels). Write one scan entry per distinct executed variant, repeating the call site.
 
 **`@media` queries in `public/styles` at the audited commit:**
-
 - `responsive.css:1`: `(max-width: 700px), (pointer: coarse)` (stacked layout and the terminal key bar)
 - `config-editor-form.css:225`: `(max-width: 719px)` (config editor stacks)
 - `board.css:183`: `(max-width: 720px)` (two-column board rows)
@@ -347,7 +342,6 @@ The demoted title reads only `electron/package.json` and asserts it has no `scri
 ## Axe scans
 
 One line per distinct executed variant, so a call site inside a loop appears more than once. States were traced from the source and not observed in a run; words such as "expected", "inferred" and "not asserted" mark what the code does not settle.
-
 - `test/e2e/a11y-kit.mjs:121` — label: main — run by: light: main window and an expanded nested tree have no violations — state: settled boot, no tabs (empty-state text), tree root expanded with ws-a collapsed (aria-expanded false), ws-b and ws-c, Cockpit rail closed, Servers drawer closed, cw status failed, no dialog, no focus — theme: light — viewport: default window 1280x800 zoom 100% — motion: normal — scope: document — group: menu-bar-at-rest
 - `test/e2e/a11y-kit.mjs:121` — label: main — run by: dark: main window and an expanded nested tree have no violations — state: settled boot, no tabs (empty-state text), tree root expanded with ws-a collapsed (aria-expanded false), ws-b and ws-c, Cockpit rail closed, Servers drawer closed, cw status failed, no dialog, no focus — theme: dark — viewport: default window 1280x800 zoom 100% — motion: normal — scope: document — group: none
 - `test/e2e/a11y-kit.mjs:127` — label: tree-nested — run by: light: main window and an expanded nested tree have no violations — state: ws-a and sub expanded showing deep, ws-b, ws-c, focus and hover on the sub row button, no tabs, drawer and rail closed — theme: light — viewport: default window 1280x800 zoom 100% — motion: normal — scope: document — group: none
@@ -509,7 +503,6 @@ Each group is one state scanned more than once. `keep` is the scan that stays; t
 Files: `board-render.e2e.mjs`
 
 State: one board tab with no tickets and the unavailable state, replay canvas in place, light, reduced motion, 1280x800
-
 - keep — `test/e2e/board-render.e2e.mjs:305` (label "board-render-replay", light, scope document)
 - duplicate — `test/e2e/board-render.e2e.mjs:326` (label "board-render-egg-wear", light, scope document)
 
@@ -520,7 +513,6 @@ Only the pixels of an `aria-hidden` canvas change between the two, and axe does 
 Files: `board-render.e2e.mjs`
 
 State: the same board after the canvas has been clicked, light, reduced motion, 1280x800
-
 - keep — `test/e2e/board-render.e2e.mjs:360` (label "board-render-crowded-finalize-left", light, scope document)
 - duplicate — `test/e2e/board-render.e2e.mjs:360` (label "board-render-crowded-finalize-right", light, scope document)
 - duplicate — `test/e2e/board-render.e2e.mjs:360` (label "board-render-crowded-finalize-dense", light, scope document)
@@ -532,7 +524,6 @@ One call site in a loop over three canvas layouts with the same elements and foc
 Files: `a11y-kit.mjs`, `chrome.e2e.mjs`
 
 State: desktop window at rest with no tabs, menu bar neither hovered, focused nor maximized, light, 1280x800
-
 - keep — `test/e2e/a11y-kit.mjs:121` (label "main", light, scope document)
 - duplicate — `test/e2e/chrome.e2e.mjs:135` (label "window-controls", light, scope #desktopmenubar)
 
@@ -541,7 +532,6 @@ The full-document scan covers the menu bar in the same state, so the narrower `#
 ### Near-duplicates deliberately kept
 
 These look alike but differ in the state key, or the source does not prove them equal. X4 must not collapse them on the strength of this document.
-
 - `boot:36` and `a11y-kit:121` (light): the kit's tree also has a collapsed expandable row.
 - `boot:44` and `a11y-kit:188` (light): the same dialog, but the kit has five tabs and terminals behind it. `config-editor:78` has three launchers.
 - `appearance:75`, `config-schema:52`, `theme:172` and `notes:124`: the General form with different fields filled, dirty state and scroll position.
@@ -569,7 +559,6 @@ Names are shortened here: `boot:36` is `test/e2e/boot.e2e.mjs:36`, and a name en
 ## Machine-dependent results
 
 Results that can change with the machine and not with the code. None of these affects a verdict.
-
 - `test/appearance.test.mjs:100` "the config validator explains a bad appearance and accepts good ones, boundaries included" needs `~/workspace` to exist, because `config-editor.mjs:130` reports a missing root as a problem.
 - **Scans with a live terminal on the page.** Their contrast result depends on the colours of the shell prompt:
   - `test/e2e/board-parity.e2e.mjs:148` at 1920x1080 and 2560x1440
@@ -609,7 +598,6 @@ These carry no verdict. X4 and later moves must keep them reachable from the fil
 ### E2E support
 
 `test/cw-session-links.test.mjs` is a unit test that imports `display.mjs`, `flows.mjs` and `temp-home.mjs` from here.
-
 - `test/e2e/a11y-kit.mjs`: declares the accessibility sweep's tests for both scheme files
 - `test/e2e/ax-tree.mjs`: reads Chromium's accessibility tree
 - `test/e2e/axe.mjs`: the axe gate; the only caller of `axe.run`

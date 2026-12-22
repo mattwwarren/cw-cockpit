@@ -17,7 +17,7 @@ import { test } from "node:test";
 import { BAND_BOTTOMS, BAND_TOPS } from "../../public/lib/board/layout.js";
 import { BOARD_HEIGHT, BOARD_WIDTH, boardViewport } from "../../public/lib/board/scene-geometry.js";
 import { countedCw } from "./board-parity-kit.mjs";
-import { openShell, sleep, until } from "./flows.mjs";
+import { openBoard, openShell, sleep, until } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
@@ -220,9 +220,7 @@ test("pane surfaces and edges show their token colours in light and dark", async
   const c = await launchCockpit({ workspaceDirs: ["alpha"], stubs: cw.stubs });
   try {
     await openShell(c, "alpha");
-    await c.page.locator("#addtab").click();
-    await c.page.getByRole("menuitem", { name: "Squad board", exact: true }).click();
-    await c.page.locator(".squad-board canvas").waitFor();
+    await openBoard(c);
 
     const failures = [];
     for (const scheme of /** @type {const} */ (["light", "dark"])) {

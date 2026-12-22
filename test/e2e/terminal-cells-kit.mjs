@@ -1,6 +1,6 @@
 // Terminal-cell helpers for e2e tests that click or drag inside a terminal: where a cell is on the
 // page, where a marker is on the screen, and a stub for shell.openExternal that records URLs.
-// Shared by terminal-mouse.e2e.mjs and the preview e2e files; defines nothing else.
+// Shared by terminal-mouse.e2e.mjs, font-late.e2e.mjs and the preview e2e files; defines nothing else.
 
 import assert from "node:assert/strict";
 import { sessionOf } from "./flows.mjs";

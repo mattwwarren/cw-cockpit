@@ -55,6 +55,9 @@ export async function killProcess(/** @type {import("node:child_process").ChildP
 /**
  * Starts Xvfb on a free display chosen by the server itself (-displayfd), so parallel runs and the
  * operator's own :0 can never collide. Never falls back to the operator's display.
+ * `-noreset`: without it the server resets when its last client leaves, which can be the readiness
+ * xprop before the window manager has connected, and a window manager connecting then gets
+ * "Can't open display".
  * @param {{width: number, height: number}} [size]
  * @returns {Promise<{child: import("node:child_process").ChildProcess, display: string, tail: () => string}>}
  */
@@ -64,7 +67,17 @@ export async function startXvfb(size) {
   if (!onPath("Xvfb")) throw new Error(NO_XVFB);
   const child = spawn(
     "Xvfb",
-    ["-displayfd", "3", "-screen", "0", `${width}x${height}x24`, "-nolisten", "tcp", ...(size ? ["-dpi", "96"] : [])],
+    [
+      "-displayfd",
+      "3",
+      "-screen",
+      "0",
+      `${width}x${height}x24`,
+      "-nolisten",
+      "tcp",
+      "-noreset",
+      ...(size ? ["-dpi", "96"] : []),
+    ],
     {
       stdio: ["ignore", "pipe", "pipe", "pipe"],
     },

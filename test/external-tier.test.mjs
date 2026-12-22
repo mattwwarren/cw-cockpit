@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -108,6 +108,8 @@ test("the gate calling test:external in any form fails", () => {
     "true && FOO=1 pnpm test:external",
     "(pnpm test:external)",
     "if ! pnpm test:external; then exit 1; fi",
+    `node ${EXTERNAL}`,
+    "cd test/external",
   ]) {
     fails(gateLine(line), RUNS_TIER);
   }
@@ -133,6 +135,7 @@ test("pnpm exec, npm exec and a wrapper are followed into node --test", () => {
 });
 test("a continued line is read as one command", () => {
   fails(gateLine("node --test \\\n  test/**/*.mjs"), UNVERIFIABLE);
+  assert.deepEqual(problems(gateLine("node --test \\\n  test/*.test.mjs")), []);
 });
 test("a comment ending in a backslash does not swallow the next command", () => {
   fails(gateLine("# note \\\npnpm test:external"), RUNS_TIER);
@@ -167,6 +170,7 @@ test("printed, escaped and quoted text is not run", () => {
     "LANG=C echo pnpm test:external",
     "if ! echo pnpm test:external; then true; fi",
     'echo "a; pnpm test:external"',
+    'run "x" echo pnpm test:external',
   ]) {
     assert.deepEqual(problems(gateLine(line)), [], line);
   }
@@ -181,6 +185,9 @@ test("a target that matches no external file passes", () => {
   ]) {
     assert.deepEqual(problems(unitScript(command)), [], command);
   }
+});
+test("pnpm run <script> is followed like pnpm <script>", () => {
+  assert.deepEqual(problems(gateLine("pnpm run test")), []);
 });
 test("a script that calls itself is followed once", () => {
   assert.deepEqual(
@@ -273,15 +280,26 @@ test("the check passes on this repository", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^external tier: /);
 });
-test("the check cannot run, and never passes, without something to read", (t) => {
+/** A throwaway git repository holding a copy of scripts/, removed after the test. */
+function scratchRepo(t) {
   const dir = mkdtempSync(join(tmpdir(), "cockpit-external-tier-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   cpSync(join(ROOT, "scripts"), join(dir, "scripts"), { recursive: true });
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
   execFileSync("git", ["init", "-q"], { cwd: dir, env });
-  const write = (name, text) => writeFileSync(join(dir, name), text);
+  const write = (name, text) => {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  };
+  const check = () =>
+    spawnSync(process.execPath, ["scripts/check-external-tier.mjs"], { cwd: dir, env, encoding: "utf8" });
+  return { dir, env, write, check };
+}
+
+test("the check cannot run, and never passes, without something to read", (t) => {
+  const { write, check } = scratchRepo(t);
   const cannotRun = (message) => {
-    const r = spawnSync(process.execPath, ["scripts/check-external-tier.mjs"], { cwd: dir, env, encoding: "utf8" });
+    const r = check();
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, message);
   };
@@ -293,6 +311,21 @@ test("the check cannot run, and never passes, without something to read", (t) =>
   cannotRun(/is empty/);
   write(".gitignore", "*\n");
   cannotRun(/no JavaScript files found/);
+});
+test("the check reads every .mjs, .js and .cjs file, and no other", (t) => {
+  const { dir, env, write, check } = scratchRepo(t);
+  const tree = baseline();
+  for (const [path, text] of Object.entries(tree.files)) write(path, text);
+  write("package.json", JSON.stringify({ scripts: tree.scripts }));
+  write("scripts/ci-local.sh", tree.gate.join("\n"));
+  write("notes.md", 'import "./test/external/x.external.mjs";');
+  execFileSync("git", ["add", "-A"], { cwd: dir, env });
+  assert.equal(check().status, 0, check().stderr);
+  for (const name of ["late.js", "late.cjs"]) {
+    write(name, 'import "./test/external/x.external.mjs";');
+    assert.match(check().stderr, new RegExp(`${name}:1: imports test/external`));
+    rmSync(join(dir, name));
+  }
 });
 test("the merge gate runs the check", () => {
   assert.match(readFileSync(join(ROOT, "scripts/ci-local.sh"), "utf8"), /node scripts\/check-external-tier\.mjs$/m);

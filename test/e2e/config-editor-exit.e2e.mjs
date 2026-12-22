@@ -173,6 +173,28 @@ test("a request straight after an answer gets a new question", async () => {
   }
 });
 
+test("a confirmed answer is settled once: the late close event does not pull focus back", async () => {
+  const c = await launchCockpit({ launchers: LAUNCHERS });
+  try {
+    const focused = await c.page.evaluate(async () => {
+      const entry = /** @type {HTMLScriptElement} */ (document.querySelector('script[type="module"]'));
+      const { confirmDialog } = await import(new URL("core/confirm.js", entry.src).href);
+      const [from, next] = ["from", "next"].map((id) => Object.assign(document.createElement("button"), { id }));
+      document.body.append(from, next);
+      from.focus();
+      const asked = confirmDialog({ title: "Go on?", body: "Probe.", keepLabel: "No", confirmLabel: "Yes" });
+      /** @type {HTMLButtonElement} */ (document.querySelector("dialog[open] .launch-values-danger")).click();
+      await asked;
+      next.focus(); // what a caller does with the answer, before the dialog's "close" task arrives
+      await new Promise((r) => setTimeout(r, 100));
+      return document.activeElement?.id;
+    });
+    assert.equal(focused, "next");
+  } finally {
+    await c.close();
+  }
+});
+
 test("an editor closed while asking answers keep and removes the question", async () => {
   const c = await launchCockpit({ launchers: LAUNCHERS });
   try {

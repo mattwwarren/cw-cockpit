@@ -128,6 +128,11 @@ test("Esc with unsaved changes asks to discard; Keep editing keeps them; Discard
   await ask.waitFor();
   assert.match(await focusedText(), /Keep editing/);
   await c.shot("discard");
+  assert.equal(
+    await ask.evaluate((el) => getComputedStyle(el).fontSize),
+    await c.page.evaluate(() => getComputedStyle(document.body).fontSize),
+    "the question does not take the editor's smaller text",
+  );
   await assertAccessible(c.page, "config-editor", { within: "dialog.launch-values[open]" });
   await c.page.evaluate(() => {
     window.addEventListener("keydown", (event) => {

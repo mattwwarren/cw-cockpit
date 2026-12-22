@@ -137,8 +137,9 @@ function restoreLayout(saved) {
     // the source back) restores everything. Do not remove this as "dead weight".
     state.layoutFrozen = true;
     const down = [...unavailable].map((source) => SOURCE_NAMES[source]).join(" and ");
+    const [are, lists] = unavailable.size > 1 ? ["are", "both lists are"] : ["is", "the list is"];
     showRestoreNotice(
-      `some saved panes could not be restored because ${down} ${unavailable.size > 1 ? "are" : "is"} unavailable; layout changes are not saved this session`,
+      `some saved panes could not be restored because ${down} ${are} unavailable; layout changes are not saved this session; the skipped panes are still saved, so restart the cockpit once ${lists} available to bring them back`,
     );
   }
   if (!state.activeTab) activateTab(wanted ?? state.tabList[0] ?? null, { restore: true });

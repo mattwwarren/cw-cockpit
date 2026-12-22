@@ -25,8 +25,11 @@ import { makeTempHome } from "./temp-home.mjs";
 /** @typedef {import("./flows.mjs").Cockpit} Cockpit */
 
 const NOTICE =
-  "some saved panes could not be restored because the Claude session list is unavailable; layout changes are not saved this session";
-const NOTICE_BOTH = NOTICE.replace("the Claude session list is", "the terminal list and the Claude session list are");
+  "some saved panes could not be restored because the Claude session list is unavailable; layout changes are not saved this session; the skipped panes are still saved, so restart the cockpit once the list is available to bring them back";
+const NOTICE_BOTH = NOTICE.replace(
+  "the Claude session list is",
+  "the terminal list and the Claude session list are",
+).replace("the list is", "both lists are");
 const NO_CLAUDE = "spawn claude ENOENT";
 
 const textOf = async (/** @type {Cockpit} */ c, /** @type {string} */ selector) =>

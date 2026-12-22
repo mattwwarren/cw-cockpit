@@ -142,9 +142,10 @@ Panes:
   (`test/e2e/resume.e2e.mjs`).
 - A saved pane whose source (the Claude session list, the terminal list) stays unavailable for 15 s after a
   start is skipped, and the stored layout is left untouched. A message at the top of the sidebar names the
-  source. It shows with the workspace tree open or collapsed, is announced once, and stays until its
-  "Dismiss restore message" button is used; focus then moves to the next sidebar control
-  (`test/e2e/missing-tools.e2e.mjs`).
+  source and gives the next step: the skipped panes are still saved, and restarting the cockpit once
+  the source is available brings them back. It shows with the workspace tree open or collapsed, is
+  announced once, and stays until its "Dismiss restore message" button is used; focus then moves to the
+  next sidebar control (`test/e2e/missing-tools.e2e.mjs`).
 - Without WebGL, terminals draw with the DOM renderer (`test/e2e/terminal-renderer.e2e.mjs`).
 - Focus indicator never overlaps terminal content: the terminal's rows are
   fully visible in both focused and unfocused panes. The focused pane shows

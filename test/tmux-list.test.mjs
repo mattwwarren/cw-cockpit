@@ -27,6 +27,16 @@ test("a dead pane with no status or signal is nudged and read again", async () =
   assert.equal(session.exitCode, 7);
 });
 
+// The fake answers whatever is asked, so pin that tmux is asked for the signal where it is read.
+test("the read asks tmux for the dead pane's signal as the eleventh field", async () => {
+  const formats = [];
+  await createSessionList(async (args) => {
+    formats.push(args.at(-1).split(LIST_SEPARATOR));
+    return { stdout: "", stderr: "" };
+  }, SESSION_RE)();
+  assert.equal(formats[0]?.[10], "#{pane_dead_signal}");
+});
+
 test("a live, exited or signal-killed pane is read once", async () => {
   for (const [fields, exited, exitCode] of [
     [["0", "", ""], false, null],

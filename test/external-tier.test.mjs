@@ -117,6 +117,32 @@ test("the gate calling test:external in any form fails", () => {
 test("a script chaining pnpm test:external fails", () => {
   fails(unitScript("node --test test/*.test.mjs && pnpm test:external"), RUNS_TIER);
 });
+test("arguments forwarded to a followed script cannot be verified", () => {
+  for (const line of [
+    'pnpm test "test/**/*.mjs"',
+    "pnpm run test test/*/*.mjs",
+    "pnpm run test -- test/*/*.mjs",
+    'npm test -- "test/**/*.mjs"',
+    'pnpm test >log "test/**/*.mjs"',
+    'pnpm test > log "test/**/*.mjs"',
+  ]) {
+    fails(gateLine(line), UNVERIFIABLE);
+  }
+  fails((t) => {
+    t.scripts.wide = 'pnpm test "test/**/*.mjs"';
+    t.gate.push("pnpm wide");
+  }, UNVERIFIABLE);
+});
+test("redirections after a script name are not arguments", () => {
+  for (const line of [
+    "pnpm test >/dev/null 2>&1",
+    "pnpm test > log 2>> errors",
+    "pnpm run test &>log",
+    "pnpm test < input >&2",
+  ]) {
+    assert.deepEqual(problems(gateLine(line)), [], line);
+  }
+});
 test("pre and post scripts of a followed script are followed", () => {
   for (const name of ["pretest", "posttest"]) {
     fails((t) => {

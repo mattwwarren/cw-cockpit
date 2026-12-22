@@ -55,6 +55,20 @@ function bareCommand(words) {
 const onlyNames = ([first, second]) =>
   ["printf", "echo", "for"].includes(first) || (first === "command" && second === "-v");
 
+// A redirection word: its target is attached (>log, 2>&1) or, when the second group is empty, the next word.
+const REDIRECTION = /^(?:\d*|&)(?:>>?|<)(&?)(.*)$/;
+
+/** The words a command is given, without its redirections. */
+function argumentsOf(words) {
+  const out = [];
+  for (let at = 0; at < words.length; at++) {
+    const redirection = REDIRECTION.exec(words[at]);
+    if (redirection === null) out.push(words[at]);
+    else if (redirection[1] === "" && redirection[2] === "") at++;
+  }
+  return out;
+}
+
 /**
  * What a shell script runs, following package.json scripts.
  * @returns {{tests: string[][], reached: Set<string>, unverifiable: Set<string>}}
@@ -92,7 +106,9 @@ function follow(shellText, scripts) {
       return;
     }
     const name = first === "run" ? second : first;
-    if (!Object.hasOwn(scripts, name ?? "")) {
+    // pnpm and npm append what follows the name to the script's command, which is not read here.
+    const forwarded = argumentsOf(args.slice(first === "run" ? 2 : 1));
+    if (!Object.hasOwn(scripts, name ?? "") || forwarded.length > 0) {
       run.unverifiable.add(words.join(" "));
       return;
     }

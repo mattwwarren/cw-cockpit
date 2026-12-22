@@ -45,9 +45,9 @@ machine at install time. Tracked in #11.
 Verified here: packing the repo, then booting the server from a copy of exactly the packed files
 in a hoisted layout and fetching every asset (an automated test); the launcher's checks with a
 stripped `PATH`; the PTY bridge on Python 3.9 (the macOS system version) in a container.
-**Not yet verified on a real Mac.** Without `cw` installed the rail should degrade to "cw:
-unavailable" while sessions and the launcher keep working (the feed's failure handling is
-tested; running the app without cw is not).
+**Only partly verified on a real Mac**: #18 records what was run and what is still open. Without `cw` installed the
+Cockpit panel says "cw: unavailable" and terminals keep working (an automated test runs the app with
+`cw` absent from `PATH`).
 
 ## Optional board art
 

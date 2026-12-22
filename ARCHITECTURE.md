@@ -344,7 +344,8 @@ These holes are accepted and recorded. They are not permission to exploit them.
 - **Ratchets.** A ratchet file that is absent at the merge base is created freely
   (bootstrap), so on a long-lived branch a count could rise before the first merge.
 - **External tier check.** It does not follow shell scripts the gate calls, a command held in a
-  `bash -c` string or a variable, or a runner other than `pnpm`, `npm` and `node`. Computed imports
+  `bash -c` string or a variable, or a runner other than `pnpm`, `npm` and `node`. It reads every
+  target from the repository root, so a `cd` before `node --test` is not tracked. Computed imports
   in gate files are not checked.
 - **E2E.**
   - `claude` and `cw` are stubbed, so their success paths are not exercised end to end.

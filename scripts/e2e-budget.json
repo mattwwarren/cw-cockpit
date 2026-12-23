@@ -1,13 +1,15 @@
 {
   "local": {
-    "total_ms": 1956702,
+    "total_ms": 182225,
     "tolerance_pct": 25,
     "measured_on": {
       "os": "Linux 7.3.9-1-default",
       "cpu": "AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M",
       "cores": 24,
       "node": "v24.18.1",
-      "date": "2026-12-23"
+      "date": "2026-12-23",
+      "concurrency": 12,
+      "environment": "docker cw-cockpit-gate:24.04, --shm-size=2g, seccomp and apparmor unconfined"
     }
   }
 }

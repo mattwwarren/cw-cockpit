@@ -153,6 +153,16 @@ test("a problem in the other platform's binding names the platform", () => {
   assert.match(problem, /^Linux: "Control\+C" is a protected terminal key/);
 });
 
+test("two clashes between the same rows on different platforms are both named on both", () => {
+  assert.deepEqual(rowsOf({ "new-tab": { linux: "Control+Shift+N" }, "new-note": { mac: "Command+Shift+T" } }), {
+    "new-tab": [
+      '"Control+Shift+N" is already used by New Scratch Note',
+      'macOS: New Scratch Note also uses "Command+Shift+T"',
+    ],
+    "new-note": ['New Tab also uses "Control+Shift+N"', 'macOS: "Command+Shift+T" is already used by New Tab'],
+  });
+});
+
 test("problems of an entry's shape are on its row; an unknown id and a bad block are apart", () => {
   const { rows, orphans, block } = rowProblems({ quit: 5, nope: null, "new-tab": { windows: "x" } }, "linux");
   assert.deepEqual(Object.fromEntries(rows), {

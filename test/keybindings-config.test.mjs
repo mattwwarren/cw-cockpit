@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import {
   CONFIG_SCHEMA,
   MAX_CONFIG_BYTES,
@@ -13,12 +13,13 @@ import {
   saveConfigText,
   validateConfigText,
 } from "../config-editor.mjs";
-import { readKeybindings, readLiveShortcuts } from "../keybindings-config.mjs";
+import { readKeybindings, readLiveShortcuts, startupKeybindings } from "../keybindings-config.mjs";
 import { hydrate, toDocument, unsupportedPaths } from "../public/lib/config-doc.js";
 import { placeProblems } from "../public/lib/config-problems.js";
 import { settingFields, settingsLayout } from "../public/lib/config-schema.js";
 import { SHORTCUTS } from "../public/lib/shortcuts.js";
 import { SERVER_CONFIG_SCHEMA } from "../server-config.mjs";
+import { createTerminalsApi } from "../terminals-api.mjs";
 import { launchersResponse } from "./launchers-api-stub.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "keybindings-config-"));
@@ -129,10 +130,55 @@ test("/api/launchers carries the effective bindings for the page: overrides appl
   assert.deepEqual((await launchersResponse(join(tmp, "missing.json"))).effectiveBindings, DEFAULTS);
 });
 
-test("the live shortcuts have the file's app-scope keys; main-scope ones keep the default main still runs", async () => {
-  const block = { ...GOOD, quit: { linux: "Control+Alt+J" } };
-  assert.deepEqual(keysOf(await readLiveShortcuts(file(text(block)).path)), EFFECTIVE);
+test("the live shortcuts follow the file for app-scope keys; main-scope ones keep the keys of the first read", async () => {
+  const quit = { linux: "Control+Alt+J", mac: "Command+Alt+J" };
+  const { path } = file(text({ quit, "new-note": { linux: "Control+Alt+M" } }));
+  await startupKeybindings(path);
+  writeFileSync(path, text({ ...GOOD, quit: { linux: "Control+Alt+O" }, "open-file": null }));
+  const expected = { ...EFFECTIVE, quit, "open-file": { linux: "", mac: "" } };
+  assert.deepEqual(keysOf(await readLiveShortcuts(path)), expected);
   assert.deepEqual(keysOf(await readLiveShortcuts(join(tmp, "missing.json"))), DEFAULTS);
+});
+
+test("the startup keybindings are read once per file and log one warning, whatever is wrong in it", async (t) => {
+  const warn = mock.method(console, "warn", () => {});
+  t.after(() => warn.mock.restore());
+
+  const good = file(text(GOOD)).path;
+  assert.deepEqual(keysOf((await startupKeybindings(good)).shortcuts), EFFECTIVE);
+  assert.equal(warn.mock.callCount(), 0, "nothing to warn about");
+
+  const bad = file(text({ ...PROTECTED, quit: { linux: "Control+D" } })).path;
+  const [first, second] = await Promise.all([startupKeybindings(bad), startupKeybindings(bad)]);
+  assert.equal(first, second, "main and the server share one read");
+  assert.deepEqual(keysOf(first.shortcuts), EFFECTIVE);
+  await startupKeybindings(bad);
+  assert.equal(warn.mock.callCount(), 1);
+  const line = String(warn.mock.calls[0]?.arguments[0]);
+  for (const path of ["keybindings.new-tab.linux: ", "keybindings.quit.linux: "]) assert.ok(line.includes(path), line);
+  assert.ok(!line.includes("\n"), "one line");
+});
+
+test("/api/launchers carries the main-scope bindings of the first read, alternates included", async () => {
+  const mainIds = SHORTCUTS.filter((s) => s.scope === "main").map((s) => s.id);
+  const defaults = (await launchersResponse(join(tmp, "missing.json"))).mainBindings;
+  assert.deepEqual(Object.keys(defaults), mainIds);
+  assert.deepEqual(defaults["zoom-in"].alternates, SHORTCUTS.find((s) => s.id === "zoom-in")?.alternates);
+
+  const keys = { linux: "Control+Alt+K", mac: "Command+Alt+K" };
+  const { path } = file(text({ "zoom-in": keys }));
+  assert.deepEqual((await launchersResponse(path)).mainBindings["zoom-in"], { keys });
+  writeFileSync(path, text({}));
+  const later = await launchersResponse(path);
+  assert.deepEqual(later.mainBindings["zoom-in"], { keys }, "main still runs what it started with");
+  assert.deepEqual(later.effectiveBindings["zoom-in"], DEFAULTS["zoom-in"], "the file as it is now");
+});
+
+test("a server reads main's keys as it starts, before any request", { timeout: 5000 }, async (t) => {
+  const warned = new Promise((resolve) => mock.method(console, "warn", resolve));
+  t.after(() => mock.restoreAll());
+  createTerminalsApi(/** @type {any} */ ({ configPath: file(text(PROTECTED)).path }));
+  assert.match(String(await warned), /keybindings\.new-tab\.linux/);
 });
 
 test("the editor state carries the effective bindings: overrides applied, a refused one at its default", async () => {

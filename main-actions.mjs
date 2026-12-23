@@ -15,10 +15,12 @@ const ZOOM_LIMIT = 5;
  *   dialog: import("electron").Dialog,
  *   guarded?: (proceed: () => void, options?: { final?: boolean }) => void,
  *   relaunch?: () => void,
+ *   shortcuts?: import("./public/lib/shortcuts.js").Shortcut[],
  *   helpShortcuts?: () => Promise<import("./public/lib/shortcuts.js").Shortcut[]>,
  * }} deps `guarded` runs leaving the app (exit-guard.mjs: unsaved editor changes are asked about first);
  *   `relaunch` schedules the restarted instance (default app.relaunch; main.mjs restores switches first);
- *   `helpShortcuts` reads the shortcuts in effect each time Help opens (default: the registry)
+ *   `shortcuts` are the keys main answers to, fixed for its lifetime (default: the registry);
+ *   `helpShortcuts` reads the shortcuts in effect each time Help opens (default: `shortcuts`)
  * @returns {{run: (id: string) => boolean, handleInput: (event: import("electron").Event, input: import("electron").Input) => void}}
  */
 export function createMainActions({
@@ -27,7 +29,8 @@ export function createMainActions({
   dialog,
   guarded = (proceed) => proceed(),
   relaunch = () => app.relaunch(),
-  helpShortcuts = async () => SHORTCUTS,
+  shortcuts = SHORTCUTS,
+  helpShortcuts = async () => shortcuts,
 }) {
   const contents = win.webContents;
   /** @param {number} delta */
@@ -57,13 +60,13 @@ export function createMainActions({
     paste: () => contents.paste(),
     "select-all": () => contents.selectAll(),
     "show-shortcuts": async () => {
-      const shortcuts = await helpShortcuts();
+      const current = await helpShortcuts();
       if (win.isDestroyed()) return;
       void dialog.showMessageBox(win, {
         type: "info",
         title: "Keyboard shortcuts",
         message: "Keyboard shortcuts",
-        detail: shortcutHelpText(process.platform, shortcuts),
+        detail: shortcutHelpText(process.platform, current),
       });
     },
   };
@@ -82,7 +85,7 @@ export function createMainActions({
     /** before-input-event: consume and run a main-scope shortcut; leave every other key to the page. */
     handleInput(event, input) {
       if (input.type !== "keyDown") return;
-      const shortcut = matchShortcut(fromElectronInput(input), process.platform);
+      const shortcut = matchShortcut(fromElectronInput(input), process.platform, shortcuts);
       if (shortcut?.scope !== "main") return;
       event.preventDefault();
       if (input.isAutoRepeat && !shortcut.repeat) return;

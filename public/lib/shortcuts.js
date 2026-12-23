@@ -20,6 +20,7 @@
  *   alias?: string,               // id of the shortcut whose Help line this one joins
  *   separatorBefore?: boolean,    // menu separator above this item
  * }} Shortcut
+ * @typedef {{keys: Keys, alternates?: Shortcut["alternates"]}} MainBinding  every key of a main-scope shortcut
  * @typedef {import("./shortcut-keys.js").KeyInput} KeyInput
  * @typedef {import("./shortcut-keys.js").Platform} Platform
  * @typedef {import("./shortcut-keys.js").Parsed} Parsed
@@ -190,13 +191,44 @@ export const SHORTCUTS = [
 ];
 
 /**
- * The registry with the app-scope keys in effect. Main-scope shortcuts keep their registry keys: the
- * Electron main process still runs the defaults. An id absent from `bindings` keeps its default.
- * @param {Record<string, Keys>} [bindings]  shortcut id -> keys (`keysById` in keybindings.js)
+ * The registry with the main-scope keys the Electron main process runs: the ones it read at startup.
+ * An id absent from `bindings` keeps its default.
+ * @param {Record<string, MainBinding>} [bindings]  shortcut id -> keys (`mainBindingsById` in keybindings.js)
  * @returns {Shortcut[]}
  */
-export function withAppKeys(bindings = {}) {
-  return SHORTCUTS.map((s) => (s.scope === "app" ? { ...s, keys: bindings[s.id] ?? s.keys } : s));
+export function withMainKeys(bindings = {}) {
+  return SHORTCUTS.map((s) => {
+    const binding = s.scope === "main" ? bindings[s.id] : undefined;
+    if (!binding) return s;
+    const { alternates, ...rest } = s; // a binding without alternates has none
+    return { ...rest, ...binding };
+  });
+}
+
+/** An accelerator as a comparable chord, whatever its spelling. @param {string} accelerator */
+const chordOf = (accelerator) => JSON.stringify(parseAccelerator(accelerator));
+
+/**
+ * `base` with the app-scope keys in effect. Its main-scope shortcuts are untouched: they change only when
+ * the app restarts. Until then main consumes their keys first, so an app shortcut that was given one of
+ * them has no key. An id absent from `bindings` keeps its key from `base`.
+ * @param {Record<string, Keys>} [bindings]  shortcut id -> keys (`keysById` in keybindings.js)
+ * @param {Shortcut[]} [base]  the table with main's keys (`withMainKeys`); the registry when omitted
+ * @returns {Shortcut[]}
+ */
+export function withAppKeys(bindings = {}, base = SHORTCUTS) {
+  const main = base.filter((s) => s.scope === "main");
+  const owned = {
+    linux: new Set(main.flatMap((s) => bindingsOf(s, "linux").map(chordOf))),
+    mac: new Set(main.flatMap((s) => bindingsOf(s, "mac").map(chordOf))),
+  };
+  return base.map((s) => {
+    if (s.scope !== "app") return s;
+    const wanted = bindings[s.id] ?? s.keys;
+    const linux = owned.linux.has(chordOf(wanted.linux)) ? "" : wanted.linux;
+    const mac = owned.mac.has(chordOf(wanted.mac)) ? "" : wanted.mac;
+    return { ...s, keys: linux === wanted.linux && mac === wanted.mac ? wanted : { linux, mac } };
+  });
 }
 
 /** @typedef {[Shortcut, Record<Platform, Parsed[]>][]} ParsedList */

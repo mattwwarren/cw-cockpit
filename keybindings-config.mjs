@@ -1,6 +1,9 @@
 // Reads the `keybindings` block of the launcher config file. The rules are the shared ones
 // (public/lib/keybindings.js). Read on its own, so a bad binding only falls back to its default (and is
 // reported as a warning): the launchers are untouched.
+//
+// Two readings: app-scope shortcuts follow the file; the main process keeps the shortcuts of its first
+// read (startupKeybindings) until it restarts, and everything that shows or matches them uses that one.
 
 import { readFile, stat } from "node:fs/promises";
 import { MAX_CONFIG_BYTES } from "./config-editor.mjs";
@@ -28,11 +31,33 @@ export async function readKeybindings(configPath) {
   return { shortcuts, problems: problems.map((p) => p.message) };
 }
 
+/** The first read of each config file. @type {Map<string, Promise<{ shortcuts: Shortcut[] }>>} */
+const startup = new Map();
+
 /**
- * The shortcuts as they act right now: app-scope keys from the config file, main-scope keys from the
- * registry (withAppKeys says why). The page builds the same table from `effectiveBindings`.
+ * The effective shortcuts as this process first read them: what the main process runs until it restarts.
+ * The desktop process and its in-process server share the one read, which logs one warning when it
+ * refused anything.
+ * @param {string} configPath
+ */
+export function startupKeybindings(configPath) {
+  const known = startup.get(configPath);
+  if (known) return known;
+  const first = readKeybindings(configPath).then(({ shortcuts, problems }) => {
+    if (problems.length > 0)
+      console.warn(`cw-cockpit: keybindings not applied, using the defaults: ${problems.join("; ")}`);
+    return { shortcuts };
+  });
+  startup.set(configPath, first);
+  return first;
+}
+
+/**
+ * The shortcuts as they act right now: app-scope keys from the config file, main-scope keys from startup.
+ * The page builds the same table from `effectiveBindings` and `mainBindings` (/api/launchers).
  * @param {string} configPath
  */
 export async function readLiveShortcuts(configPath) {
-  return withAppKeys(keysById((await readKeybindings(configPath)).shortcuts));
+  const { shortcuts } = await readKeybindings(configPath);
+  return withAppKeys(keysById(shortcuts), (await startupKeybindings(configPath)).shortcuts);
 }

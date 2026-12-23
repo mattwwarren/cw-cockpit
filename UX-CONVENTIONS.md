@@ -33,9 +33,16 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
 - Rule: a registered app shortcut always wins over the terminal; anything not
   registered always reaches the terminal, except the drag-cancel Esc below.
 - The keys listed here are the defaults; config.json `keybindings` can change them. Whatever matches or shows
-  a shortcut in the page or in the Help dialog uses the keys in effect, never the defaults: on Linux a
-  replaced key goes back to the terminal, and Help has no line for a shortcut without a key
-  (`test/e2e/rebind.e2e.mjs`). The native menus, and the shortcuts the main process runs, still use the defaults.
+  a shortcut in the page or in the Help dialog uses the keys in effect, never the defaults: a replaced key
+  goes back to the terminal, and Help has no line for a shortcut without a key
+  (`test/e2e/rebind.e2e.mjs`, on Linux).
+- The shortcuts the main process runs (quit, restart, zoom...) and the native menus keep the keys the app
+  started with; a change to them applies after a restart (`test/e2e/rebind-main.e2e.mjs`). Until then the old
+  key still acts, the new one reaches the terminal, and Help shows the old one. An app shortcut that was given
+  a key the main process still holds has no key until the restart (`test/shortcuts-main.test.mjs`).
+- A menu shows a key only where that is safe. macOS makes every key shown in a menu active, so there the menu
+  items of app shortcuts, which can be rebound without a restart, show none; Help lists them
+  (`test/desktop-menu.test.mjs`; unverified on a Mac).
 - Drag-cancel Esc, an explicit and bounded exception to the protected-keys rule: Esc cancels a pane or
   tab drag, and only while a pointer drag is active (button held, past the 6 px threshold, until
   release). It is the keyboard half of that one pointer gesture, not an app shortcut (no `SHORTCUTS`
@@ -239,14 +246,15 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
   value and that it overrides the saved value; Escape hides it without closing the editor, and the
   collapsed Advanced summary says "N set by the environment". The saved value stays editable.
 - General in Launchers has a collapsed "Keyboard shortcuts" section before Power: every shortcut with its
-  id and the keys in effect on this platform ("Not bound" when it has none). It is read-only and says how to
-  change a shortcut: close the editor, edit `keybindings` in config.json, open it again. A problem with the
+  id and its keys in the saved file on this platform ("Not bound" when it has none). It is read-only and says
+  how to change a shortcut (close the editor, edit `keybindings` in config.json, open it again) and that window
+  shortcuts such as Quit and Zoom apply after a restart. A problem with the
   block is shown above the section even while it is collapsed, word for word
   (`keybindings.<id>.<platform>: <reason>`), and "N problems" moves focus to the section. The keys shown are
   then the defaults for the refused entries. Reverting and saving keep the block as it is in the file
-  (`test/e2e/config-editor-keybindings.e2e.mjs`). On Linux, opening the editor applies the file's app
+  (`test/e2e/config-editor-keybindings.e2e.mjs`). Opening the editor applies the file's app
   shortcuts at once, and so does saving; writing the file alone applies nothing
-  (`test/e2e/rebind.e2e.mjs`).
+  (`test/e2e/rebind.e2e.mjs`, on Linux).
 - General in Launchers also holds the optional Art server URL. Its hint explains that
   changes apply after a restart and that `COCKPIT_ART_URL` takes precedence. Clearing
   the field removes the saved origin (`test/e2e/art-setting.e2e.mjs`).
@@ -385,7 +393,9 @@ not listed here is expected to hold today.
   but reordering a tab by touch has nothing (the tab context menu needs a right-click, Menu key or Shift+F10). Not scheduled.
 - macOS: the Command-key shortcuts and the native application menu are generated
   from the registry but unverified (no Mac in the loop). The Linux/Windows keys
-  are covered by `test/e2e/keyboard.e2e.mjs`.
+  are covered by `test/e2e/keyboard.e2e.mjs`. For a Mac, rebound shortcuts are
+  checked only as a menu template:
+  not that an app shortcut's old key is dead, nor that a rebound Quit frees Cmd+Q.
 - Keyboard route out of a terminal: Tab is typed into the shell, and no registered shortcut moves focus
   from a terminal to the sidebar, the title-row menu or the Servers drawer (only tab switching, Ctrl+Shift+T,
   Ctrl+Shift+B/J toggles). A keyboard-only user cannot reach those controls from a terminal

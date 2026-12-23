@@ -1,4 +1,4 @@
-// The Keyboard shortcuts section of the General form: every shortcut with the keys in effect, read-only.
+// The Keyboard shortcuts section of the General form: every shortcut with its keys in the saved file, read-only.
 // (`x-editor: "keybindings-table"`.) The server resolves the bindings; problems with the file's
 // `keybindings` block are listed above the section, so they show while it is collapsed.
 import { el } from "../../core/dom.js";
@@ -6,7 +6,7 @@ import { acceleratorLabel, plainLabel, SHORTCUTS } from "../../lib/shortcuts.js"
 import { advanced, errorBlock } from "./fields.js";
 
 const HOW_TO_CHANGE =
-  "Read-only here. To change a shortcut, close this editor, edit keybindings in config.json, then open it again.";
+  "Read-only here. To change a shortcut, close this editor, edit keybindings in config.json, then open it again. Window shortcuts such as Quit and Zoom apply after a restart.";
 
 /** @param {import("../../lib/shortcuts.js").Shortcut} shortcut  with the keys in effect */
 function keyRow(shortcut) {

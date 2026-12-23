@@ -3,7 +3,7 @@
 // consumed here and never reaches a focused terminal; unregistered keys are untouched. Main-scope
 // shortcuts (quit, restart, zoom...) are handled by the Electron main process and ignored here.
 // Keys are matched against the shortcuts in effect (state.shortcuts), which a launcher refresh and the
-// launcher editor's load replace.
+// launcher editor's load replace. The editor's load brings app-scope keys only: main's stay as they are.
 import { state } from "../core/state.js";
 import { BINDINGS_LOADED_EVENT } from "../lib/events.js";
 import { matchShortcut, withAppKeys } from "../lib/shortcuts.js";
@@ -23,6 +23,6 @@ export function initKeyboard() {
     true,
   );
   window.addEventListener(BINDINGS_LOADED_EVENT, (event) => {
-    if (event instanceof CustomEvent) state.shortcuts = withAppKeys(event.detail);
+    if (event instanceof CustomEvent) state.shortcuts = withAppKeys(event.detail, state.shortcuts);
   });
 }

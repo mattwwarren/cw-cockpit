@@ -64,7 +64,7 @@ function suiteName() {
 }
 
 /**
- * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, stubs?: Record<string, string>, missing?: string[], appearance?: object, artServerUrl?: string, displaySize?: { width: number, height: number }, contentSize?: { width: number, height: number }, electronArgs?: string[], env?: Record<string, string>}} [opts]
+ * @param {{launchers?: object[], servers?: object[], workspaceDirs?: string[], workspaceFiles?: {path: string, content: string, mode?: number}[], cwFixtures?: boolean, stubs?: Record<string, string>, missing?: string[], appearance?: object, keybindings?: object, artServerUrl?: string, displaySize?: { width: number, height: number }, contentSize?: { width: number, height: number }, electronArgs?: string[], env?: Record<string, string>}} [opts]
  * @returns {Promise<{
  *   app: import("playwright-core").ElectronApplication,
  *   page: import("playwright-core").Page,
@@ -73,6 +73,7 @@ function suiteName() {
  *   sessionRecords: string,
  *   claudeSessions: string,
  *   tmuxSocket: string,
+ *   output: () => string,
  *   tmux: (args: string[]) => string,
  *   shot: (name: string, targetPage?: import("playwright-core").Page) => Promise<string>,
  *   startLanCompanion: () => Promise<string>,
@@ -231,6 +232,7 @@ export async function launchCockpit(opts = {}) {
       sessionRecords: home.sessionRecords,
       claudeSessions: home.claudeSessions,
       tmuxSocket,
+      output: appTail, // the last lines the app printed (stdout and stderr)
       tmux: (args) => tmux(args).stdout,
       async startLanCompanion() {
         const host = Object.values(networkInterfaces())

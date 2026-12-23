@@ -2,11 +2,11 @@
 //
 // Acceptance criteria:
 //  1. After an app shortcut is rebound and the editor saves, the new key acts and the old one does not,
-//     with no reload. Proved on Linux only: macOS keeps native menu accelerators registered (#114).
+//     with no reload. Proved on Linux only.
 //  2. While a terminal has focus the old key reaches the terminal, the new one does not, and protected
 //     terminal keys still do.
-//  3. Help shows the keys in effect, has no line for an unbound shortcut, and still shows the default
-//     of a shortcut the main process runs.
+//  3. Help shows the keys in effect, has no line for an unbound shortcut, and shows the keys the app
+//     started with for a shortcut the main process runs (rebind-main.e2e.mjs rebinds those).
 //  4. A hand edit of config.json applies when the launcher editor is opened, with nothing saved.
 
 import assert from "node:assert/strict";

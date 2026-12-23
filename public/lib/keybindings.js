@@ -257,3 +257,15 @@ export function resolveKeybindings(overrides = {}) {
  * @returns {Record<string, import("./shortcuts.js").Keys>}
  */
 export const keysById = (shortcuts) => Object.fromEntries(shortcuts.map((s) => [s.id, s.keys]));
+
+/**
+ * Every key of each main-scope shortcut by id: the shape the server sends the page and `withMainKeys` takes.
+ * @param {Shortcut[]} shortcuts
+ * @returns {Record<string, import("./shortcuts.js").MainBinding>}
+ */
+export const mainBindingsById = (shortcuts) =>
+  Object.fromEntries(
+    shortcuts
+      .filter((s) => s.scope === "main")
+      .map(({ id, keys, alternates }) => [id, alternates ? { keys, alternates } : { keys }]),
+  );

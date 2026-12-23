@@ -7,19 +7,22 @@ import { dirname, join } from "node:path";
 import { compose, Readable } from "node:stream";
 import { spec } from "node:test/reporters";
 import { fileURLToPath } from "node:url";
+import { concurrencyFrom } from "./lib/e2e-concurrency.mjs";
 import { createTiming, formatReport, TIMING_FILE } from "./lib/e2e-timing.mjs";
 
 const OUTPUT = join(dirname(fileURLToPath(import.meta.url)), "..", TIMING_FILE);
 
-/** The machine, without anything that names it or its user. */
+/** The machine and how many files ran at once, without anything that names the machine or its user. */
 function measuredOn() {
   const cores = cpus();
+  const concurrency = concurrencyFrom(process.execArgv);
   return {
     os: `${type()} ${release()}`,
     cpu: cores[0].model,
     cores: cores.length,
     node: process.version,
     date: new Date().toISOString().slice(0, 10),
+    ...(concurrency === null ? {} : { concurrency }),
   };
 }
 

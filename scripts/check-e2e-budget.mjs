@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUDGET_FILE, budgetProblem, limitMs, selectEntry } from "./lib/e2e-budget.mjs";
+import { BUDGET_FILE, budgetProblem, describeMeasurement, limitMs, selectEntry } from "./lib/e2e-budget.mjs";
 import { TIMING_FILE, unjudgeable } from "./lib/e2e-timing.mjs";
 import { cannotRun } from "./lib/git-files.mjs";
 import { runGate } from "./lib/run-gate.mjs";
@@ -36,7 +36,8 @@ const name = selectEntry(budget, process.env);
 const entry = budget[name];
 const limit = limitMs(entry);
 const total = timing.total_ms;
-const source = `budget ${entry.total_ms} ms + ${entry.tolerance_pct}%, measured on ${entry.measured_on.cpu}, ${entry.measured_on.date}`;
+const on = entry.measured_on;
+const source = `budget ${entry.total_ms} ms + ${entry.tolerance_pct}%, measured on ${on.cpu}, ${on.date}: ${describeMeasurement(on)}; this run: ${describeMeasurement(timing.measured_on)}`;
 runGate({
   heading: "E2E time budget exceeded",
   problems:

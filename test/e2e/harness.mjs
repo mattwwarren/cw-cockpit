@@ -10,6 +10,13 @@
 // Every resource is registered the moment it exists and released on any failure path, on close(),
 // and (synchronously) when the test process exits or is sent SIGINT/SIGTERM, so a crashed or
 // interrupted run leaks no Xvfb, window manager, Electron, tmux server (socket included) or temp dir.
+//
+// Files run in parallel, so nothing here may be shared between launches. Three ports are picked free and
+// bound later, so another launch could take one in between. Accepted (#122): the kernel picks from
+// thousands of ephemeral ports, and a lost race fails the test instead of passing it.
+//   - the desktop window's port (main.mjs, COCKPIT_DESKTOP_PORT=0), bound by server.mjs moments later
+//   - the LAN companion's port (startLanCompanion below), bound once its process is up
+//   - the DevTools port (debug-switch.e2e.mjs), bound during the app's startup, the longest gap
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -21,6 +28,7 @@ import { _electron } from "playwright-core";
 import { DEFAULT_DESKTOP_PORT, pickPort } from "../../ports.mjs";
 import { killProcess, sleep, startWindowManager, startXvfb, tailOf } from "./display.mjs";
 import { until } from "./flows.mjs";
+import { launchEnv } from "./launch-env.mjs";
 import { makeTempHome } from "./temp-home.mjs";
 
 // Helpers tests import from here; they live in their own modules by responsibility.
@@ -141,13 +149,8 @@ export async function launchCockpit(opts = {}) {
       COCKPIT_CLAUDE_SESSIONS: home.claudeSessions,
       LANG: "C", // proves tmux is always run with -u
     };
-    // A suite's own switches (e.g. COCKPIT_REMOTE_DEBUG_PORT). Never the isolation above: a
-    // clash would let a test reach the operator's storage, config or tmux.
-    const suiteEnv = opts.env ?? {};
-    for (const key of Object.keys(suiteEnv)) {
-      if (key in isolation) throw new Error(`launchCockpit env may not override ${key}`);
-    }
-    const env = { ...inherited, ...suiteEnv, ...isolation };
+    // `opts.env` is a suite's own switches (e.g. COCKPIT_REMOTE_DEBUG_PORT), never the isolation above.
+    const env = launchEnv({ inherited, dir: home.dir, suite: opts.env, isolation });
 
     const wm = await startWindowManager(env);
     cleanup.add("window manager", () => killProcess(wm.child));
@@ -272,7 +275,7 @@ export async function launchCockpit(opts = {}) {
         await targetPage.screenshot({ path });
         return path;
       },
-      async waitForTerminal(pattern, timeoutMs = 10_000) {
+      async waitForTerminal(pattern, timeoutMs = 30_000) {
         const deadline = Date.now() + timeoutMs;
         let text = "";
         do {

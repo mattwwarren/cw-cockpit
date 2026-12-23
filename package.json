@@ -30,7 +30,7 @@
     "start": "node server.mjs",
     "desktop": "electron .",
     "test": "node --test test/*.test.mjs",
-    "test:e2e": "node --test --test-concurrency=1 --test-reporter=./scripts/e2e-timing-reporter.mjs test/e2e/*.e2e.mjs",
+    "test:e2e": "node scripts/run-e2e.mjs --test --test-reporter=./scripts/e2e-timing-reporter.mjs test/e2e/*.e2e.mjs",
     "test:external": "node --test --test-concurrency=1 test/external/*.external.mjs"
   },
   "dependencies": {

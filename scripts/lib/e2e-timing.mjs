@@ -3,7 +3,7 @@
 import { relative, resolve } from "node:path";
 
 /**
- * @typedef {{ os: string, cpu: string, cores: number, node: string, date: string }} MeasuredOn
+ * @typedef {{ os: string, cpu: string, cores: number, node: string, date: string, concurrency?: number, environment?: string }} MeasuredOn
  * @typedef {{ file: string, ms: number, launches: number }} FileTiming
  * @typedef {{ total_ms: number | null, success: boolean | null, files: FileTiming[] }} Timing
  */

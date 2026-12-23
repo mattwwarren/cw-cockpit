@@ -78,8 +78,6 @@ export function createEditorState(modeName) {
     fields: [], // the generic settings among them
     /** @type {Record<string, { env: string, value: string }>} */
     overrides: {}, // settings an environment variable is overriding now, by path (sent by the server)
-    /** @type {Record<string, import("../../lib/shortcuts.js").Keys>} */
-    effectiveBindings: {}, // each shortcut's keys with the saved file's overrides applied (sent by the server)
     justSaved: false,
   };
 
@@ -138,16 +136,12 @@ export function createEditorState(modeName) {
     },
     emit,
 
-    /** Starts editing a loaded document. `schema`, `overrides` and `effectiveBindings` are what the server sent with it. @param {import("../../lib/config-doc.js").Doc} doc */
-    load(
-      doc,
-      { path, exists, recovery, hints = FALLBACK_HINTS, schema = null, overrides = {}, effectiveBindings = {} },
-    ) {
+    /** Starts editing a loaded document. `schema` and `overrides` are what the server sent with it. @param {import("../../lib/config-doc.js").Doc} doc */
+    load(doc, { path, exists, recovery, hints = FALLBACK_HINTS, schema = null, overrides = {} }) {
       s.doc = doc;
       s.layout = settingsLayout(schema);
       s.fields = settingFields(schema);
       s.overrides = overrides;
-      s.effectiveBindings = effectiveBindings;
       s.argumentDrafts.clear();
       s.argumentErrors.clear();
       s.hints = hints;
@@ -274,6 +268,12 @@ export function createEditorState(modeName) {
     /** One of the schema's settings, from the text typed or the option chosen. @param {import("../../lib/config-schema.js").SettingField} field @param {string} text */
     setSetting(field, text) {
       setSettingText(s.doc, field, text);
+      edited();
+    },
+    /** The shortcut overrides (lib/keybinding-edit.js makes the new block). Emptied again, a block the file never had goes away. @param {Record<string, unknown>} block */
+    setKeybindings(block) {
+      if (Object.keys(block).length === 0 && s.baselineDoc.keybindings === undefined) delete s.doc.keybindings;
+      else s.doc.keybindings = block;
       edited();
     },
 

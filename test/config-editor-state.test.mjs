@@ -119,11 +119,51 @@ test("a save keeps the keybindings block in the baseline Revert goes back to", (
   assert.deepEqual(editor.s.doc.keybindings, { "new-note": null });
 });
 
-test("the effective bindings the server sent are kept for the form; none sent is an empty map", () => {
-  assert.deepEqual(loaded().s.effectiveBindings, {});
-  const editor = createEditorState("launchers");
-  const effectiveBindings = { "new-tab": { linux: "Control+Alt+K", mac: "" } };
-  const { doc } = hydrate(sample, "launchers");
-  editor.load(doc, { path: "/tmp/config.json", exists: true, recovery: "", effectiveBindings });
-  assert.deepEqual(editor.s.effectiveBindings, effectiveBindings);
+const note = (/** @type {string} */ linux) => ({ "new-note": { linux } });
+
+test("a shortcut set and then reset leaves a file without a keybindings block unchanged", () => {
+  const editor = loaded();
+  editor.setKeybindings(note("Control+Alt+K"));
+  assert.equal(editor.dirty(), true);
+  editor.setKeybindings({});
+  assert.equal(editor.dirty(), false);
+  assert.equal("keybindings" in editor.s.doc, false);
+  editor.setKeybindings(note(""));
+  assert.equal(editor.dirty(), true, "unbinding is a change");
+});
+
+test("an empty block the file has is kept when it is emptied again", () => {
+  const editor = loaded({ ...sample, keybindings: {} });
+  editor.setKeybindings(note("Control+Alt+K"));
+  editor.setKeybindings({});
+  assert.deepEqual(editor.s.doc.keybindings, {});
+  assert.equal(editor.dirty(), false);
+});
+
+test("a shortcut edit asks for a new check, like any edit", () => {
+  const editor = loaded();
+  /** @type {string[]} */
+  const topics = [];
+  editor.subscribe((topic) => void topics.push(topic));
+  editor.setKeybindings(note("Control+Alt+K"));
+  assert.deepEqual(topics, ["meta", "change"]);
+  assert.equal(editor.s.validity, "pending");
+});
+
+test("a clash counts at once, blocks Save whatever the server says, and goes with its cause", () => {
+  const editor = loaded();
+  editor.setKeybindings({ "new-tab": { linux: "Control+Shift+N" } });
+  assert.deepEqual(editor.s.problems.general.keybindings, [
+    'keybindings.new-tab.linux: "Control+Shift+N" is already used by "new-note"',
+  ]);
+  assert.equal(editor.s.problems.count, 1, "before any answer");
+  editor.setVerdict([], true);
+  assert.equal(editor.canSave(), false, "an answer that missed it does not enable Save");
+
+  editor.setVerdict(['keybindings.new-tab.linux: "Control+Shift+N" is already used by "new-note"'], false);
+  assert.equal(editor.s.problems.count, 1, "the server's copy is not a second problem");
+  editor.setKeybindings(note("Control+Alt+K"));
+  assert.equal(editor.s.problems.count, 0, "the old answer does not outlive the fix");
+  editor.setVerdict([], true);
+  assert.equal(editor.canSave(), true);
 });

@@ -1,0 +1,60 @@
+/* Config editor, General: the Keyboard shortcuts section. */
+.ce-key-group {
+  margin: 0 0 var(--space-2);
+  font: 600 var(--font-group) / 1.3 var(--font-mono);
+}
+.ce-keys,
+.ce-key-strays {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ce-key-strays:empty {
+  display: none;
+}
+.ce-key,
+.ce-key-stray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line-soft);
+}
+.ce-key-stray .ce-error {
+  margin-block: 0;
+}
+.ce-key-about {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.ce-key-name {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ce-key-id {
+  color: var(--muted);
+  font-size: var(--font-meta);
+}
+.ce-key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto; /* stays on the right when it wraps under a long name */
+}
+.ce-key-capture {
+  min-width: 18ch; /* most keys and "Press a key…" fit, so recording does not move the row */
+  font: var(--font-label) / 1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.ce-key-capture[data-invalid="true"] {
+  border: 2px solid var(--bad);
+}
+.ce-key-capture.ce-capturing {
+  border: 2px solid var(--accent);
+  background: var(--panel);
+}
+.ce-key > .ce-errors {
+  flex-basis: 100%;
+}

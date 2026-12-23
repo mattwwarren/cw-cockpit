@@ -64,6 +64,11 @@ test("the schema declares keybindings as a named custom editor, not a generic fi
   );
 });
 
+test("the shortcuts come right after the last plain setting, Keep awake", () => {
+  const paths = settingsLayout(CONFIG_SCHEMA).map((e) => (e.kind === "field" ? e.field.path : e.path));
+  assert.equal(paths.indexOf("keybindings"), paths.indexOf("power.keepAwake") + 1);
+});
+
 test("valid overrides, an unbound shortcut and an empty block have no problems", async () => {
   for (const block of [undefined, {}, { "close-tab": null }, GOOD]) {
     assert.deepEqual(await problemsOf(block), [], JSON.stringify(block));

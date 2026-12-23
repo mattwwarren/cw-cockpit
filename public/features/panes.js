@@ -9,13 +9,13 @@ import { PANE_CONNECTION_EVENT, PANE_DISPOSED_EVENT, PREVIEW_OPEN_EVENT, RESUME_
 import { createInputBuffer } from "../lib/input-buffer.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { clipboardWrite } from "../lib/osc52.js";
-import { findPreviewLinks } from "../lib/preview-links.js";
 import { endedText } from "../lib/resume.js";
 import { shortCwd } from "../lib/sessions.js";
 import { matchShortcut } from "../lib/shortcuts.js";
 import { isNewlineKey, NEWLINE_INPUT } from "../lib/terminal-keys.js";
 import { wireSplitButton } from "./launch.js";
 import { saveLayout } from "./persistence.js";
+import { previewLinkAt } from "./preview-link-at.js";
 import { invalidateRail } from "./rail.js";
 import { relaunchServer, renderServers, saveServers, serverPanes } from "./servers.js";
 import { detachLeaf } from "./splits.js";
@@ -149,26 +149,6 @@ function mountPane(pane) {
     pane.focusWhenMounted = false;
     pane.term.focus();
   }
-}
-
-/**
- * The preview link under a click on this pane's terminal, or null. The cell is found from the
- * screen's box and the terminal's grid; the line is the buffer row under it (the viewport's top
- * plus the row), read as one row of text.
- * @param {any} term
- * @param {{ dir: string }} pane
- * @param {MouseEvent} event
- */
-function previewLinkAt(term, pane, event) {
-  const screen = term.element?.querySelector(".xterm-screen");
-  if (!screen) return null;
-  const box = screen.getBoundingClientRect();
-  if (!box.width || !box.height) return null;
-  const col = Math.min(term.cols - 1, Math.floor(((event.clientX - box.left) / box.width) * term.cols));
-  const viewRow = Math.min(term.rows - 1, Math.floor(((event.clientY - box.top) / box.height) * term.rows));
-  const buffer = term.buffer.active;
-  const line = buffer.getLine(buffer.viewportY + viewRow)?.translateToString(true) ?? "";
-  return findPreviewLinks(line, pane.dir).find((link) => col >= link.start && col < link.end) ?? null;
 }
 
 /** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string, ended?: object, expectedSessionId?: string }} spec */

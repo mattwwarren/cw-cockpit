@@ -5,6 +5,7 @@ import { getJson, postJson } from "../../core/api.js";
 import { hydrate } from "../../lib/config-doc.js";
 import { hintsFrom } from "../../lib/config-hints.js";
 import { envProblems } from "../../lib/config-problems.js";
+import { BINDINGS_LOADED_EVENT } from "../../lib/events.js";
 import { isObject } from "../../lib/values.js";
 
 const VALIDATE_DELAY_MS = 400;
@@ -40,6 +41,9 @@ export function createSync(editor) {
     try {
       const state = await getJson(mode.endpoint);
       if (closed) return;
+      // Reopening the editor is how a hand edit of keybindings takes effect. Only the launcher config has them.
+      if (state.effectiveBindings)
+        window.dispatchEvent(new CustomEvent(BINDINGS_LOADED_EVENT, { detail: state.effectiveBindings }));
       const { raw, recovery: unreadable } = read(state);
       let source = raw;
       if (source === null) {
@@ -60,6 +64,7 @@ export function createSync(editor) {
         hints: hintsFrom(state.schema, mode.collection),
         schema: state.schema,
         overrides: isObject(state.overrides) ? state.overrides : {},
+        effectiveBindings: state.effectiveBindings, // only the launcher config has them
       });
       schedule(true); // validate what was just read without the editing pause
     } catch (error) {

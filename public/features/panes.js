@@ -246,7 +246,7 @@ export function createPane({ kind, id, label, dot, dir, ended, expectedSessionId
       if (event.type === "keydown") term.input(NEWLINE_INPUT);
       return false;
     }
-    return matchShortcut(event, navigator.platform) === null;
+    return matchShortcut(event, navigator.platform, state.shortcuts) === null;
   });
   // tmux sends a mouse copy (drag, double or triple click) out as OSC 52: put it on the clipboard.
   // Reads and clears are refused (lib/osc52.js). Returning true marks every OSC 52 handled.

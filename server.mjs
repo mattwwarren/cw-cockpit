@@ -44,7 +44,7 @@ const TOKEN = process.env.COCKPIT_TOKEN ?? randomBytes(16).toString("hex");
 // Host allowlist (blocks DNS rebinding) and the matching same-origin set.
 const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
-const CONFIG_PATH = process.env.COCKPIT_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "config.json");
+export const CONFIG_PATH = process.env.COCKPIT_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "config.json");
 const SERVER_CONFIG_PATH =
   process.env.COCKPIT_SERVER_CONFIG ?? join(homedir(), ".config", "cw-cockpit", "servers.json");
 const TMUX_SOCKET = process.env.COCKPIT_TMUX_SOCKET ?? DEFAULT_TMUX_SOCKET;

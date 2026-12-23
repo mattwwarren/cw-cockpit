@@ -62,6 +62,7 @@ export function createEditorState(modeName) {
     removing: false, // the inline "Remove X?" question is showing
     notice: "", // e.g. the default launcher changed because its launcher was removed
     advancedOpen: false,
+    keybindingsOpen: false,
     /** @type {"checking" | "pending" | "valid" | "invalid" | "offline"} */
     validity: "checking",
     /** @type {string[]} */
@@ -77,6 +78,8 @@ export function createEditorState(modeName) {
     fields: [], // the generic settings among them
     /** @type {Record<string, { env: string, value: string }>} */
     overrides: {}, // settings an environment variable is overriding now, by path (sent by the server)
+    /** @type {Record<string, import("../../lib/shortcuts.js").Keys>} */
+    effectiveBindings: {}, // each shortcut's keys with the saved file's overrides applied (sent by the server)
     justSaved: false,
   };
 
@@ -135,12 +138,16 @@ export function createEditorState(modeName) {
     },
     emit,
 
-    /** Starts editing a loaded document. `schema` and `overrides` are what the server sent with it. @param {import("../../lib/config-doc.js").Doc} doc */
-    load(doc, { path, exists, recovery, hints = FALLBACK_HINTS, schema = null, overrides = {} }) {
+    /** Starts editing a loaded document. `schema`, `overrides` and `effectiveBindings` are what the server sent with it. @param {import("../../lib/config-doc.js").Doc} doc */
+    load(
+      doc,
+      { path, exists, recovery, hints = FALLBACK_HINTS, schema = null, overrides = {}, effectiveBindings = {} },
+    ) {
       s.doc = doc;
       s.layout = settingsLayout(schema);
       s.fields = settingFields(schema);
       s.overrides = overrides;
+      s.effectiveBindings = effectiveBindings;
       s.argumentDrafts.clear();
       s.argumentErrors.clear();
       s.hints = hints;

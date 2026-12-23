@@ -36,6 +36,9 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     saved value, schema default) and `runtime-settings.mjs` resolves the settings the server reads at startup
     (`cw-feed-config.mjs`: the cw poll interval and scheduler tick); `readEditorState` also sends the editor the
     `overrides` map {setting path: {env, value}} so it can mark them;
+    `keybindings-config.mjs` reads the config's `keybindings` block for the server (the effective shortcuts, and
+    the problems `/api/launchers` reports as warnings); the validator and `readEditorState`'s
+    `effectiveBindings` use the same rules, `resolveKeybindings` in `public/lib/keybindings.js`;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
     `ports.mjs` picks the desktop window's stable port and parses the port switches (`COCKPIT_DESKTOP_PORT`, `COCKPIT_REMOTE_DEBUG_PORT`); `preflight.mjs` checks tmux,
@@ -91,6 +94,9 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
   - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
+    `keybindings.js`: the effective shortcuts once the operator's overrides are applied, and the one
+    set of rules for what an override may be. `shortcut-ids.js`: the list of shortcut ids, generated
+    (the generator also writes the same list into `config.schema.json`, as the ids `keybindings` allows).
   - `resume.js`: the words on an ended terminal's banner and the `ended` entry check.
   - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered,
     drained on open; once it refused input it refuses until drained or cleared, so a gapped stream is never replayed).
@@ -177,6 +183,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   selection, validation verdict; no DOM or network); `sync.js` talks to `/api/config` and
   `/api/server-config`; `list.js` and `detail.js` draw the two sides; `general.js` draws the General form
   from the schema (a text input or select per setting, the Advanced group, the few named custom widgets);
+  `keybindings-table.js` is the custom widget for `keybindings`: a read-only list of the keys in effect;
   `env-mark.js` is the "$" marker and its tooltip for a setting an environment variable overrides;
   `fields.js` holds the shared form pieces (buttons, labelled fields with errors, the Advanced disclosure,
   environment rows). `lib/config-schema.js` reads the schema into fields (`settingsLayout`, `settingFields`)
@@ -204,9 +211,16 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   one e2e flow in `test/e2e/<name>.e2e.mjs`.
 - **A key binding**: `public/lib/shortcuts.js` only: add one `SHORTCUTS` entry
   (`id`, `label`, `menu`, `keys: {linux, mac}`, `scope`; optional `alternates` are extra
-  bindings for the same action, never shown, e.g. Ctrl++ and the numpad for zoom). The menu, both dispatch
+  bindings for the same action, never shown, e.g. Ctrl++ and the numpad for zoom), then run
+  `node scripts/generate-shortcut-ids.mjs` (a test fails until you do; it writes `shortcut-ids.js` and the id list in `config.schema.json`). The menu, both dispatch
   paths, the terminal pass-through and the Help text are generated from it, and its
   unit test rejects duplicates and shadowed terminal keys (`violatesProtectedKeys`).
+  **The registry holds the defaults; `state.shortcuts` is the live table** in the page (`withAppKeys`:
+  app-scope keys from the config's `keybindings`, main-scope keys from the registry, because main still runs
+  the defaults). `keyboard.js` and `panes.js` match against it. Two things replace it: `refreshLaunchers()`
+  (page load, the launcher menu, a config save) and the launcher editor's load, which dispatches
+  `BINDINGS_LOADED_EVENT`. The Help dialog in main reads the file through `readLiveShortcuts`
+  (`keybindings-config.mjs`) each time it opens. The native menus are still built from the registry.
   There are **two dispatch paths, one registry** (D-14): `scope:"main"` entries (quit,
   restart, zoom, reload, devtools, edit commands) run in the Electron main process from
   `before-input-event` via `main-actions.mjs`, so they work even if the page is wedged;
@@ -289,14 +303,19 @@ checked, outside the merge gate.
 - **Where and what name**: `test/external/<name>.external.mjs`, directly in that folder, so neither
   the unit nor the e2e glob can match it. Helpers only external tests use may sit beside it under
   other names.
-- **Run**: `pnpm test:external`. The files run one at a time, since some will launch Electron.
+- **Run**: `pnpm test:external`. The files run one at a time, since some launch Electron. Those need
+  what the e2e suite needs: Xvfb, a window manager, `xprop` and the Electron binary.
 - **Gate-only kit, which the tier must not import, directly or through other modules**:
   `*.test.mjs`, `*.e2e.mjs`, `test/e2e/a11y-kit.mjs`, `test/e2e/axe.mjs` and `scripts/**`. The launch
   kit (`harness.mjs`, `flows.mjs`, `display.mjs`, `launch-env.mjs`, `temp-home.mjs`, `terminal-keys.mjs`)
   is allowed.
 - **Worked example**: `test/external/preflight.external.mjs` (the Electron package has no install
-  script).
-- A weekly job that runs the tier is #123; nothing runs it on a schedule yet.
+  script). `colour-scheme.external.mjs` and `debug-switch.external.mjs` are examples that launch
+  the cockpit.
+- **Schedule**: `.github/workflows/external-tier.yml` runs the tier weekly and on manual dispatch. A
+  failed run opens one issue, or comments on the open one, found by the marker on the first line of
+  its body. A passing run touches nothing, so a person closes the issue. The workflow repeats the
+  install steps of `scripts/ci-local.sh`, so a new runtime need of the tier must be added there too.
 
 ### The e2e harness
 

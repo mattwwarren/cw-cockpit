@@ -24,7 +24,7 @@ import {
   validateConfigText,
 } from "../config-editor.mjs";
 import { CONFIG_KEYS } from "../launcher.mjs";
-import { settingFields } from "../public/lib/config-schema.js";
+import { settingFields, settingsLayout } from "../public/lib/config-schema.js";
 import { collectionOf } from "./schema-helpers.mjs";
 
 let tmp;
@@ -44,9 +44,11 @@ test("launcher editor schema exposes the same config keys the runtime reads", ()
   // to the generic form (test/config-schema.test.mjs makes sure none is left out of the editor).
   const settingKeys = new Set(settingFields(CONFIG_SCHEMA).map((f) => f.path.split(".")[0]));
   settingKeys.delete("root");
+  // A setting with a hand-written widget (x-editor) is not a generic field, but it is a setting too.
+  const customKeys = settingsLayout(CONFIG_SCHEMA).flatMap((e) => (e.kind === "custom" ? [e.path] : []));
   assert.deepEqual(
     Object.keys(CONFIG_SCHEMA.properties).sort(),
-    [...new Set([...CONFIG_KEYS.top, ...settingKeys])].sort(),
+    [...new Set([...CONFIG_KEYS.top, ...settingKeys, ...customKeys])].sort(),
   );
   const { collection, itemKeys } = collectionOf(CONFIG_SCHEMA, "launchers");
   assert.deepEqual(itemKeys.sort(), [...CONFIG_KEYS.launcher].sort());

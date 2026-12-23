@@ -6,6 +6,7 @@
 import { displayName } from "../../lib/config-doc.js";
 import { CUSTOM_EDITORS, settingText } from "../../lib/config-schema.js";
 import { advanced, field, selectInput, textInput } from "./fields.js";
+import { keybindingsTable } from "./keybindings-table.js";
 
 /** @typedef {ReturnType<typeof import("./state.js").createEditorState>} Editor */
 /** @typedef {Record<string, { setErrors: (messages: string[]) => void }>} FieldMap */
@@ -57,7 +58,7 @@ function launcherDefault(editor) {
 }
 
 /** @type {Record<keyof typeof CUSTOM_EDITORS, (editor: Editor) => ReturnType<typeof field>>} */
-const CUSTOM = { "launcher-default": launcherDefault };
+const CUSTOM = { "launcher-default": launcherDefault, "keybindings-table": keybindingsTable };
 
 /**
  * The General form's contents. `fields` gets each field by its schema path, so the server's problems

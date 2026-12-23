@@ -31,8 +31,8 @@ async function general(/** @type {Cockpit} */ c) {
   await dialog.locator(".ce-item-name", { hasText: "General" }).first().click();
   return {
     dialog,
-    advanced: dialog.locator("details.ce-advanced"),
-    summary: dialog.locator("details.ce-advanced > summary"),
+    advanced: dialog.locator("details.ce-advanced").filter({ has: c.page.locator("summary", { hasText: "Advanced" }) }),
+    summary: dialog.locator("details.ce-advanced > summary").filter({ hasText: "Advanced" }),
     interval: dialog.getByLabel("cw feed poll interval (seconds)", { exact: true }),
     tick: dialog.getByLabel("cw scheduler tick (seconds)", { exact: true }),
     save: dialog.getByRole("button", { name: "Save", exact: true }),

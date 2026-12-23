@@ -1,0 +1,59 @@
+# The external tier (test/external/, outside the merge gate) once a week and on demand. A failed
+# run opens one issue or comments on it (scripts/report-external-tier.mjs); a passing run touches
+# nothing. The install steps repeat scripts/ci-local.sh and ci.yml: a new runtime need of the tier
+# must be added here too. Actions are pinned to commit SHAs (tag in the comment).
+name: External tier
+
+on:
+  schedule:
+    - cron: "23 6 * * 1" # Mondays 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# One run at a time, so two failures cannot both create the issue.
+concurrency:
+  group: external-tier
+  cancel-in-progress: false
+
+jobs:
+  external:
+    runs-on: ubuntu-24.04
+    # A job timeout cancels the job and skips the report, so every step before the report has its
+    # own limit, and the limits add up to less than this one, leaving room for the report.
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - name: Install tmux, Xvfb, icewm and xprop
+        timeout-minutes: 5
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux xvfb icewm x11-utils
+      # ubuntu-24.04 blocks unprivileged user namespaces, which Chromium's sandbox needs.
+      # Relax the runner instead of launching Electron with --no-sandbox.
+      - name: Allow Chromium's sandbox (unprivileged user namespaces)
+        timeout-minutes: 1
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 3
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        timeout-minutes: 3
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        timeout-minutes: 5
+      - run: node node_modules/electron/install.js
+        timeout-minutes: 3
+      - run: pnpm test:external
+        timeout-minutes: 5
+      - name: Report a failure (a pass does nothing)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          JOB_STATUS: ${{ job.status }}
+        run: node scripts/report-external-tier.mjs

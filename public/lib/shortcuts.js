@@ -189,27 +189,47 @@ export const SHORTCUTS = [
   { id: "show-shortcuts", label: "Keyboard &Shortcuts", menu: "Help", keys: unbound, scope: "main" },
 ];
 
-/** @type {Map<Shortcut, Record<Platform, Parsed[]>>} */
-const PARSED = new Map(
-  SHORTCUTS.map((s) => [
+/**
+ * The registry with the app-scope keys in effect. Main-scope shortcuts keep their registry keys: the
+ * Electron main process still runs the defaults. An id absent from `bindings` keeps its default.
+ * @param {Record<string, Keys>} [bindings]  shortcut id -> keys (`keysById` in keybindings.js)
+ * @returns {Shortcut[]}
+ */
+export function withAppKeys(bindings = {}) {
+  return SHORTCUTS.map((s) => (s.scope === "app" ? { ...s, keys: bindings[s.id] ?? s.keys } : s));
+}
+
+/** @typedef {[Shortcut, Record<Platform, Parsed[]>][]} ParsedList */
+/** Parsed bindings per shortcut list, so a key press does not parse them again. @type {WeakMap<Shortcut[], ParsedList>} */
+const PARSED = new WeakMap();
+
+/** @param {Shortcut[]} shortcuts @returns {ParsedList} */
+function parsedBindings(shortcuts) {
+  const known = PARSED.get(shortcuts);
+  if (known) return known;
+  /** @type {ParsedList} */
+  const parsed = shortcuts.map((s) => [
     s,
     {
       linux: bindingsOf(s, "linux").map((a) => /** @type {Parsed} */ (parseAccelerator(a))),
       mac: bindingsOf(s, "mac").map((a) => /** @type {Parsed} */ (parseAccelerator(a))),
     },
-  ]),
-);
+  ]);
+  PARSED.set(shortcuts, parsed);
+  return parsed;
+}
 
 /**
  * The registered shortcut a keyboard event triggers, or null (the key belongs to the terminal).
  * @param {KeyInput} event
  * @param {string} platform  "linux" | "mac" | process.platform | navigator.platform
+ * @param {Shortcut[]} [shortcuts]  the shortcuts in effect; the registry's defaults when omitted
  * @returns {Shortcut | null}
  */
-export function matchShortcut(event, platform) {
+export function matchShortcut(event, platform, shortcuts = SHORTCUTS) {
   const column = platformKeys(platform);
   const key = eventKey(event);
-  for (const [shortcut, byPlatform] of PARSED) {
+  for (const [shortcut, byPlatform] of parsedBindings(shortcuts)) {
     const hit = byPlatform[column].some(
       (p) =>
         p.key === key &&
@@ -263,20 +283,23 @@ export function acceleratorLabel(shortcut, platform) {
  * The Help text: one "Label — keys" line per bound shortcut, by menu. Shows each shortcut's
  * primary binding only; `alias` entries join their base shortcut's line, long runs abbreviate.
  * @param {string} platform
+ * @param {Shortcut[]} [shortcuts]  the shortcuts in effect; the registry's defaults when omitted
  */
-export function shortcutHelpText(platform) {
+export function shortcutHelpText(platform, shortcuts = SHORTCUTS) {
+  /** One line per shortcut that has a key, its own or an alias's. @param {Shortcut[]} group */
+  const linesOf = (group) =>
+    group.flatMap((s) => {
+      const keysText = helpKeys(s, platform, shortcuts);
+      return keysText ? [`${plainLabel(s.label)} — ${keysText}`] : [];
+    });
   /** @type {string[]} */
   const sections = [];
   /** @type {MenuName[]} */
   const menus = ["File", "Edit", "View", "Terminal", "Window"];
   for (const menu of menus) {
-    const lines = SHORTCUTS.filter((s) => s.menu === menu && acceleratorLabel(s, platform)).map(
-      (s) => `${plainLabel(s.label)} — ${helpKeys(s, platform)}`,
-    );
-    const hidden = SHORTCUTS.filter((s) => s.menu === null && !s.alias && acceleratorLabel(s, platform)).map(
-      (s) => `${plainLabel(s.label)} — ${helpKeys(s, platform)}`,
-    );
-    sections.push([menu, ...lines, ...(menu === "Window" ? hidden : [])].join("\n"));
+    const lines = linesOf(shortcuts.filter((s) => s.menu === menu));
+    const hidden = menu === "Window" ? linesOf(shortcuts.filter((s) => s.menu === null && !s.alias)) : [];
+    sections.push([menu, ...lines, ...hidden].join("\n"));
   }
   sections.push(
     "Next/Previous Tab cycle the Servers drawer's tabs while focus is inside the drawer. In the launcher and server editor, Ctrl+S saves.",
@@ -286,16 +309,20 @@ export function shortcutHelpText(platform) {
   return sections.join("\n\n");
 }
 
-/** @param {string} label */
-const plainLabel = (label) => label.replaceAll("&", "");
+/** A label without its "&" mnemonic marker. @param {string} label */
+export const plainLabel = (label) => label.replaceAll("&", "");
 
 /**
+ * The keys of a shortcut and its aliases, "" when none is bound. A long run ("Ctrl+1…Ctrl+8")
+ * abbreviates only while every member has its default key; otherwise the ends would not imply the rest.
  * @param {Shortcut} shortcut
  * @param {string} platform
+ * @param {Shortcut[]} shortcuts
  */
-function helpKeys(shortcut, platform) {
-  const labels = [shortcut, ...SHORTCUTS.filter((s) => s.alias === shortcut.id)]
-    .map((s) => acceleratorLabel(s, platform))
-    .filter(Boolean);
-  return labels.length > 3 ? `${labels[0]}…${labels[labels.length - 1]}` : labels.join(", ");
+function helpKeys(shortcut, platform, shortcuts) {
+  const column = platformKeys(platform);
+  const members = [shortcut, ...shortcuts.filter((s) => s.alias === shortcut.id)];
+  const labels = members.map((s) => acceleratorLabel(s, platform)).filter(Boolean);
+  const isRun = members.every((m) => m.keys[column] === SHORTCUTS.find((s) => s.id === m.id)?.keys[column]);
+  return labels.length > 3 && isRun ? `${labels[0]}…${labels[labels.length - 1]}` : labels.join(", ");
 }

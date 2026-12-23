@@ -22,14 +22,18 @@ const DEFAULT_ROOT = "~/workspace";
  *   key: string, id: string, label: string, command: string[] | null, env: EnvRow[], path: string,
  *   idAuto: boolean, extras: Record<string, unknown>,
  * }} Item
- * @typedef {{ root: string, default: string, items: Item[], settings: Record<string, any>, extras: Record<string, unknown> }} Doc
+ * @typedef {{
+ *   root: string, default: string, items: Item[], settings: Record<string, any>, keybindings?: unknown,
+ *   extras: Record<string, unknown>,
+ * }} Doc
  *   `settings`: the values of the schema's generic settings as saved (lib/config-schema.js), nested as in the file.
+ *   `keybindings`: that block exactly as in the file, absent when the file has none (lib/keybindings.js has its rules).
  * @typedef {{ id: string, label: string, menu: string, command: string[], env?: Record<string, string>, path?: string }} Preset
  * @typedef {"launchers" | "servers"} ModeName
  * @typedef {{
  *   collection: string, noun: string, plural: string, title: string, endpoint: string, savedEvent: string,
- *   topKeys: string[], itemKeys: string[], hasDefault: boolean, allowShell: boolean, minItems: number,
- *   presets: Preset[],
+ *   topKeys: string[], itemKeys: string[], hasDefault: boolean, hasKeybindings: boolean, allowShell: boolean,
+ *   minItems: number, presets: Preset[],
  * }} Mode
  */
 
@@ -45,6 +49,7 @@ export const MODES = {
     topKeys: ["root", "default", "launchers"],
     itemKeys: ["id", "label", "command", "env"],
     hasDefault: true,
+    hasKeybindings: true,
     allowShell: true,
     minItems: 1,
     presets: [
@@ -73,6 +78,7 @@ export const MODES = {
     topKeys: ["$schema", "root", "servers"],
     itemKeys: ["id", "label", "command", "env", "path"],
     hasDefault: false,
+    hasKeybindings: false,
     allowShell: false,
     minItems: 0,
     presets: [
@@ -217,11 +223,15 @@ export function hydrate(raw, modeName, schema = null) {
   const extras = {};
   for (const [k, v] of Object.entries(source)) {
     if (k === "root" || k === "default" || k === mode.collection) continue;
+    if (k === "keybindings" && mode.hasKeybindings) continue;
     // A group that is not an object stays an extra: unsupported, so the editor offers to remove it.
     if (settingTop.has(k) && (!groups.has(k) || isObject(v))) settings[k] = isObject(v) ? { ...v } : v;
     else extras[k] = v;
   }
-  return { doc: { root, default: mode.hasDefault ? def : "", items, settings, extras }, notes };
+  /** @type {Doc} */
+  const doc = { root, default: mode.hasDefault ? def : "", items, settings, extras };
+  if (mode.hasKeybindings && source.keybindings !== undefined) doc.keybindings = structuredClone(source.keybindings);
+  return { doc, notes };
 }
 
 /** @param {EnvRow[]} rows  rows with a name, in order; a repeated name keeps its last value */
@@ -254,6 +264,7 @@ export function toDocument(doc, modeName) {
   if (mode.hasDefault) out.default = doc.default;
   out[mode.collection] = doc.items.map((item) => itemDocument(item, mode));
   Object.assign(out, settingsDocument(doc.settings));
+  if (mode.hasKeybindings && doc.keybindings !== undefined) out.keybindings = doc.keybindings;
   for (const [k, v] of Object.entries(doc.extras)) if (!(k in out)) out[k] = v;
   return out;
 }

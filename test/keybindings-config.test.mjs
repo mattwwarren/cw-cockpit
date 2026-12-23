@@ -174,7 +174,7 @@ test("/api/launchers carries the main-scope bindings of the first read, alternat
   assert.deepEqual(later.effectiveBindings["zoom-in"], DEFAULTS["zoom-in"], "the file as it is now");
 });
 
-test("a server reads main's keys as it starts, before any request", async (t) => {
+test("a server reads main's keys as it starts, before any request", { timeout: 5000 }, async (t) => {
   const warned = new Promise((resolve) => mock.method(console, "warn", resolve));
   t.after(() => mock.restoreAll());
   createTerminalsApi(/** @type {any} */ ({ configPath: file(text(PROTECTED)).path }));

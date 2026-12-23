@@ -24,17 +24,17 @@ const lineOf = (lan) =>
     : `LAN access is off${lan.error ? `: ${lan.error}` : ""}`;
 
 function render() {
-  const hadFocus = lanStatus.contains(document.activeElement);
+  // Read before hiding anything: the browser may blur a button the moment it is hidden.
+  const focused = lanStatus.contains(document.activeElement) ? document.activeElement : null;
   const text = [lineOf(shown), note].filter(Boolean).join(" · ");
   // A live region: writing the same words again would announce them again.
   if (lanStatusText.textContent !== text) lanStatusText.textContent = text;
   lanCopy.hidden = !shown.manage || shown.state !== "on";
   lanOff.hidden = !shown.manage;
   lanStatus.hidden = shown.state === "off";
-  if (!hadFocus || document.activeElement?.checkVisibility()) return;
-  // The focused button went away: the other one, else the drawer's own controls.
-  if (!lanStatus.hidden && !lanOff.hidden) lanOff.focus();
-  else (serverStart.disabled ? serverConfigBtn : serverStart).focus();
+  if (!focused || focused.checkVisibility()) return;
+  // The focused button went away: on to the drawer's own controls.
+  (serverStart.disabled ? serverConfigBtn : serverStart).focus();
 }
 
 /** @param {Lan} next */

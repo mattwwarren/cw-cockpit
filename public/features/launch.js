@@ -8,7 +8,7 @@ import { launchDirOf, relDir } from "../core/workspace.js";
 import { KIND_TMUX } from "../lib/kinds.js";
 import { paneKey } from "../lib/layout.js";
 import { shortCwd } from "../lib/sessions.js";
-import { withAppKeys } from "../lib/shortcuts.js";
+import { withAppKeys, withMainKeys } from "../lib/shortcuts.js";
 import { applyAppearance } from "./appearance.js";
 import { applyKeepAwake } from "./keep-awake.js";
 import { showLauncherMenu } from "./menu.js";
@@ -22,7 +22,7 @@ export async function refreshLaunchers() {
   try {
     state.launchInfo = await getJson("/api/launchers");
     state.launchRoot = state.launchInfo.root.split("/").filter(Boolean).pop() ?? "workspace";
-    state.shortcuts = withAppKeys(state.launchInfo.effectiveBindings);
+    state.shortcuts = withAppKeys(state.launchInfo.effectiveBindings, withMainKeys(state.launchInfo.mainBindings));
     applyAppearance(state.launchInfo.appearance);
     applyKeepAwake(state.launchInfo.keepAwake);
     const warnings = state.launchInfo.warnings;

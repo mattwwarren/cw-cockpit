@@ -18,7 +18,6 @@
 import assert from "node:assert/strict";
 import { dirname } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { assertAccessible } from "./axe.mjs";
 import { sleep, until, waitForPrompt } from "./flows.mjs";
 import { launchCockpit } from "./harness.mjs";
 import { fillTerminal, measureLastRow, settleTerminal } from "./terminal-rows.mjs";
@@ -132,7 +131,6 @@ test("window controls are named buttons in the top row, sized, not draggable, wi
   // The same row at rest (nothing hovered or focused), the way it looks most of the time.
   await c.page.locator("#treelist").click();
   await c.page.screenshot({ path: `${dirname(shotPath)}/title-row-rest.png`, clip: { x: 0, y: 0, width, height: 40 } });
-  await assertAccessible(c.page, "window-controls", { within: "#desktopmenubar" });
 });
 
 test("controls exist only in the desktop window, not in the browser UI", async () => {

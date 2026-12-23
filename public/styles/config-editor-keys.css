@@ -60,7 +60,7 @@
   margin-left: auto; /* stays on the right when it wraps under a long name */
 }
 .ce-key-capture {
-  min-width: 18ch; /* most keys and "Press a key…" fit, so recording does not move the row */
+  min-width: 18ch; /* one width for most keys; a longer one is held while recording (keybinding-row.js) */
   font: var(--font-label) / 1.5 var(--font-mono);
   overflow-wrap: anywhere;
 }

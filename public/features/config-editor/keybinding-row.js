@@ -59,6 +59,16 @@ export function keybindingRow(shortcut, { onCapture, onReset, onUnbind }) {
     paint({ binding, note: noteText, problems, canReset, canUnbind }) {
       const capturing = isCapturing(capture);
       const shown = capturing ? "Press a key…" : binding;
+      // A long binding makes the button wider (or taller) than "Press a key…" does, so it keeps the size it
+      // had when the recording started: see the note on `line` above.
+      if (!capturing) {
+        capture.style.minWidth = "";
+        capture.style.minHeight = "";
+      } else if (!capture.classList.contains("ce-capturing")) {
+        const { width, height } = capture.getBoundingClientRect();
+        capture.style.minWidth = `${width}px`;
+        capture.style.minHeight = `${height}px`;
+      }
       capture.textContent = shown;
       capture.setAttribute("aria-label", `${shown}, change shortcut for ${name}`);
       capture.classList.toggle("ce-capturing", capturing);

@@ -307,7 +307,10 @@ checked, outside the merge gate.
 - **Worked example**: `test/external/preflight.external.mjs` (the Electron package has no install
   script). `colour-scheme.external.mjs` and `debug-switch.external.mjs` are examples that launch
   the cockpit.
-- A weekly job that runs the tier is #123; nothing runs it on a schedule yet.
+- **Schedule**: `.github/workflows/external-tier.yml` runs the tier weekly and on manual dispatch. A
+  failed run opens one issue, or comments on the open one, found by the marker on the first line of
+  its body. A passing run touches nothing, so a person closes the issue. The workflow repeats the
+  install steps of `scripts/ci-local.sh`, so a new runtime need of the tier must be added there too.
 
 ### The e2e harness
 

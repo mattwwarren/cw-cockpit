@@ -66,3 +66,31 @@
   padding: 8px 12px;
   color: var(--muted);
 }
+#lanstatus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-1) var(--space-4) var(--space-3);
+}
+#lanstatus[hidden] {
+  display: none;
+}
+#lanstatus-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#lanstatus button {
+  min-height: var(--control-sm);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+#lanstatus button:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+}

@@ -18,6 +18,7 @@ const SHA = "0123456789abcdef";
  * A fake `gh`: records each argv; `list` prints `issues` (a string is printed as it is).
  * The list shape, `[{"number": <integer>, "body": <string>}]`, is what `gh` 2.108.0 printed for
  * `issue list --json number,body` against a real repository on 2026-12-23; the values are made up.
+ * @param {object[] | string} [issues]
  */
 function fakeGh(issues = [], failOn = "") {
   const calls = [];
@@ -82,11 +83,13 @@ test("a passing run never calls gh", () => {
 });
 
 test("a list that fails or cannot be read creates and comments nothing", () => {
-  for (const [issues, failOn, message] of [
+  /** @type {[issues: object[] | string, failOn: string, message: RegExp][]} */
+  const cases = [
     [[], "list", /gh list broke/],
     ["not json", "", /JSON/],
     ['{"number": 1}', "", /not an array/],
-  ]) {
+  ];
+  for (const [issues, failOn, message] of cases) {
     const { calls, gh } = fakeGh(issues, failOn);
     assert.throws(() => report(gh), message);
     assert.deepEqual(verbs(calls), ["issue list"]);
@@ -186,8 +189,8 @@ test("workflow: scheduled and manual, least privilege, and reports the job statu
     "issues: write",
     "contents: read",
     "pnpm test:external",
-    "JOB_STATUS: ${{ job.status }}",
-    "if: ${{ !cancelled() }}",
+    `JOB_STATUS: \${{ job.status }}`,
+    `if: \${{ !cancelled() }}`,
     "node scripts/report-external-tier.mjs",
   ])
     assert.ok(text.includes(needed), `external-tier.yml is missing ${needed}`);

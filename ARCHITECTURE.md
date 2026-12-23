@@ -91,6 +91,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `sessions.js`: status vocabulary, ranking, ticket views over `claude agents` rows.
   - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
+    `keybindings.js`: the effective shortcuts once the operator's overrides are applied, and the one
+    set of rules for what an override may be. `shortcut-ids.js`: the list of shortcut ids, generated.
   - `resume.js`: the words on an ended terminal's banner and the `ended` entry check.
   - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered,
     drained on open; once it refused input it refuses until drained or cleared, so a gapped stream is never replayed).
@@ -204,7 +206,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   one e2e flow in `test/e2e/<name>.e2e.mjs`.
 - **A key binding**: `public/lib/shortcuts.js` only: add one `SHORTCUTS` entry
   (`id`, `label`, `menu`, `keys: {linux, mac}`, `scope`; optional `alternates` are extra
-  bindings for the same action, never shown, e.g. Ctrl++ and the numpad for zoom). The menu, both dispatch
+  bindings for the same action, never shown, e.g. Ctrl++ and the numpad for zoom), then run
+  `node scripts/generate-shortcut-ids.mjs` (a test fails until you do). The menu, both dispatch
   paths, the terminal pass-through and the Help text are generated from it, and its
   unit test rejects duplicates and shadowed terminal keys (`violatesProtectedKeys`).
   There are **two dispatch paths, one registry** (D-14): `scope:"main"` entries (quit,

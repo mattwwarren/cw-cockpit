@@ -4,7 +4,8 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { MAX_CONFIG_BYTES } from "./config-editor.mjs";
-import { resolveKeybindings } from "./public/lib/keybindings.js";
+import { keysById, resolveKeybindings } from "./public/lib/keybindings.js";
+import { withAppKeys } from "./public/lib/shortcuts.js";
 
 /** @typedef {import("./public/lib/shortcuts.js").Shortcut} Shortcut */
 
@@ -25,4 +26,13 @@ export async function readKeybindings(configPath) {
   }
   const { shortcuts, problems } = resolveKeybindings(block);
   return { shortcuts, problems: problems.map((p) => p.message) };
+}
+
+/**
+ * The shortcuts as they act right now: app-scope keys from the config file, main-scope keys from the
+ * registry (withAppKeys says why). The page builds the same table from `effectiveBindings`.
+ * @param {string} configPath
+ */
+export async function readLiveShortcuts(configPath) {
+  return withAppKeys(keysById((await readKeybindings(configPath)).shortcuts));
 }

@@ -8,6 +8,7 @@ import {
   SHORTCUTS,
   shortcutHelpText,
   violatesProtectedKeys,
+  withAppKeys,
 } from "../public/lib/shortcuts.js";
 
 const key = (name, mods = {}) => ({
@@ -261,4 +262,63 @@ test("Open file leaves Ctrl+O to terminal programs", () => {
   assert.equal(matchShortcut(key("o", { ctrlKey: true }), "linux")?.id, undefined);
   assert.equal(matchShortcut(key("o", { ctrlKey: true, altKey: true }), "linux")?.id, "open-file");
   assert.equal(matchShortcut(key("o", { metaKey: true }), "mac")?.id, "open-file");
+});
+
+const both = (keys) => ({ linux: keys, mac: keys });
+/** The Help line that starts with `label`, or undefined. */
+const helpLine = (label, bindings) =>
+  shortcutHelpText("linux", withAppKeys(bindings))
+    .split("\n")
+    .find((line) => line.startsWith(`${label} — `));
+
+test("matchShortcut matches the list it is given: the new key, not the default it replaced", () => {
+  const live = withAppKeys({ "next-tab": both("Control+Alt+K"), "toggle-servers": both("") });
+  assert.equal(matchShortcut(key("k", { ctrlKey: true, altKey: true }), "linux", live)?.id, "next-tab");
+  assert.equal(matchShortcut(key("Tab", { ctrlKey: true }), "linux", live), null);
+  assert.equal(matchShortcut(key("J", { ctrlKey: true, shiftKey: true }), "linux", live), null, "unbound");
+  assert.equal(matchShortcut(key("PageDown", { ctrlKey: true }), "linux", live)?.id, "next-tab-alt");
+  // Without a list it is still the registry.
+  assert.equal(matchShortcut(key("Tab", { ctrlKey: true }), "linux")?.id, "next-tab");
+  assert.equal(matchShortcut(key("k", { ctrlKey: true, altKey: true }), "linux"), null);
+});
+
+test("withAppKeys replaces app-scope keys only", () => {
+  const live = withAppKeys({ "new-note": both("Control+Alt+K"), quit: both("Control+Alt+J") });
+  const changed = live.filter((s, i) => s.keys !== SHORTCUTS[i]?.keys);
+  assert.deepEqual(changed, [{ ...byId("new-note"), keys: both("Control+Alt+K") }]);
+  assert.deepEqual(withAppKeys(undefined), SHORTCUTS);
+  assert.deepEqual(withAppKeys({}), SHORTCUTS);
+});
+
+test("no app-scope shortcut has alternates, so replacing its keys replaces every binding it has", () => {
+  assert.deepEqual(
+    SHORTCUTS.filter((s) => s.scope === "app" && s.alternates).map((s) => s.id),
+    [],
+  );
+});
+
+test("Help shows a rebound key and has no line for an unbound shortcut", () => {
+  const bindings = { "new-note": both("Control+Alt+K"), "toggle-servers": both(""), "goto-last-tab": both("") };
+  assert.equal(helpLine("New Scratch Note", bindings), "New Scratch Note — Ctrl+Alt+K");
+  assert.equal(helpLine("Toggle Servers", bindings), undefined);
+  assert.equal(helpLine("Go to Last Tab", bindings), undefined);
+  assert.equal(shortcutHelpText("linux", withAppKeys({})), shortcutHelpText("linux"));
+});
+
+test("Help keeps the line of an unbound shortcut whose alias is still bound", () => {
+  assert.equal(helpLine("Next Tab", { "next-tab": both("") }), "Next Tab — Ctrl+PageDown");
+  const first = helpLine("Go to Tab 1…8", { "goto-tab-1": both("") });
+  assert.equal(first, "Go to Tab 1…8 — Ctrl+2, Ctrl+3, Ctrl+4, Ctrl+5, Ctrl+6, Ctrl+7, Ctrl+8");
+});
+
+test("Help abbreviates the go-to-tab run only while every key in it is the default", () => {
+  assert.equal(helpLine("Go to Tab 1…8", {}), "Go to Tab 1…8 — Ctrl+1…Ctrl+8");
+  assert.equal(
+    helpLine("Go to Tab 1…8", { "goto-tab-3": both("Control+Alt+K") }),
+    "Go to Tab 1…8 — Ctrl+1, Ctrl+2, Ctrl+Alt+K, Ctrl+4, Ctrl+5, Ctrl+6, Ctrl+7, Ctrl+8",
+  );
+  assert.equal(
+    helpLine("Go to Tab 1…8", { "goto-tab-3": both("") }),
+    "Go to Tab 1…8 — Ctrl+1, Ctrl+2, Ctrl+4, Ctrl+5, Ctrl+6, Ctrl+7, Ctrl+8",
+  );
 });

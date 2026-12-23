@@ -34,7 +34,7 @@ import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs";
 import { appearanceProblems } from "./public/lib/appearance.js";
 import { settingFields, settingProblems } from "./public/lib/config-schema.js";
-import { resolveKeybindings } from "./public/lib/keybindings.js";
+import { keysById, resolveKeybindings } from "./public/lib/keybindings.js";
 import { notesDirProblems } from "./public/lib/notes.js";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
@@ -158,7 +158,7 @@ function effectiveBindings(text) {
     // not JSON: no overrides
   }
   const { shortcuts } = resolveKeybindings(isJsonObject(config) ? config.keybindings : undefined);
-  return Object.fromEntries(shortcuts.map((s) => [s.id, s.keys]));
+  return keysById(shortcuts);
 }
 
 /**

@@ -2,7 +2,7 @@
 
 - **Ticket:** #118 (RFC 0002, X1)
 - **Audited commit:** `0135ae99a91ae368a5ecf0369896d31dd55a6b8e`
-- **Status:** awaiting operator review (blocks X4, #121)
+- **Status:** reviewed and approved 2026-12-22, applied by #121 (see "X4 outcome" at the end)
 - **Scope:** 167 test files, 151 distinct axe scan variants at 128 call sites. This document changes no test; X4 carries out the reviewed verdicts.
 - **Method:** every file was read in full and classified per title. The audit is a reading of the source: no test was run for it.
 
@@ -619,3 +619,54 @@ These carry no verdict. X4 and later moves must keep them reachable from the fil
 - `test/e2e/terminal-keys.mjs`: terminal focus and key helpers
 - `test/e2e/terminal-rows.mjs`: terminal readiness and last-row measurement
 - `test/e2e/x-input.mjs`: real X11 mouse input
+
+## X4 outcome
+
+Applied by #121. The rows and line numbers above are left as audited: they describe `0135ae99`.
+
+### Verdicts
+
+- **keep (163 files):** no change; none was deleted or renamed.
+- **split `test/preflight.test.mjs`:** already applied by X3 (`61945ce`).
+- **split `test/e2e/a11y.e2e.mjs` and `a11y-dark.e2e.mjs`:** `5eba02e`. The title is now in `test/external/colour-scheme.external.mjs`.
+- **split `test/e2e/debug-switch.e2e.mjs`:** `fabec17`. Both titles are now in `test/external/debug-switch.external.mjs`; the address test first checks that loopback answers.
+- **dup `board-replay-canvas` and `board-crowded-canvas`:** `a4310ab`.
+- **dup `menu-bar-at-rest`:** `35c7f45`.
+- **delete, divide:** none.
+- **Near-duplicates (operator point 5) and weak or misnamed tests (point 4):** unchanged.
+
+**Dark-mode assertion:** the sweep's `before` in `test/e2e/a11y-kit.mjs` asserts that the scheme it names is applied, in both schemes.
+
+### Drift since the audit
+
+- The preflight demote was already applied.
+- The loopback switch the audit cites at `main.mjs:42` is now at `main.mjs:43`.
+- The suite grew from 167 files (103 unit, 64 e2e) to 180 (110 unit, 70 e2e). The new files have no verdict and are all treated as **keep**:
+  - unit: `e2e-budget`, `external-tier`, `keybindings-config`, `keybindings`, `server-upgrade.integration`, `shortcut-ids`, `tmux-list`;
+  - e2e: `config-editor-errors`, `config-editor-keybindings`, `display`, `missing-tools`, `rebind`, `theme-surfaces`.
+- New titles inside audited keep files (`config-editor-state`, `main-actions`, `package`, `shortcuts`, `config-editor-exit`, `terminal-renderer`) are kept too.
+- `test/launchers-api-stub.mjs` is a new support file.
+- New axe scans were not assessed for duplication and are unchanged: `config-editor-errors.e2e.mjs`, `config-editor-keybindings.e2e.mjs`, `missing-tools.e2e.mjs` (three), and the narrowed scope of one scan in `config-editor-actions.e2e.mjs`.
+
+### Counts and time
+
+Measured in one gate container, before at `2f5db46` and after at `35c7f45`. Load is the 1-minute average.
+
+- **Unit, before and after:** 1124 tests, 1120 pass, 0 fail, 4 skipped.
+- **E2E:** 293 before, 289 after; all pass, none skipped.
+- **External:** 1 before, 5 after; all pass.
+- **X2 total, recorded:** 2,009,063 ms.
+- **X2 total, before:** 1,914,035 ms (load 8.5 at start, peak sample 30.4).
+- **X2 total, after:** 1,956,702 ms (load 4.2 at start, peak sample 22.9).
+- An earlier "before" run took 2,061,010 ms (load 21.7 at start, peak sample 54.5). It was repeated because the run left an untracked pnpm store in the worktree.
+
+**Budget:** lowered to 1,956,702 ms, because the after total is below the recorded one. The difference is run-to-run variance more than X4: the unchanged tree measured 1,914,035 ms in the same container.
+
+### Axe scans
+
+The run-time list of scans (file, label, scope, scheme, motion, pointer, size) went from 165 to 161. Four scans left and none was added:
+
+- `chrome.e2e.mjs`: `window-controls`
+- `board-render.e2e.mjs`: `board-render-egg-wear`
+- `board-render.e2e.mjs`: `board-render-crowded-finalize-right`
+- `board-render.e2e.mjs`: `board-render-crowded-finalize-dense`

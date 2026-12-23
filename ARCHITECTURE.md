@@ -299,12 +299,14 @@ checked, outside the merge gate.
 - **Where and what name**: `test/external/<name>.external.mjs`, directly in that folder, so neither
   the unit nor the e2e glob can match it. Helpers only external tests use may sit beside it under
   other names.
-- **Run**: `pnpm test:external`. The files run one at a time, since some will launch Electron.
+- **Run**: `pnpm test:external`. The files run one at a time, since some launch Electron. Those need
+  what the e2e suite needs: Xvfb, a window manager, `xprop` and the Electron binary.
 - **Gate-only kit, which the tier must not import, directly or through other modules**:
   `*.test.mjs`, `*.e2e.mjs`, `test/e2e/a11y-kit.mjs`, `test/e2e/axe.mjs` and `scripts/**`. The launch
   kit (`harness.mjs`, `flows.mjs`, `display.mjs`, `temp-home.mjs`, `terminal-keys.mjs`) is allowed.
 - **Worked example**: `test/external/preflight.external.mjs` (the Electron package has no install
-  script).
+  script). `colour-scheme.external.mjs` and `debug-switch.external.mjs` are examples that launch
+  the cockpit.
 - A weekly job that runs the tier is #123; nothing runs it on a schedule yet.
 
 ### The e2e harness

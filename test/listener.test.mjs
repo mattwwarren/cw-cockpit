@@ -137,15 +137,21 @@ test("a connection reset while its upgrade is being verified does not take the s
   const verifying = new Promise((resolve) => {
     asked = () => resolve(undefined);
   });
+  /** @type {(agents: unknown) => void} */
+  let answer = () => {};
   const { get, upgrade } = await served(t, {
     listAgents: () => {
       asked();
-      return new Promise(() => {});
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
     },
   });
   const parked = upgrade(`kind=claude&id=${CLAUDE_ID}&${PTY_IDENTITY_QUERY_KEY}=${FULL_ID}`);
   await verifying;
   parked.socket.resetAndDestroy();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  answer([]); // refused: the answer is written to a connection that is gone
+  await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal((await get(`/?t=${TOKEN}`)).status, 200);
 });

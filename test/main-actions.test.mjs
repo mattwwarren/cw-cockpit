@@ -4,8 +4,11 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { createMainActions } from "../main-actions.mjs";
+import { withAppKeys } from "../public/lib/shortcuts.js";
 
-function setup() {
+/** @param {{ helpShortcuts?: () => Promise<import("../public/lib/shortcuts.js").Shortcut[]> }} [deps] */
+function setup(deps = {}) {
+  const dialog = { showMessageBox: mock.fn(async (/** @type {unknown[]} */ ..._args) => ({ response: 0 })) };
   const app = { quit: mock.fn(), relaunch: mock.fn() };
   const contents = {
     reload: mock.fn(),
@@ -19,10 +22,11 @@ function setup() {
   const actions = createMainActions({
     app: /** @type {never} */ (app),
     win: /** @type {never} */ (win),
-    dialog: /** @type {never} */ ({}),
+    dialog: /** @type {never} */ (dialog),
     guarded: (proceed) => void held.push(proceed),
+    ...deps,
   });
-  return { actions, app, contents, win, held };
+  return { actions, app, contents, win, held, dialog };
 }
 
 test("a main-scope registry id runs", () => {
@@ -87,4 +91,26 @@ test("restart uses the relaunch it is given (main.mjs carries the debug switch a
   assert.equal(relaunch.mock.callCount(), 1);
   assert.equal(app.relaunch.mock.callCount(), 0, "the given relaunch replaces app.relaunch");
   assert.equal(app.quit.mock.callCount(), 1);
+});
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("Help shows the shortcuts it is given when it opens, not the registry defaults", async () => {
+  const keys = { linux: "Control+Alt+K", mac: "Control+Alt+K" };
+  const { actions, win, dialog } = setup({ helpShortcuts: async () => withAppKeys({ "new-note": keys }) });
+  assert.equal(actions.run("show-shortcuts"), true);
+  await settled();
+  assert.equal(dialog.showMessageBox.mock.callCount(), 1);
+  const [parent, options] = /** @type {any[]} */ (dialog.showMessageBox.mock.calls.flatMap((call) => call.arguments));
+  assert.equal(parent, win);
+  assert.match(options.detail, /^New Scratch Note — Ctrl\+(Alt|Option)\+K$/m);
+  assert.match(options.detail, /^Quit — (Ctrl|Cmd)\+Q$/m);
+});
+
+test("Help does not open on a window that closed while the shortcuts were being read", async () => {
+  const { actions, win, dialog } = setup();
+  assert.equal(actions.run("show-shortcuts"), true);
+  win.destroyed = true;
+  await settled();
+  assert.equal(dialog.showMessageBox.mock.callCount(), 0);
 });

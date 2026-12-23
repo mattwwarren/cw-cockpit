@@ -304,12 +304,20 @@ names the step. What each step protects:
   (`scripts/e2e-timing-reporter.mjs`): wall time and app launches per file, the ten slowest files and the run's
   total. The same numbers go to `test-results/e2e-timing.json`.
 - `e2e time budget`: compares that total with the budget in `scripts/e2e-budget.json` plus its tolerance (`total_ms`
-  is a measured run with no margin, `tolerance_pct` the allowance for noise). Report only: over it warns (#125).
+  is a measured run with no margin, `tolerance_pct` the allowance for noise). Report only: over it warns (kept
+  report-only in #125).
   - **Entries** are per kind of machine and record where they were measured: `local`, and optionally `actions`, used
     when `GITHUB_ACTIONS=true` (if absent, `local`). Only a run at its concurrency is judged; no scaling to core count.
   - **Both numbers only shrink.** Time for a new e2e flow is paid from the tolerance; never raise either number. Work
     that makes the suite faster lowers the budget and may lower the tolerance. **Bad input is never a pass**: a failed
     or partial run, no run-level `test:summary` event or a bad budget exits 2. Supported Node: `>=22.12` (`engines`).
+
+**The Actions job** (`.github/workflows/ci.yml`) runs the same script. Its `timeout-minutes` is 45: 1.5 times the
+whole gate on 2 emulated CPUs and 8 GB (26.9 min, on a busy host) plus 3 min assumed for setup, rounded up to
+5 min. No live run has confirmed it. If the gate slows, measure again and change the figure in
+`test/ci-workflow.test.mjs` with the workflow. The job caches the Electron zip (pnpm and uv are cached by their
+setup actions) and prints `test-results/e2e-timing.json` after the gate. The budget has no `actions` entry yet:
+add one only from a real run, because it can never be raised or removed.
 
 ### The external tier
 

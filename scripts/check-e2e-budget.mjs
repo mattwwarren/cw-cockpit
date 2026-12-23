@@ -1,6 +1,6 @@
 // Gate step: compares the e2e run that just finished with the time budget in scripts/e2e-budget.json (a
 // measured total plus a tolerance). Report only, by operator decision (#122): a run over the limit warns
-// and exits 0, and #125 may turn enforcement on. A run at another concurrency than the budget's is not
+// and exits 0, kept report-only in #125. A run at another concurrency than the budget's is not
 // judged. Bad input is never a pass: a run that failed, was partial or has no total, or a malformed
 // budget, exits 2. check-ratchets.mjs stops the budget itself from being raised.
 import { readdirSync, readFileSync } from "node:fs";

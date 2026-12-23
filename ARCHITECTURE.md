@@ -58,7 +58,8 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     `desktop-theme.mjs` (the page's theme choice -> `nativeTheme.themeSource`, plus the Linux
     `gsettings` fallback for a desktop Electron cannot see is dark; injectable runner),
     `desktop-power.mjs` (the page's keep-awake decision -> one power-save blocker, released when
-    the page goes away), `exit-guard.mjs` (quit, restart and every window close first ask the page about unsaved
+    the page goes away), `desktop-capture.mjs` (whether the page is recording a shortcut: main's key handler and the
+    menu's accelerators stand aside, until the recording ends or the page goes away), `exit-guard.mjs` (quit, restart and every window close first ask the page about unsaved
     config-editor changes, with a timeout so a wedged page cannot stop Ctrl+Q) and
     `desktop-preload.cjs` (the `window.CockpitDesktop` bridge).
     `main-actions.mjs` and `desktop-menu.mjs` import `public/lib/shortcuts.js`, so
@@ -96,7 +97,9 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
     `keybindings.js`: the effective shortcuts once the operator's overrides are applied, and the one
-    set of rules for what an override may be. `shortcut-ids.js`: the list of shortcut ids, generated
+    set of rules for what an override may be. For the editor: `key-capture.js` (what a key press means while
+    recording), `keybinding-edit.js` (changes to the block, one platform at a time), `keybinding-rows.js` (names,
+    labels and problems per row, and which app shortcuts wait for a restart). `shortcut-ids.js`: the list of shortcut ids, generated
     (the generator also writes the same list into `config.schema.json`, as the ids `keybindings` allows).
   - `resume.js`: the words on an ended terminal's banner and the `ended` entry check.
   - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered,
@@ -184,7 +187,9 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   selection, validation verdict; no DOM or network); `sync.js` talks to `/api/config` and
   `/api/server-config`; `list.js` and `detail.js` draw the two sides; `general.js` draws the General form
   from the schema (a text input or select per setting, the Advanced group, the few named custom widgets);
-  `keybindings-table.js` is the custom widget for `keybindings`: a read-only list of the keys in the saved file;
+  `keybindings-table.js` is the custom widget for `keybindings`, painted from the document: `keybinding-row.js` is one
+  shortcut's row, `key-capture.js` records a key on its button (one recording at a time; while it runs `state.capturing`
+  makes `keyboard.js` stand aside and `setCaptureActive` does the same in main);
   `env-mark.js` is the "$" marker and its tooltip for a setting an environment variable overrides;
   `fields.js` holds the shared form pieces (buttons, labelled fields with errors, the Advanced disclosure,
   environment rows). `lib/config-schema.js` reads the schema into fields (`settingsLayout`, `settingFields`)
@@ -193,13 +198,13 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   declared hand-written (`CUSTOM_EDITORS`, collections), when the server source reads a `COCKPIT_*` name
   that is neither an `x-env` nor on the explicit env-only list, and when a setting is not validated. The
   pure parts live in `lib/config-doc.js` (read, write and edit the document), `lib/config-problems.js`
-  (place the server's problem strings on fields) and `lib/command-line.js` (argument tokenization and
-  the "Will run:" quoting).
+  (place the server's problem strings on fields, and check environment rows and keybindings as they are edited)
+  and `lib/command-line.js` (argument tokenization and the "Will run:" quoting).
 - `public/styles/`: `tokens.css` (the only home of raw values), `base.css`, then one
   file per component (`tabs.css`, `panes.css`, `sidebar.css`, `tree.css`, `menu.css`,
   `menubar.css`, `servers.css`, `keys.css`, `move.css` (the drag drop mark), `responsive.css`, and `controls.css`: the shared glyph button
-  `.iconbtn` (+ `-close`, `-boxed`), the shared `.menu`; `base.css` has `.sr-only`; the config editor has three, split to
-  stay under 400 lines: `config-editor.css` (frame, header, footer), `-list.css`, `-form.css`).
+  `.iconbtn` (+ `-close`, `-boxed`), the shared `.menu`; `base.css` has `.sr-only`; the config editor has four, split to
+  stay under 400 lines: `config-editor.css` (frame, header, footer), `-list.css`, `-form.css`, `-keys.css`).
   A new CSS file needs a `<link>` in `index.html`.
 
 ## Where new code goes
@@ -223,7 +228,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   `BINDINGS_LOADED_EVENT`. The Help dialog in main reads the file through `readLiveShortcuts`
   (`keybindings-config.mjs`) each time it opens. Main's own dispatch, the native menus and `mainBindings` all use
   `startupKeybindings`, one memoised read shared by main and its in-process server, so they cannot disagree; it
-  logs one warning for what it refused. Main-scope changes therefore need a restart, not a page -> main channel.
+  logs one warning for what it refused. Main-scope changes therefore need a restart, not a page -> main channel
+  (the one message about shortcuts, `cockpit:capture-active`, carries no keys).
   There are **two dispatch paths, one registry** (D-14): `scope:"main"` entries (quit,
   restart, zoom, reload, devtools, edit commands) run in the Electron main process from
   `before-input-event` via `main-actions.mjs`, so they work even if the page is wedged;

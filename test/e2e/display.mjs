@@ -7,7 +7,7 @@ import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
 
 const LOG_TAIL_LINES = 40;
-const WM_READY_TIMEOUT_MS = 10_000;
+const STARTUP_TIMEOUT_MS = 30_000; // each of the X server and the window manager; files start in parallel
 const NO_XVFB = "e2e needs Xvfb: install xorg-x11-server-Xvfb (Fedora/openSUSE) or xvfb (Debian/Ubuntu)";
 const NO_WM = "e2e needs a window manager: install icewm (or openbox)";
 
@@ -86,7 +86,8 @@ export async function startXvfb(size) {
   const fdStream = /** @type {import("node:stream").Readable} */ (child.stdio[3]);
   const display = await new Promise((resolve, reject) => {
     let text = "";
-    const timer = setTimeout(() => reject(new Error(`Xvfb did not report a display in 10s\n${tail()}`)), 10_000);
+    const late = () => reject(new Error(`Xvfb did not report a display in ${STARTUP_TIMEOUT_MS / 1000}s\n${tail()}`));
+    const timer = setTimeout(late, STARTUP_TIMEOUT_MS);
     fdStream.on("data", (chunk) => {
       text += chunk.toString();
       if (text.includes("\n")) {
@@ -123,7 +124,7 @@ export async function startWindowManager(/** @type {NodeJS.ProcessEnv} */ env) {
     if (child.exitCode !== null) throw died();
     return { child, name: wm };
   }
-  const deadline = Date.now() + WM_READY_TIMEOUT_MS;
+  const deadline = Date.now() + STARTUP_TIMEOUT_MS;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw died();
     const probe = spawnSync("xprop", ["-root", "_NET_SUPPORTING_WM_CHECK"], { env, encoding: "utf8" });
@@ -131,6 +132,6 @@ export async function startWindowManager(/** @type {NodeJS.ProcessEnv} */ env) {
     await sleep(100);
   }
   throw new Error(
-    `${wm} did not become the window manager of ${env.DISPLAY} in ${WM_READY_TIMEOUT_MS / 1000}s\n${tail()}`,
+    `${wm} did not become the window manager of ${env.DISPLAY} in ${STARTUP_TIMEOUT_MS / 1000}s\n${tail()}`,
   );
 }

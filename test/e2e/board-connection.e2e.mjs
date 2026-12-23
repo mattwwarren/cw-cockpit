@@ -2,7 +2,7 @@
 // keyboard or touch reattach checks the same immutable full identity before any bridge starts.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -84,7 +84,6 @@ test("board pane recovers from pre-open identity rejection using its original UU
   const attachLog = join(root, "attach.log");
   const bridgeLog = join(root, "bridge.log");
   const python = execFileSync("which", ["python3"], { encoding: "utf8" }).trim();
-  mkdirSync(root, { recursive: true });
   writeFileSync(
     agentsFile,
     JSON.stringify([{ ...navigationAgents("11111111")[0], sessionId: "33333333-3333-4333-8333-333333333333" }]),
@@ -133,6 +132,7 @@ exec '${python}' "$@"
         return state.panes.get("11111111")?.ws?.readyState === WebSocket.OPEN;
       }),
     );
+    await until("the bridge to log its start", () => existsSync(bridgeLog) && readFileSync(bridgeLog, "utf8") !== "");
     assert.equal(
       readFileSync(bridgeLog, "utf8").trim(),
       "bridge",

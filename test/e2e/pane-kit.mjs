@@ -155,7 +155,14 @@ export async function tabKeys(c) {
 async function split(c, direction) {
   const before = await paneCount(c);
   await c.page.locator(`.tabview.active .pane.focused .splitbtn[aria-label='split ${direction}']`).click();
-  await until("the new pane", async () => (await paneCount(c)) === before + 1);
+  let now = before;
+  await until(
+    () => `the new pane (E2E-SPLIT-TIMEOUT: ${before} panes before the split, ${now} now)`,
+    async () => {
+      now = await paneCount(c);
+      return now === before + 1;
+    },
+  );
   await waitForPrompt(c);
 }
 

@@ -16,11 +16,14 @@ export function sessionOf(c) {
   return `=${names[0]}:`;
 }
 
-/** Polls until `check` returns a truthy value (or throws on timeout with `what`). */
+/**
+ * Polls until `check` returns a truthy value (or throws on timeout with `what`). The default allows for
+ * a busy machine: files run in parallel. A wait whose length is the assertion passes its own `ms`.
+ */
 export async function until(
   /** @type {string | (() => string)} */ what,
   /** @type {() => unknown | Promise<unknown>} */ check,
-  ms = 10_000,
+  ms = 30_000,
 ) {
   const deadline = Date.now() + ms;
   for (;;) {

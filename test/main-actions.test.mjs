@@ -4,9 +4,12 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { createMainActions } from "../main-actions.mjs";
+import { resolveKeybindings } from "../public/lib/keybindings.js";
 import { shortcutHelpText, withAppKeys } from "../public/lib/shortcuts.js";
 
-/** @param {{ helpShortcuts?: () => Promise<import("../public/lib/shortcuts.js").Shortcut[]> }} [deps] */
+/** @typedef {import("../public/lib/shortcuts.js").Shortcut} Shortcut */
+
+/** @param {{ shortcuts?: Shortcut[], helpShortcuts?: () => Promise<Shortcut[]> }} [deps] */
 function setup(deps = {}) {
   const dialog = { showMessageBox: mock.fn(async (/** @type {unknown[]} */ ..._args) => ({ response: 0 })) };
   const app = { quit: mock.fn(), relaunch: mock.fn() };
@@ -121,4 +124,65 @@ test("Help does not open on a window that closed while the shortcuts were being 
   win.destroyed = true;
   await settled();
   assert.equal(dialog.showMessageBox.mock.callCount(), 0);
+});
+
+/** The shortcuts of a config whose `keybindings` give each id this key on every platform (null: none). */
+const startedWith = (/** @type {Record<string, string | null>} */ keys) =>
+  resolveKeybindings(Object.fromEntries(Object.entries(keys).map(([id, key]) => [id, key && { linux: key, mac: key }])))
+    .shortcuts;
+
+/** Presses a chord on before-input-event; returns whether main consumed it. */
+function press(/** @type {ReturnType<typeof setup>["actions"]} */ actions, /** @type {string} */ chord) {
+  const parts = chord.split("+");
+  const event = { preventDefault: mock.fn() };
+  const input = {
+    type: "keyDown",
+    key: parts.pop(),
+    code: "",
+    control: parts.includes("Control"),
+    meta: parts.includes("Command"),
+    alt: parts.includes("Alt"),
+    shift: parts.includes("Shift"),
+    isAutoRepeat: false,
+  };
+  actions.handleInput(/** @type {never} */ (event), /** @type {never} */ (input));
+  return event.preventDefault.mock.callCount() === 1;
+}
+const MOD = process.platform === "darwin" ? "Command" : "Control";
+
+test("a rebound main shortcut runs on its new key; the default key is left to the page", () => {
+  const { actions, held } = setup({ shortcuts: startedWith({ quit: "Control+Alt+J" }) });
+  assert.equal(press(actions, `${MOD}+q`), false);
+  assert.equal(held.length, 0);
+  assert.equal(press(actions, "Control+Alt+j"), true);
+  assert.equal(held.length, 1, "quit asked the exit guard");
+});
+
+test("a rebound zoom-in loses its alternates too", () => {
+  const { actions, contents } = setup({ shortcuts: startedWith({ "zoom-in": "Control+Alt+K" }) });
+  for (const chord of [`${MOD}+=`, `${MOD}+Shift+=`]) assert.equal(press(actions, chord), false, chord);
+  assert.equal(press(actions, "Control+Alt+k"), true);
+  assert.equal(contents.setZoomLevel.mock.callCount(), 1);
+});
+
+test("an unbound main shortcut leaves its key to the page and still runs from the menu", () => {
+  const { actions, held } = setup({ shortcuts: startedWith({ quit: null }) });
+  assert.equal(press(actions, `${MOD}+q`), false);
+  assert.equal(actions.run("quit"), true);
+  assert.equal(held.length, 1);
+});
+
+test("without shortcuts main runs the registry's keys", () => {
+  const { actions, held } = setup();
+  assert.equal(press(actions, `${MOD}+q`), true);
+  assert.equal(held.length, 1);
+});
+
+test("Help shows the shortcuts main started with when nothing reads newer ones", async () => {
+  const shortcuts = startedWith({ quit: "Control+Alt+J" });
+  const { actions, dialog } = setup({ shortcuts });
+  actions.run("show-shortcuts");
+  await settled();
+  const [, options] = /** @type {any[]} */ (dialog.showMessageBox.mock.calls.flatMap((call) => call.arguments));
+  assert.equal(options.detail, shortcutHelpText(process.platform, shortcuts));
 });

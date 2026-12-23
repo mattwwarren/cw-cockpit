@@ -15,7 +15,7 @@ import { registerDesktopPower } from "./desktop-power.mjs";
 import { registerDesktopTheme } from "./desktop-theme.mjs";
 import { createExitGuard } from "./exit-guard.mjs";
 import { isOwnOrigin, isWebUrl, onFromPage } from "./ipc.mjs";
-import { readLiveShortcuts } from "./keybindings-config.mjs";
+import { readLiveShortcuts, startupKeybindings } from "./keybindings-config.mjs";
 import { createMainActions } from "./main-actions.mjs";
 import { parseDebugPort, parsePreferredPort, pickPort } from "./ports.mjs";
 import { DESKTOP_ACTION_EVENT } from "./public/lib/events.js";
@@ -61,6 +61,8 @@ async function main() {
   process.env.COCKPIT_HOST = "127.0.0.1";
   process.env.COCKPIT_TOKEN = token;
   const { CONFIG_PATH } = await import("./server.mjs"); // reads the env above at import time
+  // Main's own shortcuts and the native menu keep these until a restart; the server tells the page.
+  const { shortcuts } = await startupKeybindings(CONFIG_PATH);
 
   const origin = `http://127.0.0.1:${port}`;
   // No native title bar and no native window buttons: the page draws its own one-row title bar
@@ -101,12 +103,14 @@ async function main() {
       if (debug.port !== null) process.env.COCKPIT_REMOTE_DEBUG_PORT = String(debug.port);
       app.relaunch();
     },
+    shortcuts,
     helpShortcuts: () => readLiveShortcuts(CONFIG_PATH),
   });
   // Keys: main-scope shortcuts are consumed here, before the page (or a terminal) sees them.
   win.webContents.on("before-input-event", mainActions.handleInput);
   // Clicks: main-scope ids run here; app-scope ids go to the page's dispatcher.
   const menuTemplate = desktopMenu({
+    shortcuts,
     action: (id) => {
       if (win.isDestroyed() || mainActions.run(id)) return;
       void win.webContents

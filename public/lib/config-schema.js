@@ -39,6 +39,7 @@ export const ROOT_PATH = "root";
 /** The hand-written widgets a schema may name with `x-editor`, and why each one is not generic. */
 export const CUSTOM_EDITORS = {
   "launcher-default": "chooses among the launchers being edited, so it needs the item list",
+  "keybindings-table": "one row per shortcut from the registry, not one field per schema property",
 };
 
 const SCALARS = ["string", "integer", "number", "boolean"];

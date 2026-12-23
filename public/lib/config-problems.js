@@ -65,6 +65,11 @@ export function placeProblems(problems, doc, modeName, paths = []) {
   const itemRef = new RegExp(`^${collection}\\[(\\d+)\\](.*)$`, "s");
   const result = noProblems();
   for (const problem of problems) {
+    // Kept word for word: the message starts with the shortcut's path (`keybindings.<id>.<platform>: ...`).
+    if (/^keybindings[.:]/.test(problem)) {
+      put(result.general, "keybindings", problem);
+      continue;
+    }
     const ref = itemRef.exec(problem);
     const item = ref ? doc.items[Number(ref[1])] : undefined;
     if (ref && item) {

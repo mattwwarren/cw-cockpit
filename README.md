@@ -386,7 +386,8 @@ runtime ignores unknown keys, so a typo like `"lauchers"` would otherwise silent
 preset. Save is atomic and writes
 mode 0600 (env values can be sensitive). It keeps `config.json.bak` (the previous version) and
 `config.json.orig` (the first version it ever overwrote, never touched again, so a hand-written
-config survives any number of edits), both 0600. A config that is a symlink (say, into a
+config survives any number of edits), both 0600. Save writes the whole file as the editor loaded it, so
+close the editor before you edit `config.json` by hand: a change made while it is open is overwritten. A config that is a symlink (say, into a
 dotfiles repo) is written through to the real file instead of being replaced by a copy.
 **The backups then sit beside the real file**, and env values (profile names, possibly keys) are
 in them: if that directory is a git repo, ignore `config.json.bak` and `config.json.orig` there. The
@@ -427,6 +428,11 @@ step. Settings the schema marks `x-advanced` sit in a collapsed **Advanced** gro
 - `artServerUrl` (no downloads): `COCKPIT_ART_URL`, even when empty or invalid.
 - `appearance.theme` (`system`), `appearance.fontFamily` (the bundled font), `appearance.fontSize` (15): none.
 - `power.keepAwake` (`off`): none.
+- `keybindings` (the default keys): none. Maps a shortcut id to `{"linux": "...", "mac": "..."}` (either may be
+  left out) or to `null` for no key, for example `{"new-note": {"linux": "Control+Alt+K"}}`. The ids are listed
+  in `config.schema.json` and in the editor's **Keyboard shortcuts** section, which is read-only. For now the
+  block is only checked: Save refuses a key that a terminal needs or that another shortcut has, and a
+  hand-edited mistake gives a warning and counts as the default. The app still answers to its default keys.
 - `cwFeedIntervalSeconds` (Advanced; 20, from 5 to 3600): `COCKPIT_CW_INTERVAL_S`.
 - `cwTickSeconds` (Advanced; 30, from 1 to 3600): `COCKPIT_CW_TICK_S`.
 

@@ -286,8 +286,8 @@ export function shortcutHelpText(platform) {
   return sections.join("\n\n");
 }
 
-/** @param {string} label */
-const plainLabel = (label) => label.replaceAll("&", "");
+/** A label without its "&" mnemonic marker. @param {string} label */
+export const plainLabel = (label) => label.replaceAll("&", "");
 
 /**
  * @param {Shortcut} shortcut

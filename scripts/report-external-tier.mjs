@@ -11,9 +11,9 @@ const gh = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignor
 try {
   console.log(
     reportExternalTier({
-      status: env.JOB_STATUS ?? "",
+      status: env.JOB_STATUS,
       runUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
-      sha: env.GITHUB_SHA ?? "",
+      sha: env.GITHUB_SHA,
       gh,
     }),
   );

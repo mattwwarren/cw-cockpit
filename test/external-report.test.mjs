@@ -192,6 +192,14 @@ test("workflow: scheduled and manual, least privilege, and reports the job statu
     `JOB_STATUS: \${{ job.status }}`,
     `if: \${{ !cancelled() }}`,
     "node scripts/report-external-tier.mjs",
+    // One run at a time, so two failures cannot both create the issue.
+    "group: external-tier",
+    // The test step times out before the job does, so a hung test still gets reported.
+    "timeout-minutes: 15",
+    "timeout-minutes: 5",
+    "persist-credentials: false",
+    `GH_TOKEN: \${{ github.token }}`,
+    `GH_REPO: \${{ github.repository }}`,
   ])
     assert.ok(text.includes(needed), `external-tier.yml is missing ${needed}`);
 });

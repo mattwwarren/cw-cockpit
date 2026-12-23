@@ -234,6 +234,13 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
   keyboard focus shows a tooltip (`role="tooltip"`, the button's description) with the variable, its
   value and that it overrides the saved value; Escape hides it without closing the editor, and the
   collapsed Advanced summary says "N set by the environment". The saved value stays editable.
+- General in Launchers has a collapsed "Keyboard shortcuts" section before Power: every shortcut with its
+  id and the keys in effect on this platform ("Not bound" when it has none). It is read-only and says how to
+  change a shortcut: close the editor, edit `keybindings` in config.json, open it again. A problem with the
+  block is shown above the section even while it is collapsed, word for word
+  (`keybindings.<id>.<platform>: <reason>`), and "N problems" moves focus to the section. The keys shown are
+  then the defaults for the refused entries. Reverting and saving keep the block as it is in the file
+  (`test/e2e/config-editor-keybindings.e2e.mjs`).
 - General in Launchers also holds the optional Art server URL. Its hint explains that
   changes apply after a restart and that `COCKPIT_ART_URL` takes precedence. Clearing
   the field removes the saved origin (`test/e2e/art-setting.e2e.mjs`).

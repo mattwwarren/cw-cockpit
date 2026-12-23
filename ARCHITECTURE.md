@@ -36,6 +36,9 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     saved value, schema default) and `runtime-settings.mjs` resolves the settings the server reads at startup
     (`cw-feed-config.mjs`: the cw poll interval and scheduler tick); `readEditorState` also sends the editor the
     `overrides` map {setting path: {env, value}} so it can mark them;
+    `keybindings-config.mjs` reads the config's `keybindings` block for the server (the effective shortcuts, and
+    the problems `/api/launchers` reports as warnings); the validator and `readEditorState`'s
+    `effectiveBindings` use the same rules, `resolveKeybindings` in `public/lib/keybindings.js`;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
     `ports.mjs` picks the desktop window's stable port and parses the port switches (`COCKPIT_DESKTOP_PORT`, `COCKPIT_REMOTE_DEBUG_PORT`); `preflight.mjs` checks tmux,
@@ -92,7 +95,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   - `shortcuts.js`: the shortcut registry (below), `shortcut-keys.js`: its accelerator parsing,
     event normalisation and protected-key rules. Both are pure lib, so Electron imports them too.
     `keybindings.js`: the effective shortcuts once the operator's overrides are applied, and the one
-    set of rules for what an override may be. `shortcut-ids.js`: the list of shortcut ids, generated.
+    set of rules for what an override may be. `shortcut-ids.js`: the list of shortcut ids, generated
+    (the generator also writes the same list into `config.schema.json`, as the ids `keybindings` allows).
   - `resume.js`: the words on an ended terminal's banner and the `ended` entry check.
   - `input-buffer.js`: keystrokes typed while a terminal's socket is connecting (bounded, ordered,
     drained on open; once it refused input it refuses until drained or cleared, so a gapped stream is never replayed).
@@ -179,6 +183,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   selection, validation verdict; no DOM or network); `sync.js` talks to `/api/config` and
   `/api/server-config`; `list.js` and `detail.js` draw the two sides; `general.js` draws the General form
   from the schema (a text input or select per setting, the Advanced group, the few named custom widgets);
+  `keybindings-table.js` is the custom widget for `keybindings`: a read-only list of the keys in effect;
   `env-mark.js` is the "$" marker and its tooltip for a setting an environment variable overrides;
   `fields.js` holds the shared form pieces (buttons, labelled fields with errors, the Advanced disclosure,
   environment rows). `lib/config-schema.js` reads the schema into fields (`settingsLayout`, `settingFields`)
@@ -207,7 +212,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
 - **A key binding**: `public/lib/shortcuts.js` only: add one `SHORTCUTS` entry
   (`id`, `label`, `menu`, `keys: {linux, mac}`, `scope`; optional `alternates` are extra
   bindings for the same action, never shown, e.g. Ctrl++ and the numpad for zoom), then run
-  `node scripts/generate-shortcut-ids.mjs` (a test fails until you do). The menu, both dispatch
+  `node scripts/generate-shortcut-ids.mjs` (a test fails until you do; it writes `shortcut-ids.js` and the id list in `config.schema.json`). The menu, both dispatch
   paths, the terminal pass-through and the Help text are generated from it, and its
   unit test rejects duplicates and shadowed terminal keys (`violatesProtectedKeys`).
   There are **two dispatch paths, one registry** (D-14): `scope:"main"` entries (quit,

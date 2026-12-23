@@ -7,6 +7,7 @@
 import { realpath } from "node:fs/promises";
 import { readAppearance } from "./appearance.mjs";
 import { readClaudeSessions } from "./claude-sessions.mjs";
+import { readKeybindings } from "./keybindings-config.mjs";
 import { commandAvailable, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
 import { readNotesDir } from "./notes.mjs";
@@ -120,6 +121,7 @@ export function createTerminalsApi({
   async function launchers(_req, res) {
     const cfg = await loadConfig(configPath);
     const { appearance, problems: appearanceWarnings } = await readAppearance(configPath);
+    const { problems: keybindingWarnings } = await readKeybindings(configPath);
     sendJson(res, 200, {
       root: cfg.root,
       // tmux records each session's directory as a realpath, so a UI that turns a session's
@@ -127,7 +129,7 @@ export function createTerminalsApi({
       rootReal: await realpath(cfg.root).catch(() => cfg.root),
       default: cfg.default,
       launchers: await launcherSummaries(cfg.launchers),
-      warnings: [...cfg.warnings, ...appearanceWarnings],
+      warnings: [...cfg.warnings, ...appearanceWarnings, ...keybindingWarnings],
       shellAccess,
       source: cfg.source,
       appearance,

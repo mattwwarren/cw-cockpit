@@ -34,6 +34,7 @@ import { errCode, errMessage, isJsonObject } from "./errors.mjs";
 import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs";
 import { appearanceProblems } from "./public/lib/appearance.js";
 import { settingFields, settingProblems } from "./public/lib/config-schema.js";
+import { resolveKeybindings } from "./public/lib/keybindings.js";
 import { notesDirProblems } from "./public/lib/notes.js";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
@@ -110,6 +111,7 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
   if (parsed.artServerUrl !== undefined && !parseArtOrigin(parsed.artServerUrl))
     problems.push("artServerUrl: Use only HTTP or HTTPS, a host and an optional port.");
   problems.push(...appearanceProblems(parsed.appearance), ...notesDirProblems(parsed.notesDir));
+  problems.push(...resolveKeybindings(parsed.keybindings).problems.map((p) => p.message));
   problems.push(...settingProblems(parsed, SETTING_FIELDS, VALIDATED_ELSEWHERE));
   if (Array.isArray(parsed.launchers)) {
     for (const [i, launcher] of parsed.launchers.entries()) {
@@ -142,25 +144,52 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
 }
 
 /**
+ * The keys each shortcut has with this config text's overrides applied. Text that is not a config gives
+ * the defaults; what is wrong with it is the validator's to say.
+ * @param {string} text
+ * @returns {Record<string, import("./public/lib/shortcuts.js").Keys>}
+ */
+function effectiveBindings(text) {
+  /** @type {unknown} */
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch {
+    // not JSON: no overrides
+  }
+  const { shortcuts } = resolveKeybindings(isJsonObject(config) ? config.keybindings : undefined);
+  return Object.fromEntries(shortcuts.map((s) => [s.id, s.keys]));
+}
+
+/**
  * What the editor shows: the file as it is, or the default template when there is no file yet.
  * @param {string} path
  * `overrides` names the settings an environment variable is overriding right now (the schema's `x-env`),
- * so the editor can say that the saved value is not the one in use.
+ * so the editor can say that the saved value is not the one in use. `effectiveBindings` is each shortcut's
+ * keys in effect, for a schema that has `keybindings`.
  * @param {{ defaultText?: string, schema?: Record<string, unknown>, env?: Record<string, string | undefined> }} [opts]
- * @returns {Promise<{ path: string, exists: boolean, text: string, defaultText: string, schema: Record<string, unknown>, overrides: Record<string, import("./env-overrides.mjs").EnvOverride>, tooLarge?: boolean }>}
+ * @returns {Promise<{ path: string, exists: boolean, text: string, defaultText: string, schema: Record<string, unknown>, overrides: Record<string, import("./env-overrides.mjs").EnvOverride>, effectiveBindings?: Record<string, import("./public/lib/shortcuts.js").Keys>, tooLarge?: boolean }>}
  */
 export async function readEditorState(
   path,
   { defaultText = defaultConfigText(), schema = CONFIG_SCHEMA, env = process.env } = {},
 ) {
   const overrides = envOverrides(settingFields(schema), env);
+  const hasKeybindings = isJsonObject(schema.properties) && "keybindings" in schema.properties;
+  /** @param {string} text */
+  const contents = (text) => ({
+    path,
+    text,
+    defaultText,
+    schema,
+    overrides,
+    ...(hasKeybindings ? { effectiveBindings: effectiveBindings(text) } : {}),
+  });
   try {
-    if ((await stat(path)).size > MAX_CONFIG_BYTES) {
-      return { path, exists: true, text: defaultText, defaultText, schema, overrides, tooLarge: true };
-    }
-    return { path, exists: true, text: await readFile(path, "utf8"), defaultText, schema, overrides };
+    if ((await stat(path)).size > MAX_CONFIG_BYTES) return { ...contents(defaultText), exists: true, tooLarge: true };
+    return { ...contents(await readFile(path, "utf8")), exists: true };
   } catch (err) {
-    if (errCode(err) === "ENOENT") return { path, exists: false, text: defaultText, defaultText, schema, overrides };
+    if (errCode(err) === "ENOENT") return { ...contents(defaultText), exists: false };
     throw err;
   }
 }

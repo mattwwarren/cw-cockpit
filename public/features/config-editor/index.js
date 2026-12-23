@@ -197,7 +197,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     const target = editor.firstProblem();
     if (!target) return;
     editor.select(target, { showForm: true });
-    const bad = detail.root.querySelector('[aria-invalid="true"]');
+    const bad = detail.root.querySelector('[aria-invalid="true"], [data-invalid="true"]');
     if (bad instanceof HTMLElement) bad.focus();
     else detail.focusFirst();
   }

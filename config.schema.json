@@ -135,6 +135,74 @@
         }
       }
     },
+    "keybindings": {
+      "title": "Keyboard shortcuts",
+      "description": "Keys that replace the defaults, by shortcut id. null unbinds a shortcut.",
+      "type": "object",
+      "x-editor": "keybindings-table",
+      "propertyNames": {
+        "enum": [
+          "new-tab",
+          "new-note",
+          "open-file",
+          "show-squad-board",
+          "close-tab",
+          "edit-launchers",
+          "edit-servers",
+          "restart",
+          "quit",
+          "undo",
+          "redo",
+          "cut",
+          "copy",
+          "paste",
+          "select-all",
+          "toggle-workspace",
+          "toggle-servers",
+          "reload",
+          "zoom-reset",
+          "zoom-in",
+          "zoom-out",
+          "fullscreen",
+          "devtools",
+          "split-right",
+          "split-down",
+          "close-pane",
+          "start-server",
+          "next-tab",
+          "previous-tab",
+          "next-tab-alt",
+          "previous-tab-alt",
+          "goto-tab-1",
+          "goto-tab-2",
+          "goto-tab-3",
+          "goto-tab-4",
+          "goto-tab-5",
+          "goto-tab-6",
+          "goto-tab-7",
+          "goto-tab-8",
+          "goto-last-tab",
+          "minimize",
+          "close-window",
+          "show-shortcuts"
+        ]
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "linux": { "type": "string" },
+              "mac": { "type": "string" }
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
     "power": {
       "title": "Power",
       "description": "Whether the desktop app keeps this computer awake. Changes apply as soon as they are saved. The browser version never does.",

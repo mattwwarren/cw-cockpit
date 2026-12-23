@@ -165,13 +165,14 @@ test("runner: a child killed by a signal is a failure", () => {
 });
 
 for (const signal of /** @type {const} */ (["SIGINT", "SIGTERM"])) {
-  test(`runner: ${signal} reaches the child, whose exit code is kept`, { timeout: 30_000 }, async () => {
+  test(`runner: ${signal} reaches the child, whose exit code is kept`, { timeout: 30_000 }, async (t) => {
     write(
       work,
       `${signal}.mjs`,
       `process.on("${signal}", () => process.exit(7));\nsetTimeout(() => process.exit(9), 20_000);\nconsole.log("ready");\n`,
     );
     const child = spawn(process.execPath, [RUNNER, `${signal}.mjs`], { cwd: work, env: checkEnv() });
+    t.after(() => child.kill("SIGKILL")); // a failed test must not wait for it
     let out = "";
     for await (const chunk of child.stdout) {
       out += chunk;

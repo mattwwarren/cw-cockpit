@@ -104,16 +104,14 @@ export function defineA11ySuite(scheme) {
   before(async () => {
     c = await launchCockpit({ workspaceDirs: ["ws-a/sub/deep", "ws-b", "ws-c"], servers: SERVERS });
     await c.page.emulateMedia({ colorScheme: scheme });
+    // The sweep must scan the scheme it names; a dead emulation would scan light twice.
+    const dark = await c.page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+    assert.equal(dark, scheme === "dark", `the ${scheme} colour scheme is not applied`);
     // Scan a settled rail: the cw feed (stubbed to fail) has reported, so the status is final.
     await c.page.waitForFunction(() => document.getElementById("cwstatus")?.title.includes("hermetic e2e harness"));
   });
   after(async () => {
     await c?.close();
-  });
-
-  test(`${scheme}: the colour scheme under test is really applied`, async () => {
-    const dark = await c.page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
-    assert.equal(dark, scheme === "dark");
   });
 
   test(`${scheme}: main window and an expanded nested tree have no violations`, async () => {

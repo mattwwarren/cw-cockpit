@@ -321,6 +321,15 @@ test("Help shows a rebound key and has no line for an unbound shortcut", () => {
   assert.equal(shortcutHelpText("linux", withAppKeys({})), shortcutHelpText("linux"));
 });
 
+test("Help lists the shortcuts that are in no menu once, under Window", () => {
+  const sections = shortcutHelpText("linux").split("\n\n");
+  const listing = sections.filter((section) => section.includes("Go to Last Tab — "));
+  assert.deepEqual(
+    listing.map((section) => section.split("\n")[0]),
+    ["Window"],
+  );
+});
+
 test("Help keeps the line of an unbound shortcut whose alias is still bound", () => {
   assert.equal(helpLine("Next Tab", { "next-tab": both("") }), "Next Tab — Ctrl+PageDown");
   const first = helpLine("Go to Tab 1…8", { "goto-tab-1": both("") });

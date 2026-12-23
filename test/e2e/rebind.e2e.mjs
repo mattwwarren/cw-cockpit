@@ -155,6 +155,9 @@ test("a hand edit applies when the launcher editor is opened, with nothing saved
   assert.equal(await activeIndex(), 1, "the key it replaced no longer changes the tab");
 
   // The server-command file has no keybindings: opening its editor leaves the keys in effect alone.
+  /** @type {string[]} */
+  const pageErrors = [];
+  c.page.on("pageerror", (error) => void pageErrors.push(error.message));
   await c.page.keyboard.press("Control+Shift+,");
   const servers = c.page.getByRole("dialog", { name: "Server commands" });
   await servers.getByRole("listbox").waitFor();
@@ -164,4 +167,5 @@ test("a hand edit applies when the launcher editor is opened, with nothing saved
   await selectAlpha();
   await c.page.keyboard.press("Control+Alt+M");
   await betaActive("the hand-edited key, after the server-command editor");
+  assert.deepEqual(pageErrors, []);
 });

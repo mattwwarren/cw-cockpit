@@ -36,7 +36,8 @@ export const shortcutGroups = () =>
 function draftValue(block, shortcut, platform) {
   const entry = isObject(block) ? block[shortcut.id] : undefined;
   if (entry === null) return "";
-  return (isObject(entry) ? entry[platform] : entry) ?? shortcut.keys[platform];
+  const value = isObject(entry) ? entry[platform] : entry;
+  return value === undefined ? shortcut.keys[platform] : value; // a null here is refused, and shown as written
 }
 
 /** Whether the shortcut has no key in the draft. @param {unknown} block @param {Shortcut} shortcut @param {Platform} platform */

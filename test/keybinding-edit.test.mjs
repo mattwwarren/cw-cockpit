@@ -116,6 +116,7 @@ test("bindingText shows the draft as a label, whether or not it may be bound", (
   assert.equal(text({ linux: "Control+Space" }), "Ctrl+Space");
   assert.equal(text({ linux: "Hyper+K" }), "Hyper+K", "not even readable: as written");
   assert.equal(text({ linux: 5 }), "5");
+  assert.equal(text({ linux: null }), "null");
   assert.equal(text("Control+K"), '"Control+K"', "an entry of the wrong shape is shown as it is in the file");
   for (const entry of [null, { linux: "" }]) {
     assert.equal(text(entry), "Not bound");

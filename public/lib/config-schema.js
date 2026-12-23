@@ -40,6 +40,7 @@ export const ROOT_PATH = "root";
 export const CUSTOM_EDITORS = {
   "launcher-default": "chooses among the launchers being edited, so it needs the item list",
   "keybindings-table": "one row per shortcut from the registry, not one field per schema property",
+  "lan-interface": "chooses among this computer's live interfaces, a name and an address together",
 };
 
 const SCALARS = ["string", "integer", "number", "boolean"];
@@ -248,11 +249,12 @@ export function settingsDocument(settings) {
 const groupsOf = (fields) => new Set(fields.map((f) => f.group).filter((g) => g !== null));
 
 /**
- * Dotted paths inside a settings group that no field is for. @param {Record<string, any>} settings @param {SettingField[]} fields
+ * Dotted paths inside a settings group that no field is for. `custom`: the paths a hand-written widget edits.
+ * @param {Record<string, any>} settings @param {SettingField[]} fields @param {string[]} [custom]
  * @returns {string[]}
  */
-export function unknownSettingPaths(settings, fields) {
-  const known = new Set(fields.map((f) => f.path));
+export function unknownSettingPaths(settings, fields, custom = []) {
+  const known = new Set([...fields.map((f) => f.path), ...custom]);
   const groups = groupsOf(fields);
   /** @type {string[]} */
   const out = [];
@@ -269,9 +271,9 @@ export function unknownSettingPaths(settings, fields) {
   return out;
 }
 
-/** Drops what `unknownSettingPaths` lists. @param {Record<string, any>} settings @param {SettingField[]} fields */
-export function removeUnknownSettings(settings, fields) {
-  for (const path of unknownSettingPaths(settings, fields)) deletePath(settings, path);
+/** Drops what `unknownSettingPaths` lists. @param {Record<string, any>} settings @param {SettingField[]} fields @param {string[]} [custom] */
+export function removeUnknownSettings(settings, fields, custom = []) {
+  for (const path of unknownSettingPaths(settings, fields, custom)) deletePath(settings, path);
 }
 
 // ---- validation ----

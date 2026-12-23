@@ -181,6 +181,20 @@ test("main's keys work again however the recording ends", async () => {
   await shows("new-note", "Ctrl+Alt+K");
   await mainKeysWork("after a click elsewhere");
 
+  // A press that leaves focus alone (on a scrollbar), then focus moving without a press.
+  await record("new-note");
+  await dialog().locator(".ce-detail-body").dispatchEvent("pointerdown");
+  await shows("new-note", "Ctrl+Alt+K");
+  await record("new-note");
+  await captureButton("new-tab").focus();
+  await shows("new-note", "Ctrl+Alt+K");
+  await mainKeysWork("after focus moved");
+
+  await record("new-note");
+  await button("Revert").evaluate((b) => b instanceof HTMLElement && b.click()); // without moving focus first
+  await shows("new-note", "Ctrl+Shift+N");
+  await mainKeysWork("after the form was rebuilt");
+
   await record("new-note");
   await dialog().evaluate((d) => d instanceof HTMLDialogElement && d.close());
   await dialog().waitFor({ state: "hidden" });
@@ -191,6 +205,20 @@ test("main's keys work again however the recording ends", async () => {
   await c.page.reload();
   await c.page.locator("#treeconfig").waitFor();
   await mainKeysWork("after a reload");
+});
+
+test("a click starts a recording even where it does not focus the button, and one recording ends another", async () => {
+  await openWith({});
+  const click = (/** @type {string} */ id) => captureButton(id).evaluate((b) => b instanceof HTMLElement && b.click()); // as Safari does: no focus
+  await click("new-tab");
+  await shows("new-tab", "Press a key…");
+  assert.equal(await focused(captureButton("new-tab")), true);
+  await click("new-note");
+  await shows("new-note", "Press a key…");
+  await shows("new-tab", "Ctrl+Shift+T");
+  await press("Control+Alt+K");
+  await shows("new-note", "Ctrl+Alt+K");
+  await shows("new-tab", "Ctrl+Shift+T");
 });
 
 test("a protected key is explained, announced and not saved, and the footer leads to it", async () => {

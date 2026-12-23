@@ -27,7 +27,6 @@ export const cancelCapture = () => active?.end({ kind: "cancel" });
  * @param {{ platform: import("../../lib/shortcut-keys.js").Platform, onEnd: (outcome: Outcome) => void }} options
  */
 export function startCapture(button, { platform, onEnd }) {
-  if (isCapturing(button)) return;
   cancelCapture();
   button.focus(); // Safari does not focus a clicked button
 

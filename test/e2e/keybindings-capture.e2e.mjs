@@ -172,19 +172,24 @@ test("the page's own shortcuts are recorded, not run", async () => {
   assert.equal(await c.page.locator("textarea.note-text").count(), notes, "no note was opened");
 });
 
-/** From now on the page hears of no focus loss, as in a browser that says nothing when a focused element goes. */
-const withoutBlur = () =>
-  c.page.evaluate(() => {
-    window.addEventListener("blur", (event) => event.stopImmediatePropagation(), true);
-  });
-
-/** Main's own keys act again: one zoom step in, and back. */
+/**
+ * Main's own keys act again: zoom in, and back. Pressed until it does: this test's keys go straight to main and
+ * can overtake the page's message that the recording ended, which a person's cannot.
+ */
 async function mainKeysWork(/** @type {string} */ after) {
-  await pressNativeKey(c.app, "Control+=");
-  await until(`Ctrl+= to zoom ${after}`, async () => (await zoomLevel()) === 0.5);
-  await pressNativeKey(c.app, "Control+0");
-  await until("Ctrl+0 to reset the zoom", async () => (await zoomLevel()) === 0);
+  await until(`Ctrl+= to zoom ${after}`, async () => {
+    await pressNativeKey(c.app, "Control+=");
+    return ((await zoomLevel()) ?? 0) > 0;
+  });
+  await until("Ctrl+0 to reset the zoom", async () => {
+    await pressNativeKey(c.app, "Control+0");
+    return (await zoomLevel()) === 0;
+  });
 }
+const reload = async () => {
+  await c.page.reload();
+  await c.page.locator("#treelist .noderow").first().waitFor();
+};
 
 test("main's keys work again however the recording ends", async () => {
   await openWith({});
@@ -207,24 +212,31 @@ test("main's keys work again however the recording ends", async () => {
   await shows("new-note", "Ctrl+Alt+K");
   await mainKeysWork("after focus moved");
 
-  await withoutBlur();
   await record("new-note");
-  await button("Revert").evaluate((b) => b instanceof HTMLElement && b.click()); // without moving focus first
-  await shows("new-note", "Ctrl+Shift+N");
-  await mainKeysWork("after the form was rebuilt");
-
-  await record("new-note");
-  await dialog().evaluate((d) => d instanceof HTMLDialogElement && d.close());
-  await dialog().waitFor({ state: "hidden" });
-  await mainKeysWork("after the editor closed");
-
-  await c.page.reload(); // blur is heard again
-  await c.page.locator("#treelist .noderow").first().waitFor();
-  await openWith({});
-  await record("new-note");
-  await c.page.reload();
-  await c.page.locator("#treeconfig").waitFor();
+  await reload();
   await mainKeysWork("after a reload");
+});
+
+test("a rebuilt form or a closed editor ends a recording by itself, with no focus loss reported", async () => {
+  await openWith({});
+  await c.page.evaluate(() => {
+    // As in a browser that says nothing when a focused element goes away.
+    window.addEventListener("blur", (event) => event.stopImmediatePropagation(), true);
+  });
+  try {
+    await shortcutRow("new-tab").getByRole("button", { name: "Unbind New Tab" }).click();
+    await record("new-note");
+    await button("Revert").evaluate((b) => b instanceof HTMLElement && b.click()); // without moving focus first
+    await shows("new-tab", "Ctrl+Shift+T");
+    await mainKeysWork("after the form was rebuilt");
+
+    await record("new-note");
+    await dialog().evaluate((d) => d instanceof HTMLDialogElement && d.close());
+    await dialog().waitFor({ state: "hidden" });
+    await mainKeysWork("after the editor closed");
+  } finally {
+    await reload();
+  }
 });
 
 test("a click starts a recording even where it does not focus the button, and one recording ends another", async () => {

@@ -1,13 +1,15 @@
 // How many e2e files run at once. Pure logic; run-e2e.mjs applies it and e2e-timing-reporter.mjs records it.
 //
-// One file per K CPUs, never fewer than MIN and never more than MAX. K and MAX are provisional until the
-// timed runs (#122).
+// One file per K CPUs, never fewer than MIN and never more than MAX. The files mostly wait, so more at
+// once kept paying off on the 24-CPU machine that was timed (#122): 2027 s for 1 file at a time, 500 s
+// for 4, 336 s for 6 and 179 s for 12, all without a failure. 12 was the most tried, hence MAX, and K
+// gives 24 CPUs those 12. Other core counts are not timed: 8 CPUs get 4, and 4 or fewer get MIN.
 
 /** Set to a positive integer to choose the concurrency yourself; it is used as given, outside the limits too. */
 export const OVERRIDE_ENV = "COCKPIT_E2E_CONCURRENCY";
 export const MIN = 2;
-export const K = 4;
-export const MAX = 6;
+export const K = 2;
+export const MAX = 12;
 
 /**
  * A bad override throws: falling back would measure the suite at a concurrency nobody asked for.

@@ -527,10 +527,10 @@ screenshots to `test-results/` (git-ignored) for review. Violations that already
 existed are recorded in `test/e2e/axe-allowlist.json`, which may only shrink
 (compared with the merge base by `scripts/check-ratchets.mjs`).
 
-The run ends with a timing report: each file's wall time and app launches, the ten slowest files and
-the total. The gate then compares the total of a full, passing run with `scripts/e2e-budget.json`
-(a measured total plus a tolerance; both may only shrink), so pay for a new flow from the tolerance
-or make another one cheaper. See "The gates" in [ARCHITECTURE.md](ARCHITECTURE.md).
+Files run in parallel, as many as the CPUs allow (`COCKPIT_E2E_CONCURRENCY=1`: one by one). The run ends
+with each file's wall time and app launches, the ten slowest files and the total, which the gate compares
+with `scripts/e2e-budget.json` (a measured total plus a tolerance; both may only shrink): pay for a new
+flow from the tolerance or make another cheaper. See "The gates" in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Run it alone with `pnpm test:e2e` (after `pnpm install`; the Electron binary comes from
 `node node_modules/electron/install.js`, which the gate runs for you). Each test saves

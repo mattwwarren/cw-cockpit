@@ -20,8 +20,9 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-24.04
-    # Electron binary download (scripts/ci-local.sh fetches it) + the end-to-end suite on a virtual display.
-    timeout-minutes: 20
+    # 1.5 x (26.9 min for the whole gate on 2 emulated CPUs + 3 min assumed for setup), rounded up
+    # to 5 min. No live Actions run has confirmed it. test/ci-workflow.test.mjs holds the arithmetic.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,4 +43,13 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.11.29"
+      # The zip that node_modules/electron/install.js downloads. It is checked against the
+      # package's checksums on restore, and downloaded again on a mismatch.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: scripts/ci-local.sh
+      - name: Print the e2e timing and the machine it ran on
+        if: ${{ !cancelled() }}
+        run: cat test-results/e2e-timing.json || true

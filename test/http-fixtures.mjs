@@ -78,34 +78,37 @@ export async function startCockpit(t, { env = {}, settings = {} } = {}) {
   const home = makeTempHome({});
   t.after(() => rmSync(home.dir, { recursive: true, force: true }));
   writeFileSync(home.config, JSON.stringify({ ...JSON.parse(readFileSync(home.config, "utf8")), ...settings }));
-  const port = await pickPort(0);
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !/^(COCKPIT_|NODE_OPTIONS$|TMUX(?:_PANE)?$)/.test(key)),
   );
-  const server = spawn(process.execPath, [SERVER_PATH], {
-    env: {
-      ...inherited,
-      PORT: String(port),
-      COCKPIT_HOST: LOOPBACK,
-      COCKPIT_TOKEN: COCKPIT_TEST_TOKEN,
-      COCKPIT_CONFIG: home.config,
-      COCKPIT_SERVER_CONFIG: home.servers,
-      COCKPIT_TMUX_SOCKET: `cockpit-upgrade-${port}`,
-      TMUX_TMPDIR: home.tmuxDir,
-      COCKPIT_SESSION_RECORDS: home.sessionRecords,
-      COCKPIT_CLAUDE_SESSIONS: home.claudeSessions,
-      PATH: `${home.stubs}${delimiter}${process.env.PATH ?? ""}`,
-      ...env,
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  t.after(() => killProcess(server));
-  const tail = tailOf(server);
-  const output = () => tail().replaceAll(COCKPIT_TEST_TOKEN, "[redacted]");
-  await until("the server to listen", () => {
-    if (server.exitCode !== null || server.signalCode !== null)
+  // The port is picked free and bound by the child a moment later, and the test files that run beside
+  // this one pick ports too: a lost race is retried with another port, any other exit fails.
+  for (let attempt = 1; ; attempt++) {
+    const port = await pickPort(0);
+    const server = spawn(process.execPath, [SERVER_PATH], {
+      env: {
+        ...inherited,
+        PORT: String(port),
+        COCKPIT_HOST: LOOPBACK,
+        COCKPIT_TOKEN: COCKPIT_TEST_TOKEN,
+        COCKPIT_CONFIG: home.config,
+        COCKPIT_SERVER_CONFIG: home.servers,
+        COCKPIT_TMUX_SOCKET: `cockpit-upgrade-${port}`,
+        TMUX_TMPDIR: home.tmuxDir,
+        COCKPIT_SESSION_RECORDS: home.sessionRecords,
+        COCKPIT_CLAUDE_SESSIONS: home.claudeSessions,
+        PATH: `${home.stubs}${delimiter}${process.env.PATH ?? ""}`,
+        ...env,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    t.after(() => killProcess(server));
+    const tail = tailOf(server);
+    const output = () => tail().replaceAll(COCKPIT_TEST_TOKEN, "[redacted]");
+    const exited = () => server.exitCode !== null || server.signalCode !== null;
+    await until("the server to listen", () => exited() || output().includes("cw-cockpit listening:"));
+    if (!exited()) return { server, port, output, home };
+    if (attempt === 3 || !output().includes("EADDRINUSE"))
       throw new Error(`Cockpit exited before listening\n${output()}`);
-    return output().includes("cw-cockpit listening:");
-  });
-  return { server, port, output, home };
+  }
 }

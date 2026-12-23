@@ -3,6 +3,7 @@
 
 import { createBoardPoll } from "../lib/board/list.js";
 import { UNSETTLED_POLL } from "../lib/kinds.js";
+import { SHORTCUTS } from "../lib/shortcuts.js";
 
 export const LAN_TERMINALS_OFF = "terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)";
 
@@ -36,6 +37,8 @@ export const state = {
   ended: [], // terminals that ended with their tmux server and can be resumed (lib/resume.js EndedTerminal)
   launchInfo: { root: "", default: null, launchers: [], shellAccess: true, warnings: [] },
   launchRoot: "workspace",
+  // The shortcuts in effect: whatever matches or shows a shortcut in the page reads this, not SHORTCUTS.
+  shortcuts: SHORTCUTS,
   menuPath: null, // tree path whose launcher menu is open (the tree highlights that row)
   serverFocus: null, // the server pane shown in the Servers drawer
 };

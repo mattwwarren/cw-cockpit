@@ -17,10 +17,12 @@ const ZOOM_LIMIT = 5;
  *   relaunch?: () => void,
  *   shortcuts?: import("./public/lib/shortcuts.js").Shortcut[],
  *   helpShortcuts?: () => Promise<import("./public/lib/shortcuts.js").Shortcut[]>,
+ *   capturing?: () => boolean,
  * }} deps `guarded` runs leaving the app (exit-guard.mjs: unsaved editor changes are asked about first);
  *   `relaunch` schedules the restarted instance (default app.relaunch; main.mjs restores switches first);
  *   `shortcuts` are the keys main answers to, fixed for its lifetime (default: the registry);
- *   `helpShortcuts` reads the shortcuts in effect each time Help opens (default: `shortcuts`)
+ *   `helpShortcuts` reads the shortcuts in effect each time Help opens (default: `shortcuts`);
+ *   `capturing` tells whether the page is recording a key for a shortcut: every key is then the page's
  * @returns {{run: (id: string) => boolean, handleInput: (event: import("electron").Event, input: import("electron").Input) => void}}
  */
 export function createMainActions({
@@ -31,6 +33,7 @@ export function createMainActions({
   relaunch = () => app.relaunch(),
   shortcuts = SHORTCUTS,
   helpShortcuts = async () => shortcuts,
+  capturing = () => false,
 }) {
   const contents = win.webContents;
   /** @param {number} delta */
@@ -84,7 +87,7 @@ export function createMainActions({
     },
     /** before-input-event: consume and run a main-scope shortcut; leave every other key to the page. */
     handleInput(event, input) {
-      if (input.type !== "keyDown") return;
+      if (input.type !== "keyDown" || capturing()) return;
       const shortcut = matchShortcut(fromElectronInput(input), process.platform, shortcuts);
       if (shortcut?.scope !== "main") return;
       event.preventDefault();

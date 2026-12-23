@@ -67,7 +67,6 @@ export function createSync(editor) {
         hints: hintsFrom(state.schema, mode.collection),
         schema: state.schema,
         overrides: isObject(state.overrides) ? state.overrides : {},
-        effectiveBindings: state.effectiveBindings, // only the launcher config has them
         lanInterfaces: state.lanInterfaces, // nor has any other the LAN settings
         lanManage: state.lanManage,
       });

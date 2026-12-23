@@ -41,6 +41,7 @@ export const state = {
   launchRoot: "workspace",
   // The shortcuts in effect: whatever matches or shows a shortcut in the page reads this, not SHORTCUTS.
   shortcuts: SHORTCUTS,
+  capturing: false, // the shortcut editor is recording a key: the key dispatcher stands aside
   menuPath: null, // tree path whose launcher menu is open (the tree highlights that row)
   serverFocus: null, // the server pane shown in the Servers drawer
 };

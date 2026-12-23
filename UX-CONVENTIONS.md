@@ -35,7 +35,8 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
 - The keys listed here are the defaults; config.json `keybindings` can change them. Whatever matches or shows
   a shortcut in the page or in the Help dialog uses the keys in effect, never the defaults: a replaced key
   goes back to the terminal, and Help has no line for a shortcut without a key
-  (`test/e2e/rebind.e2e.mjs`, on Linux).
+  (`test/e2e/rebind.e2e.mjs`, on Linux). The exception is the config editor's Keyboard shortcuts section, which
+  shows the keys being edited and marks the rows that wait for a restart (see Config editor).
 - The shortcuts the main process runs (quit, restart, zoom...) and the native menus keep the keys the app
   started with; a change to them applies after a restart (`test/e2e/rebind-main.e2e.mjs`). Until then the old
   key still acts, the new one reaches the terminal, and Help shows the old one. An app shortcut that was given
@@ -254,13 +255,24 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
   keyboard focus shows a tooltip (`role="tooltip"`, the button's description) with the variable, its
   value and that it overrides the saved value; Escape hides it without closing the editor, and the
   collapsed Advanced summary says "N set by the environment". The saved value stays editable.
-- General in Launchers has a collapsed "Keyboard shortcuts" section before Power: every shortcut with its
-  id and its keys in the saved file on this platform ("Not bound" when it has none). It is read-only and says
-  how to change a shortcut (close the editor, edit `keybindings` in config.json, open it again) and that window
-  shortcuts such as Quit and Zoom apply after a restart. A problem with the
-  block is shown above the section even while it is collapsed, word for word
-  (`keybindings.<id>.<platform>: <reason>`), and "N problems" moves focus to the section. The keys shown are
-  then the defaults for the refused entries. Reverting and saving keep the block as it is in the file
+- General in Launchers has a collapsed "Keyboard shortcuts" section after Keep awake: a row per shortcut under
+  its menu, each with a name of its own, its id and its keys in the document being edited ("Not bound" when it
+  has none). The section shows the draft, not the keys in effect, so two kinds of row say more. Every shortcut
+  the main process runs says "Applies after restart" (in a browser: "Works in the desktop app only."). An app
+  shortcut given a key the main process still holds says "No key until restart" and names the holder. Only this
+  platform's keys are edited; the other platform's are kept (`test/e2e/keybindings-capture.e2e.mjs`).
+- Changing a shortcut: its keys are a button. Enter, Space or a click starts recording ("Press a key…") and the
+  next combination is taken, including those the app or the main process would run (Ctrl+Q, Ctrl+S). Bare Esc
+  cancels and leaves the editor open; bare Backspace or Delete unbinds; Tab and Shift+Tab cancel and move
+  focus; losing focus or a click elsewhere cancels. Modifiers alone and held keys are ignored. Focus stays on
+  the row. Reset goes back to the default, Unbind removes the key, and both leave focus on the keys
+  (`test/e2e/keybindings-capture.e2e.mjs`, `test/key-capture.test.mjs`). These keys belong to the focused button,
+  not to the shortcut registry.
+- A shortcut that may not have its key keeps showing it, with the reason on its row; a clash is on both rows,
+  each naming the other. The section opens by itself, "N problems" moves focus to the row, and Save waits. A
+  problem of the other platform's keys starts with its name ("macOS: …"). An unknown id, or a block that is not
+  an object, has a Remove button. Every change, and the start and cancel of a recording, is said in a polite
+  live region. Reverting and saving another setting keep the block as it is in the file
   (`test/e2e/config-editor-keybindings.e2e.mjs`). Opening the editor applies the file's app
   shortcuts at once, and so does saving; writing the file alone applies nothing
   (`test/e2e/rebind.e2e.mjs`, on Linux).
@@ -409,6 +421,9 @@ not listed here is expected to hold today.
   are covered by `test/e2e/keyboard.e2e.mjs`. For a Mac, rebound shortcuts are
   checked only as a menu template:
   not that an app shortcut's old key is dead, nor that a rebound Quit frees Cmd+Q.
+  Recording a key on a Mac (Cmd combinations, and the menu's accelerators being ignored meanwhile) is unverified.
+- Recording a key in a browser: a combination the browser or the system keeps for itself (Ctrl+T, Ctrl+W) never
+  reaches the page, so it cannot be recorded there.
 - Keyboard route out of a terminal: Tab is typed into the shell, and no registered shortcut moves focus
   from a terminal to the sidebar, the title-row menu or the Servers drawer (only tab switching, Ctrl+Shift+T,
   Ctrl+Shift+B/J toggles). A keyboard-only user cannot reach those controls from a terminal

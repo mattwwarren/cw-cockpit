@@ -228,37 +228,6 @@
   border-left: 2px solid var(--line-soft);
 }
 
-/* ---- keyboard shortcuts ---- */
-.ce-keybindings > .ce-errors:not(:empty) {
-  margin-bottom: var(--space-3);
-}
-.ce-keys {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-}
-.ce-key {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-4);
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--line-soft);
-}
-.ce-key-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.ce-key-id {
-  color: var(--muted);
-  font-size: var(--font-meta);
-}
-.ce-key-keys {
-  margin: 0 0 0 auto; /* stays on the right when it wraps under a long name */
-  font: var(--font-label) / 1.5 var(--font-mono);
-}
-
 /* ---- stacked: one pane at a time below 720px ---- */
 @media (max-width: 719px) {
   .ce {

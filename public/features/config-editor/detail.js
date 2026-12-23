@@ -7,6 +7,7 @@ import { displayName } from "../../lib/config-doc.js";
 import { plural } from "../../lib/values.js";
 import { advanced, button, errorBlock, field, rowEditor, textInput, uid } from "./fields.js";
 import { generalForm } from "./general.js";
+import { cancelCapture } from "./key-capture.js";
 import { GENERAL } from "./state.js";
 
 /**
@@ -281,6 +282,7 @@ export function createDetail(editor, { onBack }) {
   }
 
   function render() {
+    cancelCapture(); // its button is about to go
     // A wholesale replacement of the document (load, Revert) forgets what an item used to run.
     if (epoch !== editor.s.epoch) {
       epoch = editor.s.epoch;

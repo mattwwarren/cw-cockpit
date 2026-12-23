@@ -13,6 +13,7 @@ export function initKeyboard() {
   window.addEventListener(
     "keydown",
     (event) => {
+      if (state.capturing) return; // the shortcut editor is recording: the key is its to read
       const shortcut = matchShortcut(event, navigator.platform, state.shortcuts);
       if (shortcut?.scope !== "app") return;
       event.preventDefault();

@@ -9,7 +9,7 @@ import { shortcutHelpText, withAppKeys } from "../public/lib/shortcuts.js";
 
 /** @typedef {import("../public/lib/shortcuts.js").Shortcut} Shortcut */
 
-/** @param {{ shortcuts?: Shortcut[], helpShortcuts?: () => Promise<Shortcut[]> }} [deps] */
+/** @param {{ shortcuts?: Shortcut[], helpShortcuts?: () => Promise<Shortcut[]>, capturing?: () => boolean }} [deps] */
 function setup(deps = {}) {
   const dialog = { showMessageBox: mock.fn(async (/** @type {unknown[]} */ ..._args) => ({ response: 0 })) };
   const app = { quit: mock.fn(), relaunch: mock.fn() };
@@ -185,4 +185,16 @@ test("Help shows the shortcuts main started with when nothing reads newer ones",
   await settled();
   const [, options] = /** @type {any[]} */ (dialog.showMessageBox.mock.calls.flatMap((call) => call.arguments));
   assert.equal(options.detail, shortcutHelpText(process.platform, shortcuts));
+});
+
+test("while the page records a shortcut every key is the page's; a menu click still runs", () => {
+  let capturing = true;
+  const { actions, contents, held } = setup({ capturing: () => capturing });
+  assert.equal(press(actions, `${MOD}+q`), false, "not consumed");
+  assert.equal(held.length, 0, "and quit did not run");
+  assert.equal(actions.run("devtools"), true);
+  assert.equal(contents.toggleDevTools.mock.callCount(), 1);
+  capturing = false;
+  assert.equal(press(actions, `${MOD}+q`), true);
+  assert.equal(held.length, 1);
 });

@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerSaveBlocker, shell } from "electron";
+import { registerKeyCapture } from "./desktop-capture.mjs";
 import { desktopMenu } from "./desktop-menu.mjs";
 import { registerDesktopPower } from "./desktop-power.mjs";
 import { registerDesktopTheme } from "./desktop-theme.mjs";
@@ -91,6 +92,7 @@ async function main() {
   registerWindowControls({ ipcMain, win, origin });
   registerDesktopTheme({ ipcMain, win, origin, nativeTheme });
   registerDesktopPower({ ipcMain, win, origin, powerSaveBlocker });
+  const keyCapture = registerKeyCapture({ ipcMain, win, origin });
   app.setName("cw cockpit");
   // Quit, restart and every way of closing the window wait for the page to agree (unsaved editor changes).
   const exitGuard = createExitGuard({ ipcMain, win, origin, forceExit: () => app.exit(0) });
@@ -108,6 +110,7 @@ async function main() {
     },
     shortcuts,
     helpShortcuts: () => readLiveShortcuts(CONFIG_PATH),
+    capturing: () => keyCapture.active,
   });
   // Keys: main-scope shortcuts are consumed here, before the page (or a terminal) sees them.
   win.webContents.on("before-input-event", mainActions.handleInput);

@@ -393,7 +393,9 @@ not listed here is expected to hold today.
   but reordering a tab by touch has nothing (the tab context menu needs a right-click, Menu key or Shift+F10). Not scheduled.
 - macOS: the Command-key shortcuts and the native application menu are generated
   from the registry but unverified (no Mac in the loop). The Linux/Windows keys
-  are covered by `test/e2e/keyboard.e2e.mjs`.
+  are covered by `test/e2e/keyboard.e2e.mjs`. For a Mac, rebound shortcuts are
+  checked only as a menu template:
+  not that an app shortcut's old key is dead, nor that a rebound Quit frees Cmd+Q.
 - Keyboard route out of a terminal: Tab is typed into the shell, and no registered shortcut moves focus
   from a terminal to the sidebar, the title-row menu or the Servers drawer (only tab switching, Ctrl+Shift+T,
   Ctrl+Shift+B/J toggles). A keyboard-only user cannot reach those controls from a terminal

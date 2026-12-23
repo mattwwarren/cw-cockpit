@@ -651,7 +651,6 @@ Applied by #121. The rows and line numbers above are left as audited: they descr
 ### Counts and time
 
 Measured in one gate container, before at `2f5db46` and after at `35c7f45`. Load is the 1-minute average.
-
 - **Unit, before and after:** 1124 tests, 1120 pass, 0 fail, 4 skipped.
 - **E2E:** 293 before, 289 after; all pass, none skipped.
 - **External:** 1 before, 5 after; all pass.
@@ -665,7 +664,6 @@ Measured in one gate container, before at `2f5db46` and after at `35c7f45`. Load
 ### Axe scans
 
 The run-time list of scans (file, label, scope, scheme, motion, pointer, size) went from 165 to 161. Four scans left and none was added:
-
 - `chrome.e2e.mjs`: `window-controls`
 - `board-render.e2e.mjs`: `board-render-egg-wear`
 - `board-render.e2e.mjs`: `board-render-crowded-finalize-right`

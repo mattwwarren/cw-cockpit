@@ -39,10 +39,10 @@ async function requireAvailable(preset, abs) {
  * @param {object} deps
  * @param {string} deps.configPath
  * @param {Tmux} deps.tmux
- * @param {boolean} deps.shellAccess
+ * @param {(req: IncomingMessage) => boolean} deps.shellAccess  whether this request may use terminals
  * @param {(req: IncomingMessage) => Promise<Record<string, unknown>>} deps.readJson
  * @param {(req: IncomingMessage) => void} deps.requireSameOriginJsonPost
- * @param {() => void} deps.requireShellAccess
+ * @param {(req: IncomingMessage) => void} deps.requireShellAccess
  * @param {(res: ServerResponse, status: number, body: unknown) => void} deps.sendJson
  */
 export function createServersApi({
@@ -77,11 +77,11 @@ export function createServersApi({
   /** @param {ServerLauncher} preset @param {string} abs */
   const commandKey = (preset, abs) => `${preset.id}\0${abs}`;
 
-  /** @param {IncomingMessage} _req @param {ServerResponse} res */
-  async function list(_req, res) {
+  /** @param {IncomingMessage} req @param {ServerResponse} res */
+  async function list(req, res) {
     const cfg = await loadServerConfig(configPath);
     // Which commands are running is extra information: a tmux failure must not hide the list.
-    const sessions = shellAccess ? await tmux.list().catch(() => []) : [];
+    const sessions = shellAccess(req) ? await tmux.list().catch(() => []) : [];
     const servers = await Promise.all(
       cfg.servers.map(async (s) => {
         const { abs } = await resolveInRoot(cfg.root, s.path);
@@ -95,7 +95,7 @@ export function createServersApi({
         };
       }),
     );
-    sendJson(res, 200, { root: cfg.root, servers, warnings: cfg.warnings, shellAccess });
+    sendJson(res, 200, { root: cfg.root, servers, warnings: cfg.warnings, shellAccess: shellAccess(req) });
   }
 
   /** @param {ServerLauncher} preset @param {string} abs */
@@ -109,7 +109,7 @@ export function createServersApi({
   /** @param {IncomingMessage} req @param {ServerResponse} res */
   async function launch(req, res) {
     requireSameOriginJsonPost(req);
-    requireShellAccess();
+    requireShellAccess(req);
     const body = await readJson(req);
     const cfg = await loadServerConfig(configPath);
     const preset = cfg.servers.find((s) => s.id === body.server);
@@ -121,7 +121,7 @@ export function createServersApi({
   /** Respawns an exited server session in place. @param {IncomingMessage} req @param {ServerResponse} res */
   async function relaunch(req, res) {
     requireSameOriginJsonPost(req);
-    requireShellAccess();
+    requireShellAccess(req);
     const body = await readJson(req);
     const name = typeof body.name === "string" ? body.name : "";
     if (!SESSION_RE.test(name)) throw new RequestError("bad session name");

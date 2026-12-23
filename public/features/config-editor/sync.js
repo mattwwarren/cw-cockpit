@@ -20,6 +20,8 @@ export function createSync(editor) {
   let timer = 0;
   let round = 0; // bumped by every edit and by close: answers from older rounds are ignored
   let closed = false;
+  /** @type {unknown} the `lan` value on disk as last seen: the server refuses a change based on an older one */
+  let lanBase = null;
 
   /** What the server returned for the file, as a document and a note on anything that did not fit. */
   function read(/** @type {Record<string, any>} */ state) {
@@ -45,6 +47,7 @@ export function createSync(editor) {
       if (state.effectiveBindings)
         window.dispatchEvent(new CustomEvent(BINDINGS_LOADED_EVENT, { detail: state.effectiveBindings }));
       const { raw, recovery: unreadable } = read(state);
+      lanBase = raw?.lan ?? null;
       let source = raw;
       if (source === null) {
         try {
@@ -64,6 +67,8 @@ export function createSync(editor) {
         hints: hintsFrom(state.schema, mode.collection),
         schema: state.schema,
         overrides: isObject(state.overrides) ? state.overrides : {},
+        lanInterfaces: state.lanInterfaces, // nor has any other the LAN settings
+        lanManage: state.lanManage,
       });
       schedule(true); // validate what was just read without the editing pause
     } catch (error) {
@@ -105,7 +110,8 @@ export function createSync(editor) {
     const sentText = editor.text();
     const sentDoc = structuredClone(editor.s.doc);
     try {
-      await postJson(mode.endpoint, { text: sentText });
+      await postJson(mode.endpoint, modeName === "launchers" ? { text: sentText, lanBase } : { text: sentText });
+      lanBase = JSON.parse(sentText).lan ?? null;
       if (!closed) editor.markSaved(sentText, sentDoc);
       window.dispatchEvent(new CustomEvent(mode.savedEvent));
       return true;

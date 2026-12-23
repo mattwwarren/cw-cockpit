@@ -6,6 +6,8 @@ import { UNSETTLED_POLL } from "../lib/kinds.js";
 import { SHORTCUTS } from "../lib/shortcuts.js";
 
 export const LAN_TERMINALS_OFF = "terminals are disabled on a LAN bind (COCKPIT_ALLOW_LAN_LAUNCH=1 enables)";
+export const LAN_CLAUDE_OFF =
+  "Attaching to Claude is off on this LAN server. Set COCKPIT_ALLOW_LAN_LAUNCH=1 on the server to enable it.";
 
 export const state = {
   // A tab holds a layout tree of panes. Leaf = one terminal pane; split = two
@@ -35,7 +37,7 @@ export const state = {
   boardLossAnnouncement: null,
   terminals: [], // cockpit-hosted tmux sessions
   ended: [], // terminals that ended with their tmux server and can be resumed (lib/resume.js EndedTerminal)
-  launchInfo: { root: "", default: null, launchers: [], shellAccess: true, warnings: [] },
+  launchInfo: { root: "", default: null, launchers: [], shellAccess: true, claudeAttach: true, warnings: [] },
   launchRoot: "workspace",
   // The shortcuts in effect: whatever matches or shows a shortcut in the page reads this, not SHORTCUTS.
   shortcuts: SHORTCUTS,

@@ -35,6 +35,7 @@ import { CONFIG_KEYS, DEFAULT_LAUNCHERS, normalizeConfig } from "./launcher.mjs"
 import { appearanceProblems } from "./public/lib/appearance.js";
 import { settingFields, settingProblems } from "./public/lib/config-schema.js";
 import { keysById, resolveKeybindings } from "./public/lib/keybindings.js";
+import { lanProblems } from "./public/lib/lan.js";
 import { notesDirProblems } from "./public/lib/notes.js";
 
 export const MAX_CONFIG_BYTES = 64 * 1024;
@@ -50,7 +51,7 @@ const TOP_LEVEL_KEYS = [
 ];
 // Settings with a validator of their own, below, because their rules are more than the schema's
 // (root and the default launcher by normalizeConfig). Every other setting is checked from the schema.
-export const VALIDATED_ELSEWHERE = new Set(["root", "notesDir", "artServerUrl", "appearance"]);
+export const VALIDATED_ELSEWHERE = new Set(["root", "notesDir", "artServerUrl", "appearance", "lan"]);
 const LAUNCHER_KEYS = CONFIG_KEYS.launcher;
 
 /**
@@ -110,7 +111,11 @@ export async function validateConfigText(text, { home = homedir() } = {}) {
   }
   if (parsed.artServerUrl !== undefined && !parseArtOrigin(parsed.artServerUrl))
     problems.push("artServerUrl: Use only HTTP or HTTPS, a host and an optional port.");
-  problems.push(...appearanceProblems(parsed.appearance), ...notesDirProblems(parsed.notesDir));
+  problems.push(
+    ...appearanceProblems(parsed.appearance),
+    ...notesDirProblems(parsed.notesDir),
+    ...lanProblems(parsed.lan),
+  );
   problems.push(...resolveKeybindings(parsed.keybindings).problems.map((p) => p.message));
   problems.push(...settingProblems(parsed, SETTING_FIELDS, VALIDATED_ELSEWHERE));
   if (Array.isArray(parsed.launchers)) {
@@ -276,29 +281,78 @@ async function writeTarget(path) {
  * one-time `.orig`), all 0600. Nothing is written when validation fails.
  * @param {string} path
  * @param {unknown} text
- * @param {{ home?: string, validate?: typeof validateConfigText }} [opts]
+ * @param {SaveOptions} [opts]
  * @returns {Promise<{ saved: boolean, validation: ConfigValidation }>}
  */
 export function saveConfigText(path, text, opts = {}) {
-  // One save at a time: two overlapping saves would race on the backup files and the rename.
-  const run = saveQueue.then(() => saveNow(path, text, opts));
-  saveQueue = run.catch(() => {});
-  return run;
+  return inSaveQueue(() => saveNow(path, text, opts));
 }
+
+/**
+ * `guard` sees the valid text before anything is touched and refuses the save by throwing; `beforeWrite`
+ * then runs just before the file changes. Both run in the save's turn, so nothing saves in between.
+ * @typedef {{ home?: string, validate?: typeof validateConfigText, guard?: (text: string) => Promise<void>,
+ *   beforeWrite?: () => Promise<void> }} SaveOptions
+ */
 
 /** @type {Promise<unknown>} */
 let saveQueue = Promise.resolve();
 
 /**
+ * One write at a time: two overlapping ones would race on the backup files and the rename.
+ * @template T @param {() => Promise<T>} write @returns {Promise<T>}
+ */
+function inSaveQueue(write) {
+  const run = saveQueue.then(write);
+  saveQueue = run.catch(() => {});
+  return run;
+}
+
+/**
+ * Changes the saved config without the editor, in the same queue and with the same backups as a save. It
+ * asks only that the file holds a JSON object, so a problem elsewhere in it does not stand in the way.
+ * A missing file has nothing to change.
+ * @param {string} path
+ * @param {(config: Record<string, unknown>) => Record<string, unknown> | null} edit  null: leave the file alone
+ * @returns {Promise<void>}
+ */
+export function rewriteConfigText(path, edit) {
+  return inSaveQueue(async () => {
+    const text = await readFile(path, "utf8").catch((err) => {
+      if (errCode(err) === "ENOENT") return null;
+      throw err;
+    });
+    if (text === null) return;
+    /** @type {unknown} */
+    let config;
+    try {
+      config = JSON.parse(text);
+    } catch {
+      // The parser's message quotes the file, which may hold secrets: the refusal below does not.
+    }
+    if (!isJsonObject(config)) throw new Error("the config file is not a JSON object");
+    const edited = edit(config);
+    if (edited) await writeConfig(path, JSON.stringify(edited, null, 2));
+  });
+}
+
+/**
  * @param {string} path
  * @param {unknown} text
- * @param {{ home?: string, validate?: typeof validateConfigText }} opts
+ * @param {SaveOptions} opts
  * @returns {Promise<{ saved: boolean, validation: ConfigValidation }>}
  */
 async function saveNow(path, text, opts) {
   const validation = await (opts.validate ?? validateConfigText)(text, opts);
   if (!validation.ok || typeof text !== "string") return { saved: false, validation };
+  await opts.guard?.(text);
+  await opts.beforeWrite?.();
+  await writeConfig(path, text);
+  return { saved: true, validation };
+}
 
+/** Backs up, then writes. @param {string} path @param {string} text */
+async function writeConfig(path, text) {
   const target = await writeTarget(path);
   await mkdir(dirname(target), { recursive: true });
   await backUp(target);
@@ -310,7 +364,6 @@ async function saveNow(path, text, opts) {
     await unlink(tmp).catch(() => {});
     throw err;
   }
-  return { saved: true, validation };
 }
 
 /**

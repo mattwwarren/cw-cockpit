@@ -224,7 +224,7 @@ version never holds anything: only the desktop shell can.
 An Electron window that runs its own loopback server on a **stable port** (24821; `COCKPIT_DESKTOP_PORT` overrides it, `COCKPIT_DESKTOP_PORT=0` picks any free port for a fresh origin as tests do, and a taken port falls back to any free one). The port matters: browser storage is keyed by origin, so a random port per launch would lose the saved pane layout on every restart. Same code on Linux and macOS. The window can only show its own origin; external
 links open in the system browser. It needs `claude` and `python3` on `PATH`, so
 launch it from a shell until a launcher/`.desktop` entry sets `PATH` for you.
-The phone/LAN server is separate: `COCKPIT_HOST=<lan-ip> node server.mjs`.
+To open the cockpit from a phone, see [LAN access](#lan-access).
 
 Gotcha: Electron holds `ready` until an ESM entry finishes evaluating, so
 `main.mjs` must not top-level-await `app.whenReady()` (it hangs silently).
@@ -268,6 +268,45 @@ Mouse in a terminal (the hidden tmux holds the mouse so the wheel scrolls its hi
 - `Ctrl`-click (`Cmd`-click) a URL: opens it in your browser
 - a program that takes the mouse (claude, vim, less) does its own selection and copy
 - typing while a shell is scrolled up returns it to the live bottom, and the key reaches the shell
+
+## LAN access
+
+The desktop app can also serve the cockpit to your network. It is off until you turn it on.
+1. Open the launcher editor (the gear beside **Workspace**), choose **General**, set **LAN access** to On and choose
+   a **Network interface**. Save is refused until you choose one.
+2. Open **Servers**. It shows the address, with **Copy URL** and **Turn off**. Open the copied URL on the
+   other device.
+
+What you are allowing:
+- Anyone with the LAN URL who can type into Claude can run commands on this computer as you. Attaching to your Claude
+  sessions is on whenever LAN access is.
+- Traffic is plain HTTP and the token is in the URL, so anyone who can watch the network can take it.
+- Even without `COCKPIT_ALLOW_LAN_LAUNCH=1` a viewer can read your agents, the cw feed, the launcher list, the
+  workspace tree, the server list and board art.
+- With `COCKPIT_ALLOW_LAN_LAUNCH=1` in the desktop app's environment a viewer can also open terminals, start
+  servers, read previews and notes, and edit the settings. The LAN settings themselves can only be changed from
+  the desktop app, but a shell can edit the config file, which applies at the next start.
+
+How it behaves:
+- LAN access stays on across restarts and on any network that gives this interface the same address; turn it off before joining a network you do not trust.
+- The URL has a token of its own, which is only kept in memory. It changes each time LAN access is turned on or
+  Cockpit restarts, so copy it again.
+- Turning it off, in **Servers** or in the settings, closes the server and drops everyone connected. If the change
+  cannot be saved, Servers says so: it is off for now and comes back at the next start.
+- If the interface loses that address, the server stops within seconds and Servers says why. It does not start
+  again by itself: save a change to the LAN settings, or restart Cockpit.
+- Editing the file does not stop a running LAN server; use Turn off.
+- It uses port 24822, or any free port when that one is taken. IPv4 only.
+
+The setting in `config.json`:
+
+```json
+"lan": { "enabled": true, "interface": { "name": "wlan0", "address": "192.168.1.20" } }
+```
+
+A server you start by hand ignores this setting: `COCKPIT_HOST=<lan-ip> node server.mjs` serves that address
+until you stop it. On an address other than loopback it now needs `COCKPIT_ALLOW_LAN_LAUNCH=1` to attach to Claude,
+as it already did for terminals.
 
 ## Launcher
 
@@ -343,7 +382,8 @@ the prompted values; the command still comes from config. Values are bounded
 text substituted in argv and are never interpreted as shell syntax. `path` is
 realpath-resolved and must stay inside `root` (no `..`, no
 symlink escape). Terminals are shell access, so launching and attaching are
-refused when bound to a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`.
+refused on a non-loopback address unless `COCKPIT_ALLOW_LAN_LAUNCH=1`. Attaching to Claude is refused
+there too, except on the desktop app's own [LAN access](#lan-access), which you turn on yourself.
 
 ### Editing presets in the app
 
@@ -430,6 +470,7 @@ step. Settings the schema marks `x-advanced` sit in a collapsed **Advanced** gro
 - `artServerUrl` (no downloads): `COCKPIT_ART_URL`, even when empty or invalid.
 - `appearance.theme` (`system`), `appearance.fontFamily` (the bundled font), `appearance.fontSize` (15): none.
 - `power.keepAwake` (`off`): none.
+- `lan.enabled` (off), `lan.interface` (none): none. See [LAN access](#lan-access).
 - `keybindings` (the default keys): none. Maps a shortcut id to `{"linux": "...", "mac": "..."}` (either may be
   left out) or to `null` for no key, for example `{"new-note": {"linux": "Control+Alt+K"}}`. The ids are listed
   in `config.schema.json` and in the editor's **Keyboard shortcuts** section, where you change a shortcut by
@@ -569,7 +610,8 @@ non-strict mode for now; tightening them is tracked in #4.
 
 The server can type into your agents and open shells. It binds 127.0.0.1, requires a random
 per-run token on every request, rejects WebSocket upgrades whose Origin is not
-itself, and only spawns for ids matching `^[0-9a-f]{8}$`. A preview reads only files under the
+itself, and only answers requests addressed to it by its own Host. [LAN access](#lan-access) adds a second listener
+on one chosen address, with its own token, Host and Origin; the desktop window's token never works there. It only spawns for ids matching `^[0-9a-f]{8}$`. A preview reads only files under the
 workspace root, renders them on the server with script stripped, and is refused on a LAN bind unless
 `COCKPIT_ALLOW_LAN_LAUNCH=1`.
 

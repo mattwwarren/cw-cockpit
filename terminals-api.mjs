@@ -42,10 +42,12 @@ const MAX_ACTIVITY_NAMES = 64;
  * @param {Tmux} deps.tmux
  * @param {Records} deps.records
  * @param {string | null} deps.claudeSessions  Claude Code's session-file directory (null: none)
- * @param {boolean} deps.shellAccess
+ * @param {(req: IncomingMessage) => boolean} deps.shellAccess  whether this request may use terminals
+ * @param {(req: IncomingMessage) => boolean} deps.claudeAttach  whether this request's listener attaches to Claude sessions
+ * @param {boolean} deps.recording  whether this process keeps the terminal records
  * @param {(req: IncomingMessage) => Promise<Record<string, unknown>>} deps.readJson
  * @param {(req: IncomingMessage) => void} deps.requireSameOriginJsonPost
- * @param {() => void} deps.requireShellAccess
+ * @param {(req: IncomingMessage) => void} deps.requireShellAccess
  * @param {(res: ServerResponse, status: number, body: unknown) => void} deps.sendJson
  * @param {number} [deps.drainMs]  how long an ended attach's output may take to drain
  * @param {() => Promise<string>} [deps.listProcesses]  the process table (terminal-activity.mjs)
@@ -56,6 +58,8 @@ export function createTerminalsApi({
   records,
   claudeSessions,
   shellAccess,
+  claudeAttach,
+  recording,
   readJson,
   requireSameOriginJsonPost,
   requireShellAccess,
@@ -74,7 +78,7 @@ export function createTerminalsApi({
   };
   /** @type {Map<string, Promise<unknown>>} */
   const resuming = new Map();
-  let recording = Promise.resolve();
+  let lastPass = Promise.resolve();
 
   /**
    * Records the live terminals and the conversation in each. Passes run one at a time. A terminal
@@ -83,8 +87,8 @@ export function createTerminalsApi({
    * out. Never throws.
    */
   function record() {
-    if (!records.enabled) return recording;
-    recording = recording.then(async () => {
+    if (!records.enabled) return lastPass;
+    lastPass = lastPass.then(async () => {
       try {
         const live = await tmux.list();
         const created = new Map(live.map((t) => [t.name, t.created ?? null]));
@@ -97,21 +101,21 @@ export function createTerminalsApi({
         log(err);
       }
     });
-    return recording;
+    return lastPass;
   }
 
   /** Keeps the records current on the server's own clock. @returns {() => void} stop */
   function startRecording(everyMs = RECORD_EVERY_MS) {
-    if (!shellAccess || !records.enabled) return () => {};
+    if (!recording || !records.enabled) return () => {};
     void record();
     const timer = setInterval(() => void record(), everyMs);
     timer.unref();
     return () => clearInterval(timer);
   }
 
-  /** @param {IncomingMessage} _req @param {ServerResponse} res */
-  async function list(_req, res) {
-    if (!shellAccess) return sendJson(res, 200, { terminals: [], ended: [] });
+  /** @param {IncomingMessage} req @param {ServerResponse} res */
+  async function list(req, res) {
+    if (!shellAccess(req)) return sendJson(res, 200, { terminals: [], ended: [] });
     const terminals = await tmux.list();
     const ended = await records.ended(new Set(terminals.map((t) => t.name))).catch((err) => {
       log(err);
@@ -120,8 +124,8 @@ export function createTerminalsApi({
     sendJson(res, 200, { terminals, ended });
   }
 
-  /** The configured launchers, with whether each is installed here. @param {IncomingMessage} _req @param {ServerResponse} res */
-  async function launchers(_req, res) {
+  /** The configured launchers, with whether each is installed here. @param {IncomingMessage} req @param {ServerResponse} res */
+  async function launchers(req, res) {
     const cfg = await loadConfig(configPath);
     const { appearance, problems: appearanceWarnings } = await readAppearance(configPath);
     const { shortcuts, problems: keybindingWarnings } = await readKeybindings(configPath);
@@ -133,7 +137,8 @@ export function createTerminalsApi({
       default: cfg.default,
       launchers: await launcherSummaries(cfg.launchers),
       warnings: [...cfg.warnings, ...appearanceWarnings, ...keybindingWarnings],
-      shellAccess,
+      shellAccess: shellAccess(req),
+      claudeAttach: claudeAttach(req),
       source: cfg.source,
       appearance,
       effectiveBindings: keysById(shortcuts),
@@ -146,7 +151,7 @@ export function createTerminalsApi({
   /** Starts a configured launcher in a workspace directory. @param {IncomingMessage} req @param {ServerResponse} res */
   async function launch(req, res) {
     requireSameOriginJsonPost(req);
-    requireShellAccess();
+    requireShellAccess(req);
     const body = await readJson(req);
     const cfg = await loadConfig(configPath);
     const launcher = cfg.launchers.find((l) => l.id === body.launcher);
@@ -161,7 +166,7 @@ export function createTerminalsApi({
   /** @param {IncomingMessage} req @param {ServerResponse} res */
   async function kill(req, res) {
     requireSameOriginJsonPost(req);
-    requireShellAccess();
+    requireShellAccess(req);
     const body = await readJson(req);
     const name = typeof body.name === "string" ? body.name : "";
     await tmux.kill(name);
@@ -173,7 +178,7 @@ export function createTerminalsApi({
   /** What is still running in the named terminals, asked before a tab closes. @param {IncomingMessage} req @param {ServerResponse} res */
   async function activity(req, res) {
     requireSameOriginJsonPost(req);
-    requireShellAccess();
+    requireShellAccess(req);
     const { names } = await readJson(req);
     if (!Array.isArray(names) || names.length > MAX_ACTIVITY_NAMES) throw new RequestError("bad session names");
     if (!names.every((name) => typeof name === "string" && SESSION_RE.test(name)))
@@ -184,7 +189,7 @@ export function createTerminalsApi({
 
   /**
    * Follows a page's attach to tmux session `name` (the tmux client's output). The returned function,
-   * called when the attach process has exited on its own (not when the page left: server.mjs does
+   * called when the attach process has exited on its own (not when the page left: pty-attach.mjs does
    * not ask then), tells whether the tmux server went, so the pane stays to be resumed: the client's
    * last words say so, and tmux confirms the session is gone.
    * @param {import("node:stream").Readable} output
@@ -235,7 +240,7 @@ export function createTerminalsApi({
   /** @param {IncomingMessage} req @param {ServerResponse} res */
   async function resume(req, res) {
     requireSameOriginJsonPost(req);
-    requireShellAccess();
+    requireShellAccess(req);
     const body = await readJson(req);
     const name = typeof body.name === "string" ? body.name : "";
     if (!SESSION_RE.test(name)) throw new RequestError("bad session name");

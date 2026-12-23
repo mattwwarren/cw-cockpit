@@ -2,20 +2,21 @@
 import { ptyUrl } from "../core/api.js";
 import { el, focusBody, icon, paneButton, reportError, serverDrawer, serverStart } from "../core/dom.js";
 import { onMonoFontLate } from "../core/fonts.js";
-import { state } from "../core/state.js";
+import { LAN_CLAUDE_OFF, state } from "../core/state.js";
 import { readTermTheme } from "../core/term-theme.js";
 import { dirOf } from "../core/workspace.js";
 import { PANE_CONNECTION_EVENT, PANE_DISPOSED_EVENT, PREVIEW_OPEN_EVENT, RESUME_REQUEST_EVENT } from "../lib/events.js";
 import { createInputBuffer } from "../lib/input-buffer.js";
+import { KIND_CLAUDE } from "../lib/kinds.js";
 import { leavesOf, paneKey } from "../lib/layout.js";
 import { clipboardWrite } from "../lib/osc52.js";
-import { findPreviewLinks } from "../lib/preview-links.js";
 import { endedText } from "../lib/resume.js";
 import { shortCwd } from "../lib/sessions.js";
 import { matchShortcut } from "../lib/shortcuts.js";
 import { isNewlineKey, NEWLINE_INPUT } from "../lib/terminal-keys.js";
 import { wireSplitButton } from "./launch.js";
 import { saveLayout } from "./persistence.js";
+import { previewLinkAt } from "./preview-link-at.js";
 import { invalidateRail } from "./rail.js";
 import { relaunchServer, renderServers, saveServers, serverPanes } from "./servers.js";
 import { detachLeaf } from "./splits.js";
@@ -49,7 +50,19 @@ export function sendInput(pane, data) {
   return true;
 }
 
+/** Whether the server refuses to attach this pane: a Claude session on a LAN bind without the opt-in. */
+const attachRefused = (pane) => pane.kind === KIND_CLAUDE && !state.launchInfo.claudeAttach;
+
+/** Says why a Claude pane stays empty. Trying again cannot help, so the banner is not a button to press. */
+function showAttachRefused(pane) {
+  pane.input.clear();
+  pane.banner.disabled = true;
+  showBanner(pane, LAN_CLAUDE_OFF);
+  window.dispatchEvent(new CustomEvent(PANE_CONNECTION_EVENT, { detail: { pane, connected: false } }));
+}
+
 function connect(pane) {
+  if (attachRefused(pane)) return showAttachRefused(pane);
   const ws = new WebSocket(ptyUrl(pane));
   ws.binaryType = "arraybuffer";
   let opened = false;
@@ -97,6 +110,8 @@ function connect(pane) {
 }
 
 function connectionLost(pane, opened) {
+  // The refusal can come before the page has read what the server allows.
+  if (attachRefused(pane)) return showAttachRefused(pane);
   pane.input.clear();
   window.dispatchEvent(new CustomEvent(PANE_CONNECTION_EVENT, { detail: { pane, connected: false } }));
   if (pane.ended || pane.serverExited || (!pane.expectedSessionId && pane.banner.classList.contains("show"))) return;
@@ -149,26 +164,6 @@ function mountPane(pane) {
     pane.focusWhenMounted = false;
     pane.term.focus();
   }
-}
-
-/**
- * The preview link under a click on this pane's terminal, or null. The cell is found from the
- * screen's box and the terminal's grid; the line is the buffer row under it (the viewport's top
- * plus the row), read as one row of text.
- * @param {any} term
- * @param {{ dir: string }} pane
- * @param {MouseEvent} event
- */
-function previewLinkAt(term, pane, event) {
-  const screen = term.element?.querySelector(".xterm-screen");
-  if (!screen) return null;
-  const box = screen.getBoundingClientRect();
-  if (!box.width || !box.height) return null;
-  const col = Math.min(term.cols - 1, Math.floor(((event.clientX - box.left) / box.width) * term.cols));
-  const viewRow = Math.min(term.rows - 1, Math.floor(((event.clientY - box.top) / box.height) * term.rows));
-  const buffer = term.buffer.active;
-  const line = buffer.getLine(buffer.viewportY + viewRow)?.translateToString(true) ?? "";
-  return findPreviewLinks(line, pane.dir).find((link) => col >= link.start && col < link.end) ?? null;
 }
 
 /** @param {{ kind: string, id: string, label?: string, dot?: string, dir?: string, ended?: object, expectedSessionId?: string }} spec */

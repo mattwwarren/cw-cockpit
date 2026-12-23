@@ -16,7 +16,7 @@ import {
 } from "../../lib/config-doc.js";
 import { FALLBACK_HINTS } from "../../lib/config-hints.js";
 import { firstProblemTarget, noProblems, placeProblems, withLocalProblems } from "../../lib/config-problems.js";
-import { setSettingText, settingFields, settingsLayout } from "../../lib/config-schema.js";
+import { deletePath, setPath, setSettingText, settingFields, settingsLayout } from "../../lib/config-schema.js";
 
 export const GENERAL = "general";
 
@@ -76,6 +76,11 @@ export function createEditorState(modeName) {
     layout: [], // what the schema says General holds, in order (lib/config-schema.js)
     /** @type {import("../../lib/config-schema.js").SettingField[]} */
     fields: [], // the generic settings among them
+    /** @type {string[]} */
+    customPaths: [], // the paths of those with a widget of their own (CUSTOM_EDITORS)
+    /** @type {import("../../lib/lan.js").LanInterface[]} */
+    lanInterfaces: [], // this computer's live interfaces (sent by the server)
+    lanManage: false, // whether this page may change the LAN settings; if not, the list above was withheld
     /** @type {Record<string, { env: string, value: string }>} */
     overrides: {}, // settings an environment variable is overriding now, by path (sent by the server)
     justSaved: false,
@@ -88,15 +93,10 @@ export function createEditorState(modeName) {
     text() !== s.baselineText;
   /** @returns {import("../../lib/config-doc.js").Item | null} */
   const selectedItem = () => s.doc.items.find((i) => i.key === s.selected) ?? null;
-  const unsupported = () => unsupportedPaths(s.doc, modeName, s.fields);
+  const unsupported = () => unsupportedPaths(s.doc, modeName, s.fields, s.customPaths);
   const recomputeProblems = () => {
     s.problems = withLocalProblems(
-      placeProblems(
-        s.serverProblems,
-        s.doc,
-        modeName,
-        s.fields.map((f) => f.path),
-      ),
+      placeProblems(s.serverProblems, s.doc, modeName, [...s.fields.map((f) => f.path), ...s.customPaths]),
       s.doc,
       s.argumentErrors,
     );
@@ -136,11 +136,26 @@ export function createEditorState(modeName) {
     },
     emit,
 
-    /** Starts editing a loaded document. `schema` and `overrides` are what the server sent with it. @param {import("../../lib/config-doc.js").Doc} doc */
-    load(doc, { path, exists, recovery, hints = FALLBACK_HINTS, schema = null, overrides = {} }) {
+    /** Starts editing a loaded document. Everything from `schema` on is what the server sent with it. @param {import("../../lib/config-doc.js").Doc} doc */
+    load(
+      doc,
+      {
+        path,
+        exists,
+        recovery,
+        hints = FALLBACK_HINTS,
+        schema = null,
+        overrides = {},
+        lanInterfaces = /** @type {import("../../lib/lan.js").LanInterface[]} */ ([]),
+        lanManage = false,
+      },
+    ) {
       s.doc = doc;
       s.layout = settingsLayout(schema);
       s.fields = settingFields(schema);
+      s.customPaths = s.layout.flatMap((entry) => (entry.kind === "custom" ? [entry.path] : []));
+      s.lanInterfaces = lanInterfaces;
+      s.lanManage = lanManage;
       s.overrides = overrides;
       s.argumentDrafts.clear();
       s.argumentErrors.clear();
@@ -276,6 +291,16 @@ export function createEditorState(modeName) {
       else s.doc.keybindings = block;
       edited();
     },
+    /** A setting with a widget of its own, inside a group; undefined removes it. @param {string} path @param {unknown} value */
+    setCustom(path, value) {
+      if (value === undefined) deletePath(s.doc.settings, path);
+      else {
+        // As for a typed setting: it replaces a group that was not an object.
+        delete s.doc.extras[path.split(".")[0] ?? ""];
+        setPath(s.doc.settings, path, value);
+      }
+      edited();
+    },
 
     revert() {
       s.doc = structuredClone(s.baselineDoc);
@@ -287,7 +312,7 @@ export function createEditorState(modeName) {
       structural();
     },
     dropUnsupported() {
-      removeUnsupported(s.doc, modeName, s.fields);
+      removeUnsupported(s.doc, modeName, s.fields, s.customPaths);
       s.forceDirty = true;
       structural();
     },

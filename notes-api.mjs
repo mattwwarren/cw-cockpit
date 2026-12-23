@@ -17,7 +17,7 @@ const BODY_MAX = MAX_NOTE_BYTES * 6 + 1024;
  *   sendJson: (res: ServerResponse, status: number, body: unknown) => void,
  *   readJson: (req: IncomingMessage, max: number) => Promise<Record<string, unknown>>,
  *   requireSameOriginJsonPost: (req: IncomingMessage) => void,
- *   isAllowed: () => boolean,
+ *   isAllowed: (req: IncomingMessage) => boolean,
  * }} deps
  * @returns {(req: IncomingMessage, res: ServerResponse, url: URL) => Promise<boolean>}
  */
@@ -26,7 +26,7 @@ export function createNotesApi({ getDir, sendJson, readJson, requireSameOriginJs
     const saving = url.pathname === "/api/notes/save";
     if (!saving && url.pathname !== "/api/notes/read") return false;
     try {
-      if (!isAllowed()) throw new RequestError("notes need COCKPIT_ALLOW_LAN_LAUNCH=1 on a LAN bind", 403);
+      if (!isAllowed(req)) throw new RequestError("notes need COCKPIT_ALLOW_LAN_LAUNCH=1 on a LAN bind", 403);
       if (saving) requireSameOriginJsonPost(req);
       else if (req.method !== "GET") throw new RequestError("GET required", 405);
       const body = saving ? await readJson(req, BODY_MAX) : null;

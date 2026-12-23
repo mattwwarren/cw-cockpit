@@ -194,12 +194,30 @@ test("workflow: scheduled and manual, least privilege, and reports the job statu
     "node scripts/report-external-tier.mjs",
     // One run at a time, so two failures cannot both create the issue.
     "group: external-tier",
-    // The test step times out before the job does, so a hung test still gets reported.
-    "timeout-minutes: 15",
-    "timeout-minutes: 5",
+    "timeout-minutes: 35",
     "persist-credentials: false",
     `GH_TOKEN: \${{ github.token }}`,
     `GH_REPO: \${{ github.repository }}`,
   ])
     assert.ok(text.includes(needed), `external-tier.yml is missing ${needed}`);
+});
+
+// A job timeout cancels the job and skips the report, so every step that can stall must fail on
+// its own limit first.
+test("workflow: the steps before the report time out before the job does", () => {
+  const text = workflow();
+  const jobLimit = Number(text.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1]);
+  const steps = text
+    .split(/^ {4}steps:$/m)[1]
+    .split(/^ {6}- /m)
+    .slice(1);
+  const report = steps.findIndex((step) => step.includes("scripts/report-external-tier.mjs"));
+  assert.ok(report > 0, "expected steps before the report step");
+  let total = 0;
+  for (const step of steps.slice(0, report)) {
+    const limit = step.match(/^ {8}timeout-minutes: (\d+)$/m);
+    assert.ok(limit, `step has no timeout-minutes: ${step.split("\n")[0]}`);
+    total += Number(limit[1]);
+  }
+  assert.ok(total < jobLimit, `step timeouts add up to ${total}, job timeout is ${jobLimit}`);
 });

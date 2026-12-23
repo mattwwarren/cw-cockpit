@@ -315,10 +315,8 @@ test("one click on another row's keys ends this recording and starts that one", 
   const height = async () => (await shortcutRow("quit").boundingBox())?.height;
   const long = { quit: { linux: "Control+Super+Alt+Shift+PageDown" } }; // wider than the button's least width
   try {
-    for (const [width, keys] of [1280, 390].flatMap((w) => [
-      [w, {}],
-      [w, long],
-    ])) {
+    const cases = [1280, 390].flatMap((width) => [{}, long].map((keys) => ({ width, keys })));
+    for (const { width, keys } of cases) {
       await c.page.setViewportSize({ width, height: 800 });
       await openWith(keys); // opened at this width: below 720px the editor shows one pane at a time
       const next = await shortcutRow("quit").evaluate((row) => {

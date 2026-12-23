@@ -146,6 +146,11 @@ test("an invalid keybinding is explained, reachable from the footer, and blocks 
 test("the section fits in light, dark and at phone width", async () => {
   await openWith(OVERRIDES);
   await summary().click();
+  // An earlier test saved Theme=light, and the page keeps that explicit choice, which beats the
+  // emulated scheme (tokens.css). Back to "system" (no attribute) so the dark passes are dark.
+  await c.page.evaluate(() => delete document.documentElement.dataset.theme);
+  /** @type {Record<string, string>} */
+  const backgrounds = {};
   try {
     for (const [name, colorScheme, width] of /** @type {const} */ ([
       ["light", "light", 1280],
@@ -162,6 +167,11 @@ test("the section fits in light, dark and at phone width", async () => {
         .locator(".ce-detail-body")
         .evaluate((body) => body.scrollWidth - body.clientWidth);
       assert.ok(overflow <= 0, `${name}: nothing is cut off sideways`);
+      backgrounds[name] = await dialog().evaluate((d) => getComputedStyle(d).backgroundColor);
+      if (colorScheme === "dark") {
+        const light = backgrounds[name.replace("dark", "light")];
+        assert.notEqual(backgrounds[name], light, `${name}: renders dark, not the light palette again`);
+      }
       await c.shot(`keybindings-${name}`);
       await scan(`General, Keyboard shortcuts (${name})`);
     }

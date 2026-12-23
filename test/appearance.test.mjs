@@ -20,8 +20,7 @@ import {
 import { hydrate, removeUnsupported, toDocument, unsupportedPaths } from "../public/lib/config-doc.js";
 import { placeProblems } from "../public/lib/config-problems.js";
 import { setSettingText, settingFields, settingText } from "../public/lib/config-schema.js";
-import { createSessionRecords } from "../session-records.mjs";
-import { createTerminalsApi } from "../terminals-api.mjs";
+import { launchersResponse } from "./launchers-api-stub.mjs";
 
 const FIELDS = settingFields(CONFIG_SCHEMA);
 const appearanceField = (/** @type {string} */ key) => {
@@ -210,28 +209,10 @@ test("/api/launchers serves only a clean appearance, and reports what was droppe
       appearance: { fontFamily: 'Evil"; } body { display: none', fontSize: 99 },
     }),
   );
-  /** @type {any[]} */
-  const sent = [];
-  const api = createTerminalsApi({
-    configPath: hostile,
-    tmux: {
-      list: async () => [],
-      launch: async () => ({ name: "", label: "" }),
-      kill: async () => {},
-      listPanes: async () => "",
-    },
-    records: createSessionRecords({ file: null }),
-    claudeSessions: null,
-    shellAccess: true,
-    readJson: async () => ({}),
-    requireSameOriginJsonPost: () => {},
-    requireShellAccess: () => {},
-    sendJson: (_res, _status, body) => sent.push(body),
-  });
-  await api.launchers(/** @type {any} */ ({}), /** @type {any} */ ({}));
-  assert.deepEqual(sent[0].appearance, { fontFamily: null, fontSize: null, theme: "system" });
+  const sent = await launchersResponse(hostile);
+  assert.deepEqual(sent.appearance, { fontFamily: null, fontSize: null, theme: "system" });
   assert.equal(
-    sent[0].warnings.filter((/** @type {string} */ w) => w.startsWith("appearance.")).length,
+    sent.warnings.filter((/** @type {string} */ w) => w.startsWith("appearance.")).length,
     2,
     "both dropped values are reported",
   );

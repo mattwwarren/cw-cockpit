@@ -96,3 +96,34 @@ test("removeItem with an unknown key removes nothing", () => {
   assert.equal(removeItem(doc, "item-nope", "launchers"), null);
   assert.equal(doc.items.length, 2);
 });
+
+test("Revert restores the keybindings block, and an edit to it is an unsaved change", () => {
+  const keybindings = { "new-note": { linux: "Control+Alt+K" }, "close-tab": null };
+  const editor = loaded({ ...sample, keybindings });
+  assert.equal(editor.dirty(), false);
+  /** @type {any} */ (editor.s.doc.keybindings)["new-note"].linux = "Control+Alt+J";
+  assert.equal(editor.dirty(), true);
+  editor.revert();
+  assert.deepEqual(editor.s.doc.keybindings, keybindings);
+  assert.equal(editor.dirty(), false);
+});
+
+test("a save keeps the keybindings block in the baseline Revert goes back to", () => {
+  const editor = loaded({ ...sample, keybindings: { "close-tab": null } });
+  editor.s.doc.keybindings = { "new-note": null };
+  const sent = send(editor);
+  editor.markSaved(sent.text, sent.doc);
+  assert.equal(editor.dirty(), false);
+  editor.s.doc.keybindings = {};
+  editor.revert();
+  assert.deepEqual(editor.s.doc.keybindings, { "new-note": null });
+});
+
+test("the effective bindings the server sent are kept for the form; none sent is an empty map", () => {
+  assert.deepEqual(loaded().s.effectiveBindings, {});
+  const editor = createEditorState("launchers");
+  const effectiveBindings = { "new-tab": { linux: "Control+Alt+K", mac: "" } };
+  const { doc } = hydrate(sample, "launchers");
+  editor.load(doc, { path: "/tmp/config.json", exists: true, recovery: "", effectiveBindings });
+  assert.deepEqual(editor.s.effectiveBindings, effectiveBindings);
+});

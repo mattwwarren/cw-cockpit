@@ -32,6 +32,10 @@ Keyboard (desktop app; Linux/Windows shown, macOS uses Cmd where noted):
   by the OS/window manager and is not an app binding.
 - Rule: a registered app shortcut always wins over the terminal; anything not
   registered always reaches the terminal, except the drag-cancel Esc below.
+- The keys listed here are the defaults; config.json `keybindings` can change them. Whatever matches or shows
+  a shortcut in the page or in the Help dialog uses the keys in effect, never the defaults: on Linux a
+  replaced key goes back to the terminal, and Help has no line for a shortcut without a key
+  (`test/e2e/rebind.e2e.mjs`). The native menus, and the shortcuts the main process runs, still use the defaults.
 - Drag-cancel Esc, an explicit and bounded exception to the protected-keys rule: Esc cancels a pane or
   tab drag, and only while a pointer drag is active (button held, past the 6 px threshold, until
   release). It is the keyboard half of that one pointer gesture, not an app shortcut (no `SHORTCUTS`
@@ -240,7 +244,9 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
   block is shown above the section even while it is collapsed, word for word
   (`keybindings.<id>.<platform>: <reason>`), and "N problems" moves focus to the section. The keys shown are
   then the defaults for the refused entries. Reverting and saving keep the block as it is in the file
-  (`test/e2e/config-editor-keybindings.e2e.mjs`).
+  (`test/e2e/config-editor-keybindings.e2e.mjs`). On Linux, opening the editor applies the file's app
+  shortcuts at once, and so does saving; writing the file alone applies nothing
+  (`test/e2e/rebind.e2e.mjs`).
 - General in Launchers also holds the optional Art server URL. Its hint explains that
   changes apply after a restart and that `COCKPIT_ART_URL` takes precedence. Clearing
   the field removes the saved origin (`test/e2e/art-setting.e2e.mjs`).

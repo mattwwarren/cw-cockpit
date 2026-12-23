@@ -430,9 +430,12 @@ step. Settings the schema marks `x-advanced` sit in a collapsed **Advanced** gro
 - `power.keepAwake` (`off`): none.
 - `keybindings` (the default keys): none. Maps a shortcut id to `{"linux": "...", "mac": "..."}` (either may be
   left out) or to `null` for no key, for example `{"new-note": {"linux": "Control+Alt+K"}}`. The ids are listed
-  in `config.schema.json` and in the editor's **Keyboard shortcuts** section, which is read-only. For now the
-  block is only checked: Save refuses a key that a terminal needs or that another shortcut has, and a
-  hand-edited mistake gives a warning and counts as the default. The app still answers to its default keys.
+  in `config.schema.json` and in the editor's **Keyboard shortcuts** section, which is read-only. Save
+  refuses a key that a terminal needs or that another shortcut has, and a hand-edited mistake gives a warning
+  and counts as the default. On Linux a hand edit applies when you open the launcher editor (no save needed),
+  and every save in the editor applies the file too; **Help > Keyboard Shortcuts** then shows the new keys. Not
+  yet: the shortcuts the desktop process runs itself (quit, restart, reload, zoom, full screen, developer
+  tools and the edit commands except Copy) keep their default keys, and the native menus show the defaults.
 - `cwFeedIntervalSeconds` (Advanced; 20, from 5 to 3600): `COCKPIT_CW_INTERVAL_S`.
 - `cwTickSeconds` (Advanced; 30, from 1 to 3600): `COCKPIT_CW_TICK_S`.
 

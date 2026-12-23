@@ -215,6 +215,12 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   `node scripts/generate-shortcut-ids.mjs` (a test fails until you do; it writes `shortcut-ids.js` and the id list in `config.schema.json`). The menu, both dispatch
   paths, the terminal pass-through and the Help text are generated from it, and its
   unit test rejects duplicates and shadowed terminal keys (`violatesProtectedKeys`).
+  **The registry holds the defaults; `state.shortcuts` is the live table** in the page (`withAppKeys`:
+  app-scope keys from the config's `keybindings`, main-scope keys from the registry, because main still runs
+  the defaults). `keyboard.js` and `panes.js` match against it. Two things replace it: `refreshLaunchers()`
+  (page load, the launcher menu, a config save) and the launcher editor's load, which dispatches
+  `BINDINGS_LOADED_EVENT`. The Help dialog in main reads the file through `readLiveShortcuts`
+  (`keybindings-config.mjs`) each time it opens. The native menus are still built from the registry.
   There are **two dispatch paths, one registry** (D-14): `scope:"main"` entries (quit,
   restart, zoom, reload, devtools, edit commands) run in the Electron main process from
   `before-input-event` via `main-actions.mjs`, so they work even if the page is wedged;

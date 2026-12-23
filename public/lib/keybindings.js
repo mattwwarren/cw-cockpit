@@ -100,22 +100,26 @@ export function acceleratorProblem(value) {
 }
 
 /**
- * The registry's spelling of a combination acceleratorProblem accepts.
- * @param {string} value
+ * A combination in the registry's spelling: modifiers in a fixed order, then the key.
+ * @param {Parsed} parsed
  * @param {Platform} platform
+ * @param {string} [unnamed]  what to call a key the registry has no name for (one that may not be bound)
  */
-function canonicalAccelerator(value, platform) {
-  const parsed = /** @type {Parsed} */ (parseAccelerator(value));
+export function formatAccelerator(parsed, platform, unnamed = parsed.key) {
   return [
     parsed.ctrl && "Control",
     parsed.meta && (platform === "mac" ? "Command" : "Super"),
     parsed.alt && "Alt",
     parsed.shift && "Shift",
-    KEY_NAMES.get(parsed.key),
+    KEY_NAMES.get(parsed.key) ?? unnamed,
   ]
     .filter(Boolean)
     .join("+");
 }
+
+/** The registry's spelling of a combination acceleratorProblem accepts. @param {string} value @param {Platform} platform */
+const canonicalAccelerator = (value, platform) =>
+  formatAccelerator(/** @type {Parsed} */ (parseAccelerator(value)), platform);
 
 /**
  * @param {ProblemCode} code

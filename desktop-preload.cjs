@@ -27,6 +27,10 @@ contextBridge.exposeInMainWorld("CockpitDesktop", {
   setKeepAwake(hold) {
     ipcRenderer.send("cockpit:keep-awake", hold);
   },
+  // Whether the shortcut editor is recording a key: main then leaves its own shortcuts to the page.
+  setCaptureActive(active) {
+    ipcRenderer.send("cockpit:capture-active", active);
+  },
   // cb({ maximized }) on every maximize/unmaximize and once when the page has loaded.
   onWindowState(cb) {
     ipcRenderer.on("cockpit:window-state", (_event, state) => cb({ maximized: state?.maximized === true }));

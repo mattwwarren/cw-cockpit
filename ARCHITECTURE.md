@@ -37,7 +37,8 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
     (`cw-feed-config.mjs`: the cw poll interval and scheduler tick); `readEditorState` also sends the editor the
     `overrides` map {setting path: {env, value}} so it can mark them;
     `keybindings-config.mjs` reads the config's `keybindings` block for the server (the effective shortcuts, and
-    the problems `/api/launchers` reports as warnings); the validator and `readEditorState`'s
+    the problems `/api/launchers` reports as warnings) and holds `startupKeybindings`, the one read that fixes the
+    main process's shortcuts until a restart; the validator and `readEditorState`'s
     `effectiveBindings` use the same rules, `resolveKeybindings` in `public/lib/keybindings.js`;
     `server-config.mjs` loads the independent server-command allowlist.
   - `errors.mjs` narrows `unknown` JSON and caught errors (a leaf module);
@@ -183,7 +184,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   selection, validation verdict; no DOM or network); `sync.js` talks to `/api/config` and
   `/api/server-config`; `list.js` and `detail.js` draw the two sides; `general.js` draws the General form
   from the schema (a text input or select per setting, the Advanced group, the few named custom widgets);
-  `keybindings-table.js` is the custom widget for `keybindings`: a read-only list of the keys in effect;
+  `keybindings-table.js` is the custom widget for `keybindings`: a read-only list of the keys in the saved file;
   `env-mark.js` is the "$" marker and its tooltip for a setting an environment variable overrides;
   `fields.js` holds the shared form pieces (buttons, labelled fields with errors, the Advanced disclosure,
   environment rows). `lib/config-schema.js` reads the schema into fields (`settingsLayout`, `settingFields`)
@@ -215,19 +216,22 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   `node scripts/generate-shortcut-ids.mjs` (a test fails until you do; it writes `shortcut-ids.js` and the id list in `config.schema.json`). The menu, both dispatch
   paths, the terminal pass-through and the Help text are generated from it, and its
   unit test rejects duplicates and shadowed terminal keys (`violatesProtectedKeys`).
-  **The registry holds the defaults; `state.shortcuts` is the live table** in the page (`withAppKeys`:
-  app-scope keys from the config's `keybindings`, main-scope keys from the registry, because main still runs
-  the defaults). `keyboard.js` and `panes.js` match against it. Two things replace it: `refreshLaunchers()`
+  **The registry holds the defaults; `state.shortcuts` is the live table** in the page: `withMainKeys` puts in
+  the main-scope keys main started with (`mainBindings` from `/api/launchers`), then `withAppKeys` the app-scope
+  keys of the config's `keybindings` as it is now (`effectiveBindings`), leaving out a key main still holds. `keyboard.js` and `panes.js` match against it. Two things replace it: `refreshLaunchers()`
   (page load, the launcher menu, a config save) and the launcher editor's load, which dispatches
   `BINDINGS_LOADED_EVENT`. The Help dialog in main reads the file through `readLiveShortcuts`
-  (`keybindings-config.mjs`) each time it opens. The native menus are still built from the registry.
+  (`keybindings-config.mjs`) each time it opens. Main's own dispatch, the native menus and `mainBindings` all use
+  `startupKeybindings`, one memoised read shared by main and its in-process server, so they cannot disagree; it
+  logs one warning for what it refused. Main-scope changes therefore need a restart, not a page -> main channel.
   There are **two dispatch paths, one registry** (D-14): `scope:"main"` entries (quit,
   restart, zoom, reload, devtools, edit commands) run in the Electron main process from
   `before-input-event` via `main-actions.mjs`, so they work even if the page is wedged;
   `scope:"app"` entries run in the page: `keyboard.js` matches the key and calls
   `runAppAction` in `desktop-actions.js`, where you add the `case` for the new id.
   Menu items show their accelerator with `registerAccelerator: false`, so exactly one
-  path fires per keypress. xterm's key handler in `panes.js` lets every registered
+  path fires per keypress. macOS ignores that option and registers what it shows, so there `desktop-menu.mjs`
+  gives app-scope items no accelerator: a registered one would outlive a live rebind. xterm's key handler in `panes.js` lets every registered
   shortcut through. Keys internal to a focused widget under a standard ARIA pattern
   (arrows in a tablist, a divider or a list; Esc and Enter on the focused control) are
   not app shortcuts and stay with that widget, as `splits.js`, `servers.js` and

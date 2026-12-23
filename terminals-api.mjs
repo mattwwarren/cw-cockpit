@@ -7,11 +7,11 @@
 import { realpath } from "node:fs/promises";
 import { readAppearance } from "./appearance.mjs";
 import { readClaudeSessions } from "./claude-sessions.mjs";
-import { readKeybindings } from "./keybindings-config.mjs";
+import { readKeybindings, startupKeybindings } from "./keybindings-config.mjs";
 import { commandAvailable, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
 import { readNotesDir } from "./notes.mjs";
-import { keysById } from "./public/lib/keybindings.js";
+import { keysById, mainBindingsById } from "./public/lib/keybindings.js";
 import { planResume } from "./resume-plan.mjs";
 import { readRuntimeSettings } from "./runtime-settings.mjs";
 import { PANE_FORMAT, listProcesses as psProcesses, terminalActivity } from "./terminal-activity.mjs";
@@ -63,6 +63,8 @@ export function createTerminalsApi({
   drainMs = 1000,
   listProcesses = psProcesses,
 }) {
+  // Read now, not at the first request: these are the main-scope keys in effect until a restart.
+  const startup = startupKeybindings(configPath);
   // The same trouble (an unreadable records file) is logged once until it clears, not every poll.
   let lastLogged = "";
   const log = (/** @type {unknown} */ err) => {
@@ -135,6 +137,7 @@ export function createTerminalsApi({
       source: cfg.source,
       appearance,
       effectiveBindings: keysById(shortcuts),
+      mainBindings: mainBindingsById((await startup).shortcuts),
       keepAwake: (await readRuntimeSettings(configPath))["power.keepAwake"]?.value,
       notesDir: await readNotesDir(configPath, cfg.root).catch(() => ""),
     });

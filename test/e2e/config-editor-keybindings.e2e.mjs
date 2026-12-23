@@ -81,6 +81,7 @@ test("the section lists the keys in effect and says how to change one", async ()
   assert.equal(await textOf(row("new-tab").locator("dd")), "Ctrl+Shift+T", "a default");
   assert.equal(await textOf(row("close-tab").locator("dd")), "Not bound", "null unbinds");
   assert.match(await textOf(section().locator(".ce-hint")), /close this editor, edit keybindings in config\.json/);
+  assert.match(await textOf(section().locator(".ce-hint")), /such as Quit and Zoom apply after a restart\.$/);
   assert.equal(await section().locator("input, select, button").count(), 0, "read-only");
   await c.shot("keybindings-open");
   await scan("General, Keyboard shortcuts open");

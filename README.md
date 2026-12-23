@@ -243,9 +243,11 @@ machine that can reach the port can drive the window and its terminals.
 
 Shortcuts work while a terminal has focus: a registered shortcut always wins over
 the terminal, and every other key reaches it. **Help → Keyboard Shortcuts** lists
-all of them and the menus show them beside each action; both are generated from
-the registry in `public/lib/shortcuts.js`, the only place a binding is defined.
-Linux/Windows keys (macOS uses Cmd where noted in the menus; it is unverified):
+the keys in effect. The menus show the keys the app started with beside each action; on
+macOS only for the shortcuts the desktop process runs (see `keybindings` below). The
+defaults come from the registry in `public/lib/shortcuts.js`, the only place one is
+defined; `keybindings` in config.json changes them. Default Linux/Windows keys (macOS
+uses Cmd for most; it is unverified):
 - `Ctrl+Tab` / `Ctrl+Shift+Tab` (or `Ctrl+PageDown` / `Ctrl+PageUp`): next / previous tab, in tab-strip order, wrapping
 - `Ctrl+1`…`8`: jump to that tab; `Ctrl+9`: last tab
 - `Ctrl+Shift+T` / `Ctrl+Shift+W`: new tab / close tab (ends its terminals, and asks first if something is running)
@@ -432,10 +434,12 @@ step. Settings the schema marks `x-advanced` sit in a collapsed **Advanced** gro
   left out) or to `null` for no key, for example `{"new-note": {"linux": "Control+Alt+K"}}`. The ids are listed
   in `config.schema.json` and in the editor's **Keyboard shortcuts** section, which is read-only. Save
   refuses a key that a terminal needs or that another shortcut has, and a hand-edited mistake gives a warning
-  and counts as the default. On Linux a hand edit applies when you open the launcher editor (no save needed),
-  and every save in the editor applies the file too; **Help > Keyboard Shortcuts** then shows the new keys. Not
-  yet: the shortcuts the desktop process runs itself (quit, restart, reload, zoom, full screen, developer
-  tools and the edit commands except Copy) keep their default keys, and the native menus show the defaults.
+  and counts as the default. A hand edit applies when you open the launcher editor (no save needed),
+  and every save in the editor applies the file too; **Help > Keyboard Shortcuts** then shows the new keys
+  (tested on Linux only). The shortcuts the desktop process runs itself (quit, restart, reload, zoom, full
+  screen, developer tools and the edit commands except Copy) apply after a restart. If you give one of their
+  keys to another shortcut, that shortcut has no key until then. The native menus show the keys from the last
+  start; on macOS, where a menu key is always active, they show none for shortcuts that change without a restart.
 - `cwFeedIntervalSeconds` (Advanced; 20, from 5 to 3600): `COCKPIT_CW_INTERVAL_S`.
 - `cwTickSeconds` (Advanced; 30, from 1 to 3600): `COCKPIT_CW_TICK_S`.
 

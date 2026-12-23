@@ -310,8 +310,8 @@ test("a check that comes back mid-recording leaves the recording as it is", asyn
     await route.continue();
   });
   try {
-    await shortcutRow("new-tab").getByRole("button", { name: "Unbind New Tab" }).click();
     const asked = c.page.waitForRequest((request) => validate(new URL(request.url())));
+    await shortcutRow("new-tab").getByRole("button", { name: "Unbind New Tab" }).click();
     await asked;
     await record("new-note");
     release();

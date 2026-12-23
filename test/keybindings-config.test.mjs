@@ -13,7 +13,7 @@ import {
   saveConfigText,
   validateConfigText,
 } from "../config-editor.mjs";
-import { readKeybindings } from "../keybindings-config.mjs";
+import { readKeybindings, readLiveShortcuts } from "../keybindings-config.mjs";
 import { hydrate, toDocument, unsupportedPaths } from "../public/lib/config-doc.js";
 import { placeProblems } from "../public/lib/config-problems.js";
 import { settingFields, settingsLayout } from "../public/lib/config-schema.js";
@@ -120,6 +120,19 @@ test("/api/launchers reports the refused keybinding and still serves the launche
   assert.equal(body.warnings.length, 1);
   assert.match(body.warnings[0], PROTECTED_PROBLEM);
   assert.equal(body.launchers.length, 1);
+});
+
+test("/api/launchers carries the effective bindings for the page: overrides applied, defaults otherwise", async () => {
+  for (const block of [GOOD, PROTECTED]) {
+    assert.deepEqual((await launchersResponse(file(text(block)).path)).effectiveBindings, EFFECTIVE);
+  }
+  assert.deepEqual((await launchersResponse(join(tmp, "missing.json"))).effectiveBindings, DEFAULTS);
+});
+
+test("the live shortcuts have the file's app-scope keys; main-scope ones keep the default main still runs", async () => {
+  const block = { ...GOOD, quit: { linux: "Control+Alt+J" } };
+  assert.deepEqual(keysOf(await readLiveShortcuts(file(text(block)).path)), EFFECTIVE);
+  assert.deepEqual(keysOf(await readLiveShortcuts(join(tmp, "missing.json"))), DEFAULTS);
 });
 
 test("the editor state carries the effective bindings: overrides applied, a refused one at its default", async () => {

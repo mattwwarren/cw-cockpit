@@ -23,9 +23,9 @@ const cockpit = () => {
   return current;
 };
 
-/** Starts the app for one test file. */
-export async function launch() {
-  current = await launchCockpit({ launchers: LAUNCHERS, servers: SERVERS });
+/** Starts the app for one test file. @param {{ workspaceDirs?: string[] }} [options] */
+export async function launch({ workspaceDirs } = {}) {
+  current = await launchCockpit({ workspaceDirs, launchers: LAUNCHERS, servers: SERVERS });
   return current;
 }
 

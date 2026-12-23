@@ -250,3 +250,10 @@ export function resolveKeybindings(overrides = {}) {
     for (const drop of drops) drop();
   }
 }
+
+/**
+ * Each shortcut's keys by id: the shape the server sends the page and `withAppKeys` takes.
+ * @param {Shortcut[]} shortcuts
+ * @returns {Record<string, import("./shortcuts.js").Keys>}
+ */
+export const keysById = (shortcuts) => Object.fromEntries(shortcuts.map((s) => [s.id, s.keys]));

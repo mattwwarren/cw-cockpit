@@ -15,8 +15,10 @@ const ZOOM_LIMIT = 5;
  *   dialog: import("electron").Dialog,
  *   guarded?: (proceed: () => void, options?: { final?: boolean }) => void,
  *   relaunch?: () => void,
+ *   helpShortcuts?: () => Promise<import("./public/lib/shortcuts.js").Shortcut[]>,
  * }} deps `guarded` runs leaving the app (exit-guard.mjs: unsaved editor changes are asked about first);
- *   `relaunch` schedules the restarted instance (default app.relaunch; main.mjs restores switches first)
+ *   `relaunch` schedules the restarted instance (default app.relaunch; main.mjs restores switches first);
+ *   `helpShortcuts` reads the shortcuts in effect each time Help opens (default: the registry)
  * @returns {{run: (id: string) => boolean, handleInput: (event: import("electron").Event, input: import("electron").Input) => void}}
  */
 export function createMainActions({
@@ -25,6 +27,7 @@ export function createMainActions({
   dialog,
   guarded = (proceed) => proceed(),
   relaunch = () => app.relaunch(),
+  helpShortcuts = async () => SHORTCUTS,
 }) {
   const contents = win.webContents;
   /** @param {number} delta */
@@ -53,12 +56,14 @@ export function createMainActions({
     cut: () => contents.cut(),
     paste: () => contents.paste(),
     "select-all": () => contents.selectAll(),
-    "show-shortcuts": () => {
+    "show-shortcuts": async () => {
+      const shortcuts = await helpShortcuts();
+      if (win.isDestroyed()) return;
       void dialog.showMessageBox(win, {
         type: "info",
         title: "Keyboard shortcuts",
         message: "Keyboard shortcuts",
-        detail: shortcutHelpText(process.platform),
+        detail: shortcutHelpText(process.platform, shortcuts),
       });
     },
   };

@@ -278,23 +278,18 @@ names the step. What each step protects:
 - `install: electron binary`: fetches the Electron binary so the first e2e launch is not
   racing a download inside its timeout.
 - `tests` (`pnpm test`): node unit tests, including the gate scripts' own tests.
-- `e2e` (`pnpm test:e2e`): the real Electron app, hermetic (below), with an `axe-core`
-  scan; serious or critical WCAG 2.x A/AA violations not on the allowlist fail it. Its output ends
-  with a timing report (`scripts/e2e-timing-reporter.mjs`): wall time and app launches per file, the ten
-  slowest files and the run's total. The same numbers go to `test-results/e2e-timing.json`.
-  Files run in parallel: `scripts/run-e2e.mjs` picks how many from the CPU count
-  (`scripts/lib/e2e-concurrency.mjs`); `COCKPIT_E2E_CONCURRENCY=1` runs them one by one.
-- `e2e time budget`: compares that run's total with the budget in `scripts/e2e-budget.json` plus its
-  tolerance (`total_ms` is a measured run with no margin, `tolerance_pct` the allowance for noise).
-  **Report only for now**: over the limit warns and passes; #125 may turn enforcement on.
-  - **Entries** are per kind of machine and record where they were measured: `local`, and optionally
-    `actions`, used when `GITHUB_ACTIONS=true`. Without an `actions` entry, Actions uses `local`.
-  - **Both numbers only shrink.** Time for a new e2e flow is paid from the tolerance; never raise
-    either number. Work that makes the suite faster lowers the budget and may lower the tolerance.
-  - **Only a run at the entry's concurrency is judged.** Any other run, such as one on a machine with
-    fewer cores, prints its total and says it was not judged. The limit is not scaled.
-  - **Bad input is never a pass.** A failed or partial run, one without the runner's run-level
-    `test:summary` event, or a malformed budget exits 2. Supported Node: `>=22.12` (`engines`).
+- `e2e` (`pnpm test:e2e`): the real Electron app, hermetic (below), with an `axe-core` scan; serious or critical
+  WCAG 2.x A/AA violations not on the allowlist fail it. `scripts/run-e2e.mjs` picks how many files run at once from
+  the CPU count (`COCKPIT_E2E_CONCURRENCY` overrides). Its output ends with a timing report
+  (`scripts/e2e-timing-reporter.mjs`): wall time and app launches per file, the ten slowest files and the run's
+  total. The same numbers go to `test-results/e2e-timing.json`.
+- `e2e time budget`: compares that total with the budget in `scripts/e2e-budget.json` plus its tolerance (`total_ms`
+  is a measured run with no margin, `tolerance_pct` the allowance for noise). Report only: over it warns (#125).
+  - **Entries** are per kind of machine and record where they were measured: `local`, and optionally `actions`, used
+    when `GITHUB_ACTIONS=true` (if absent, `local`). Only a run at its concurrency is judged; no scaling to core count.
+  - **Both numbers only shrink.** Time for a new e2e flow is paid from the tolerance; never raise either number. Work
+    that makes the suite faster lowers the budget and may lower the tolerance. **Bad input is never a pass**: a failed
+    or partial run, no run-level `test:summary` event or a bad budget exits 2. Supported Node: `>=22.12` (`engines`).
 
 ### The external tier
 
@@ -308,8 +303,7 @@ checked, outside the merge gate.
   what the e2e suite needs: Xvfb, a window manager, `xprop` and the Electron binary.
 - **Gate-only kit, which the tier must not import, directly or through other modules**:
   `*.test.mjs`, `*.e2e.mjs`, `test/e2e/a11y-kit.mjs`, `test/e2e/axe.mjs` and `scripts/**`. The launch
-  kit (`harness.mjs`, `flows.mjs`, `display.mjs`, `launch-env.mjs`, `temp-home.mjs`, `terminal-keys.mjs`)
-  is allowed.
+  kit (`harness.mjs`, `flows.mjs`, `display.mjs`, `launch-env.mjs`, `temp-home.mjs`, `terminal-keys.mjs`) is allowed.
 - **Worked example**: `test/external/preflight.external.mjs` (the Electron package has no install
   script). `colour-scheme.external.mjs` and `debug-switch.external.mjs` are examples that launch
   the cockpit.

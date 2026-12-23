@@ -2,6 +2,7 @@
 // interface" is loopback, so LAN tests bind no real address. Not a test file itself.
 
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { createCockpitApp } from "../cockpit-app.mjs";
 import { createLanController } from "../lan-server.mjs";
 import { pickPort } from "../ports.mjs";
@@ -28,15 +29,22 @@ export const loopbackPolicy = (host, port, over = {}) => ({
   ...over,
 });
 
-/** Whether anything accepts a connection on the port. @param {number} port */
+/**
+ * Whether anything accepts a connection on the port. A new TCP connection each time: an HTTP request
+ * could reuse the global agent's kept-alive socket, which the listener destroys when it closes.
+ * @param {number} port @returns {Promise<boolean>}
+ */
 export const listening = (port) =>
-  rawRequest({ host: HOST, port, path: "/" }).then(
-    () => true,
-    (err) => {
-      if (err.code === "ECONNREFUSED") return false;
-      throw err;
-    },
-  );
+  new Promise((resolve, reject) => {
+    const socket = connect({ host: HOST, port }, () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.on("error", (/** @type {NodeJS.ErrnoException} */ err) => {
+      if (err.code === "ECONNREFUSED") resolve(false);
+      else reject(err);
+    });
+  });
 
 /**
  * @param {import("node:test").TestContext} t

@@ -87,6 +87,8 @@ test("keyboard only: record, cancel, leave, unbind and reset", async () => {
   await press("Escape");
   await shows("new-tab", "Ctrl+Shift+T");
   assert.equal(await said(), "Capture cancelled.");
+  const hint = shortcutRow("new-tab").getByText("Press a key. Esc cancels.");
+  assert.equal(await hint.isVisible(), false, "the hint is for a recording only");
   assert.equal(await dialog().isVisible(), true, "Esc did not close the editor");
   assert.equal(await focused(captureButton("new-tab")), true);
 
@@ -161,6 +163,21 @@ test("the main process's keys are recorded, not run; a clash is on both rows", a
   assert.equal(await zoomLevel(), 0, "recorded, not run");
 });
 
+test("the page's own shortcuts are recorded, not run", async () => {
+  await openWith({});
+  const notes = await c.page.locator("textarea.note-text").count();
+  await record("new-tab");
+  await press("Control+Shift+N");
+  await shows("new-tab", "Ctrl+Shift+N");
+  assert.equal(await c.page.locator("textarea.note-text").count(), notes, "no note was opened");
+});
+
+/** From now on the page hears of no focus loss, as in a browser that says nothing when a focused element goes. */
+const withoutBlur = () =>
+  c.page.evaluate(() => {
+    window.addEventListener("blur", (event) => event.stopImmediatePropagation(), true);
+  });
+
 /** Main's own keys act again: one zoom step in, and back. */
 async function mainKeysWork(/** @type {string} */ after) {
   await pressNativeKey(c.app, "Control+=");
@@ -190,6 +207,7 @@ test("main's keys work again however the recording ends", async () => {
   await shows("new-note", "Ctrl+Alt+K");
   await mainKeysWork("after focus moved");
 
+  await withoutBlur();
   await record("new-note");
   await button("Revert").evaluate((b) => b instanceof HTMLElement && b.click()); // without moving focus first
   await shows("new-note", "Ctrl+Shift+N");
@@ -200,6 +218,8 @@ test("main's keys work again however the recording ends", async () => {
   await dialog().waitFor({ state: "hidden" });
   await mainKeysWork("after the editor closed");
 
+  await c.page.reload(); // blur is heard again
+  await c.page.locator("#treelist .noderow").first().waitFor();
   await openWith({});
   await record("new-note");
   await c.page.reload();
@@ -219,6 +239,17 @@ test("a click starts a recording even where it does not focus the button, and on
   await press("Control+Alt+K");
   await shows("new-note", "Ctrl+Alt+K");
   await shows("new-tab", "Ctrl+Shift+T");
+
+  // Pressing the button that is recording changes nothing, and leaves nothing behind once it ends.
+  await record("new-note");
+  await captureButton("new-note").dispatchEvent("pointerdown");
+  assert.equal(await textOf(captureButton("new-note")), "Press a key…");
+  await click("new-note");
+  await captureButton("new-tab").focus();
+  await shows("new-note", "Ctrl+Alt+K");
+  await captureButton("new-note").focus();
+  await press("j");
+  assert.equal(await textOf(captureButton("new-note")), "Ctrl+Alt+K", "not recording any more");
 });
 
 test("a protected key is explained, announced and not saved, and the footer leads to it", async () => {
@@ -292,6 +323,8 @@ test("a row says what waits for a restart, and when a shortcut has no key until 
     assert.equal(await note(id), "Applies after restart", id);
   }
   assert.equal(await note("new-note"), "", "an app shortcut applies on save");
+  await shortcutRow("zoom-out").getByRole("button", { name: "Unbind Zoom Out" }).click();
+  assert.equal(await said(), "Zoom Out: Not bound.");
   await record("new-note");
   await pressNativeKey(c.app, "Control+Q");
   await shows("new-note", "Ctrl+Q");

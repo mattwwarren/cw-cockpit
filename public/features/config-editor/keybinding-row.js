@@ -58,7 +58,6 @@ export function keybindingRow(shortcut, { onCapture, onReset, onUnbind }) {
       capture.setAttribute("aria-label", `${shown}, change shortcut for ${name}`);
       capture.classList.toggle("ce-capturing", capturing);
       note.textContent = noteText;
-      note.hidden = !noteText;
       hint.hidden = !capturing;
       errors.setErrors(problems);
       const described = [noteText && note.id, capturing && hint.id, problems.length > 0 && errors.root.id];

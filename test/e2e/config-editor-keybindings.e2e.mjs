@@ -170,6 +170,8 @@ test("an unknown id and a block that is not an object can be removed", async () 
   assert.equal(await focused(button("Remove gone")), true, "on to the next one");
   const said = () => textOf(dialog().locator(".ce-keybindings [role=status]"));
   assert.equal(await said(), "Removed nope. 1 problem left. Save is blocked.");
+  assert.equal(await saveEnabled(), false);
+  assert.equal(await focused(button("Remove gone")), true, "the check that came back left focus alone");
   await c.page.keyboard.press("Enter");
   assert.equal(await focused(summary()), true);
   assert.equal(await said(), "Removed gone.");

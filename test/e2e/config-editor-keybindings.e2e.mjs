@@ -225,6 +225,8 @@ test("the rows, a recording and a clash fit in light, dark and at phone width", 
           .locator(".ce-detail-body")
           .evaluate((body) => body.scrollWidth - body.clientWidth);
         assert.ok(overflow <= 0, `${name}, ${state}: nothing is cut off sideways`);
+        const outer = await dialog().evaluate((d) => d.scrollHeight - d.clientHeight);
+        assert.ok(outer <= 0, `${name}, ${state}: only the form scrolls, not the dialog around it`);
         backgrounds[name] = await dialog().evaluate((d) => getComputedStyle(d).backgroundColor);
         if (colorScheme === "dark") {
           const light = backgrounds[name.replace("dark", "light")];

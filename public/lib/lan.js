@@ -27,6 +27,8 @@ const isInterface = (value) =>
 /** @param {unknown} value @returns {string[]} */
 function interfaceProblems(value) {
   if (!isInterface(value)) return ["lan.interface: needs a name and an address"];
+  // The LAN save guard compares trimmed values but writes the text as sent, so padding must not be written.
+  if (value.name !== value.name.trim()) return ["lan.interface: the name must not start or end with a space"];
   if (!IPV4.test(value.address)) return ["lan.interface: use an IPv4 address"];
   return WILDCARDS.includes(value.address) ? ["lan.interface: a wildcard address is not allowed"] : [];
 }

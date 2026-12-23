@@ -79,6 +79,17 @@ test("a listener that may not manage LAN cannot change it, whatever base it send
   assert.equal(readFileSync(path, "utf8"), before);
 });
 
+test("padding, which the comparison trims away, is refused before it can be written", async () => {
+  const path = configFile({ lan: ON });
+  const before = readFileSync(path, "utf8");
+  for (const name of ["lan0 ", " lan0"]) {
+    const result = await save(path, { ...ON, interface: { ...LAN0, name } }, { mayManageLan: false });
+    assert.equal(result.saved, false, JSON.stringify(name));
+    assert.deepEqual(result.validation.problems, ["lan.interface: the name must not start or end with a space"]);
+  }
+  assert.equal(readFileSync(path, "utf8"), before);
+});
+
 test("a change must be based on the `lan` that is on disk", async () => {
   const path = configFile({ lan: ON });
   await assert.rejects(save(path, undefined), stale, "no base");

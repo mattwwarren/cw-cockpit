@@ -30,6 +30,14 @@ test("lanProblems: every wrong shape has its own sentence, and a usable block ha
       { name: "", address: "192.0.2.7" },
       { ...LAN0, port: 1 },
     ].map((value) => [{ interface: value }, ["lan.interface: needs a name and an address"]]),
+    ...["wlan0 ", " wlan0", "wlan0\t", "wlan0\n", "  "].map((name) => [
+      { interface: { name, address: "192.0.2.7" } },
+      ["lan.interface: the name must not start or end with a space"],
+    ]),
+    ...[" 192.0.2.7", "192.0.2.7\n", "  "].map((address) => [
+      { interface: { name: "lan0", address } },
+      ["lan.interface: use an IPv4 address"],
+    ]),
     ...["host.example", "fe80::1", "::", "192.0.2", "192.0.2.256", "192.0.2.7 ", "010.0.0.1", "192.0.2.7."].map(
       (address) => [{ interface: { name: "lan0", address } }, ["lan.interface: use an IPv4 address"]],
     ),

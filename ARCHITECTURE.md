@@ -284,16 +284,17 @@ names the step. What each step protects:
   slowest files and the run's total. The same numbers go to `test-results/e2e-timing.json`.
   Files run in parallel: `scripts/run-e2e.mjs` picks how many from the CPU count
   (`scripts/lib/e2e-concurrency.mjs`); `COCKPIT_E2E_CONCURRENCY=1` runs them one by one.
-- `e2e time budget`: the total of that run may not exceed the budget in `scripts/e2e-budget.json` plus
-  its tolerance (`total_ms` is a measured run with no margin, `tolerance_pct` the allowance for noise).
+- `e2e time budget`: compares that run's total with the budget in `scripts/e2e-budget.json` plus its
+  tolerance (`total_ms` is a measured run with no margin, `tolerance_pct` the allowance for noise).
+  **Report only for now**: over the limit warns and passes; #125 may turn enforcement on.
   - **Entries** are per kind of machine and record where they were measured: `local`, and optionally
-    `actions`, used when `GITHUB_ACTIONS=true`. Without an `actions` entry, `local` judges Actions too.
+    `actions`, used when `GITHUB_ACTIONS=true`. Without an `actions` entry, Actions uses `local`.
   - **Both numbers only shrink.** Time for a new e2e flow is paid from the tolerance; never raise
     either number. Work that makes the suite faster lowers the budget and may lower the tolerance.
-  - **The limit is not scaled to the core count.** An entry records its concurrency and environment; a
-    machine with fewer cores runs fewer files at once, may exceed the limit, and the verdict names both.
-  - **Only a full, passing run is judged.** A failed or partial run, or one without the runner's
-    run-level `test:summary` event, exits 2, never a pass. Supported Node: `>=22.12` (`engines`).
+  - **Only a run at the entry's concurrency is judged.** Any other run, such as one on a machine with
+    fewer cores, prints its total and says it was not judged. The limit is not scaled.
+  - **Bad input is never a pass.** A failed or partial run, one without the runner's run-level
+    `test:summary` event, or a malformed budget exits 2. Supported Node: `>=22.12` (`engines`).
 
 ### The external tier
 

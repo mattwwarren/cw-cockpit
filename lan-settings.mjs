@@ -90,6 +90,7 @@ export async function saveLauncherConfig({ path, text, lanBase, mayManageLan, la
     if (closed && wasOn) await lan?.reportUnsaved(errMessage(err));
     throw err;
   });
-  if (result.saved && changed && mayManageLan) await lan?.apply();
+  // The guard let a change through only for a listener that may manage LAN access.
+  if (result.saved && changed) await lan?.apply();
   return result;
 }

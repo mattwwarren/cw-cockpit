@@ -131,3 +131,21 @@ test("a taken port rejects the listen and leaves the app running", async (t) => 
   await assert.rejects(a.app.listen(loopbackPolicy(HOST, a.primary.port), a.primary.port, HOST), /EADDRINUSE/);
   assert.equal((await a.call(a.primary, "/api/launchers")).status, 200);
 });
+
+test("a connection reset while its upgrade is being verified does not take the server down", async (t) => {
+  let asked = () => {};
+  const verifying = new Promise((resolve) => {
+    asked = () => resolve(undefined);
+  });
+  const { get, upgrade } = await served(t, {
+    listAgents: () => {
+      asked();
+      return new Promise(() => {});
+    },
+  });
+  const parked = upgrade(`kind=claude&id=${CLAUDE_ID}&${PTY_IDENTITY_QUERY_KEY}=${FULL_ID}`);
+  await verifying;
+  parked.socket.resetAndDestroy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal((await get(`/?t=${TOKEN}`)).status, 200);
+});

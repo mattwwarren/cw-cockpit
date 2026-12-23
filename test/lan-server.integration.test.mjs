@@ -209,3 +209,24 @@ test("an apply that slips in while the turn-off is being saved does not leave th
   assert.equal(a.lan.url(), null);
   assert.equal(a.lan.status().state, "failed");
 });
+
+test("turning off what is off already leaves the file alone", async (t) => {
+  const a = await lanApp(t, { lan: { ...LAN_ON, enabled: false } });
+  const before = readFileSync(a.home.config, "utf8");
+  assert.equal(await a.lan.turnOff(), null);
+  assert.equal(readFileSync(a.home.config, "utf8"), before);
+});
+
+test("the address check does not keep the process alive, ends with the server, and copes with a late tick", async (t) => {
+  const set = t.mock.method(globalThis, "setInterval");
+  const clear = t.mock.method(globalThis, "clearInterval");
+  const a = await lanApp(t, { lan: LAN_ON, revalidateMs: 1 });
+  await a.lan.apply();
+  const timer = /** @type {NodeJS.Timeout} */ (set.mock.calls.find((call) => call.arguments[1] === 1)?.result);
+  assert.equal(timer.hasRef(), false);
+  // Ticks during these turns wait behind the stop, and then find no server: an error would fail the test.
+  const turns = Array.from({ length: 50 }, () => a.lan.apply());
+  await Promise.all([...turns, a.lan.stop()]);
+  await a.lan.stop();
+  assert.ok(clear.mock.calls.some((call) => call.arguments[0] === timer));
+});

@@ -1,9 +1,8 @@
 // The e2e time budget (scripts/e2e-budget.json): one entry per kind of machine, each a measured
 // total plus a tolerance. Pure logic; check-e2e-budget.mjs and check-ratchets.mjs use it.
 //
-// A machine with a different core count runs at its own concurrency and is judged against the same
-// limit; the limit is not scaled. Fewer cores can exceed it. The verdict names both. Only an `actions`
-// entry can differ.
+// A total is judged only against an entry measured at the same concurrency. A machine with a different
+// core count may run at another one: its total is printed and not judged, and the limit is not scaled.
 import { ratchetRegressions } from "./ratchet.mjs";
 
 /**
@@ -55,6 +54,14 @@ export const describeMeasurement = ({ cores, concurrency, environment }) =>
   `${cores} cores, concurrency ${concurrency ?? "unrecorded"}, environment ${environment ?? "unrecorded"}`;
 
 /**
+ * Whether a run's total can be compared with an entry's. An unrecorded concurrency equals nothing.
+ * @param {import("./e2e-timing.mjs").MeasuredOn} budgeted
+ * @param {import("./e2e-timing.mjs").MeasuredOn} ran
+ */
+export const sameConcurrency = (budgeted, ran) =>
+  budgeted.concurrency !== undefined && budgeted.concurrency === ran.concurrency;
+
+/**
  * What is wrong with a parsed budget file, or null when it is valid.
  * @param {any} value
  * @returns {string | null}
@@ -69,7 +76,7 @@ export function budgetProblem(value) {
 }
 
 /**
- * Actions is judged by its own entry once one is recorded; until then `local` judges every machine.
+ * Actions uses its own entry once one is recorded; until then `local` is every machine's entry.
  * @param {Budget} budget
  * @param {Record<string, string | undefined>} env
  * @returns {"local" | "actions"}

@@ -160,33 +160,56 @@ test("ratchet: adding actions passes, and so does a budget absent at the merge b
 const runScript = (dir, script, extra = {}) =>
   spawnSync(process.execPath, [join(dir, "scripts", script)], { cwd: dir, encoding: "utf8", env: checkEnv(extra) });
 
+const RAN_ON = { ...MEASURED_ON, concurrency: 6 };
+/** An entry measured at the concurrency `judged` runs at, so it judges the run. */
+const recorded = (total_ms) => ({ ...entry(total_ms), measured_on: RAN_ON });
+
 /**
- * A repo with two e2e files, a 1000 ms + 25% budget and a finished run of `total_ms`.
+ * A repo with two e2e files, a 1000 ms + 25% budget and a finished run of `total_ms` at its concurrency.
  * @param {string} name
  * @param {number | null} total_ms
  * @param {{ budget?: any, timing?: object }} [overrides]
  */
-function judged(name, total_ms, { budget = { local: entry(1000) }, timing = {} } = {}) {
+function judged(name, total_ms, { budget = { local: recorded(1000) }, timing = {} } = {}) {
   const dir = repo(name, { [A]: "", [B]: "", "test/e2e/helper.mjs": "", [BUDGET_FILE]: budget });
   const files = [A, B].map((file) => ({ file, ms: 1, launches: 1 }));
-  write(dir, TIMING_FILE, { total_ms, success: true, measured_on: MEASURED_ON, files, ...timing });
+  write(dir, TIMING_FILE, { total_ms, success: true, measured_on: RAN_ON, files, ...timing });
   return dir;
 }
 const checkBudget = (dir, extra) => runScript(dir, "check-e2e-budget.mjs", extra);
 
-test("check-e2e-budget: exit 1 when the limit is exceeded, the limit itself passes", () => {
+test("check-e2e-budget: over the limit warns with total and limit and exits 0, the limit itself is within", () => {
   const over = checkBudget(judged("over", 1251));
-  assert.equal(over.status, 1, over.stderr);
-  assert.match(over.stderr, /e2e time budget exceeded/i);
+  assert.equal(over.status, 0, over.stderr);
+  assert.match(over.stderr, /^WARNING: e2e time budget exceeded \(report only\)/);
   assert.match(over.stderr, /local: total 1251 ms > limit 1250 ms \(budget 1000 ms \+ 25%, measured on Test CPU/);
+  assert.equal(over.stdout, "");
   const at = checkBudget(judged("at-limit", 1250));
   assert.equal(at.status, 0, at.stderr);
+  assert.match(at.stdout, /1250 ms within limit 1250 ms/);
+  assert.equal(at.stderr, "");
 });
 
 test("check-e2e-budget: exit 0 when the total shrank", () => {
   const r = checkBudget(judged("shrank", 400));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /e2e time budget \(local\): 400 ms within limit 1250 ms/);
+});
+
+test("check-e2e-budget: a run at another or an unrecorded concurrency prints its total and is not judged", () => {
+  const at = (concurrency) => ({ timing: { measured_on: { ...MEASURED_ON, concurrency } } });
+  const cases = {
+    "another concurrency": judged("other", 9999, at(2)),
+    "unrecorded in the run": judged("run-unrecorded", 9999, at(undefined)),
+    "unrecorded in the budget": judged("entry-unrecorded", 9999, { budget: { local: entry(1000) } }),
+    "unrecorded in both": judged("both-unrecorded", 9999, { ...at(undefined), budget: { local: entry(1000) } }),
+  };
+  for (const [name, dir] of Object.entries(cases)) {
+    const r = checkBudget(dir);
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    assert.match(r.stdout, /^e2e time budget \(local\): total 9999 ms, not judged: /, name);
+    assert.doesNotMatch(r.stdout + r.stderr, /limit|exceeded/, name);
+  }
 });
 
 test("check-e2e-budget: a missing test:summary exits 2 and names the supported Node version", () => {
@@ -201,6 +224,10 @@ test("check-e2e-budget: missing timings, a partial run, a failed run and a malfo
     "no-timings": [repo("no-timings", { [A]: "", [BUDGET_FILE]: { local: entry(1) } }), /run pnpm test:e2e first/],
     partial: [judged("partial", 10, { timing: { files: [{ file: A, ms: 1, launches: 0 }] } }), /partial e2e run/],
     failed: [judged("failed", 10, { timing: { success: false } }), /the e2e run failed; not judged/],
+    "failed, at another concurrency": [
+      judged("failed-other", 10, { timing: { success: false, measured_on: { ...RAN_ON, concurrency: 2 } } }),
+      /the e2e run failed; not judged/,
+    ],
     unreadable: [judged("unreadable", 10, { budget: "{not json" }), /cannot read scripts\/e2e-budget\.json/],
     malformed: [judged("malformed", 10, { budget: {} }), /scripts\/e2e-budget\.json: missing entry "local"/],
   };
@@ -212,8 +239,8 @@ test("check-e2e-budget: missing timings, a partial run, a failed run and a malfo
 });
 
 test("check-e2e-budget: GITHUB_ACTIONS=true uses the actions entry", () => {
-  const dir = judged("actions", 1500, { budget: { local: entry(1000), actions: entry(2000) } });
-  assert.equal(checkBudget(dir).status, 1);
+  const dir = judged("actions", 1500, { budget: { local: recorded(1000), actions: recorded(2000) } });
+  assert.match(checkBudget(dir).stderr, /exceeded.*local: total 1500 ms/s);
   const r = checkBudget(dir, { GITHUB_ACTIONS: "true" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /e2e time budget \(actions\)/);

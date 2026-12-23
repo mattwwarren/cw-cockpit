@@ -107,11 +107,14 @@ test("budget: a measurement is described by its cores, concurrency and environme
 test("check-e2e-budget: the verdict names the budget's concurrency and this run's", () => {
   const dir = repo("verdict", { [A]: "", [BUDGET_FILE]: measured({ concurrency: 6 }) });
   const files = [{ file: A, ms: 1, launches: 1 }];
-  write(dir, TIMING_FILE, { total_ms: 1, success: true, measured_on: { ...MEASURED_ON, concurrency: 2 }, files });
   const script = join(dir, "scripts", "check-e2e-budget.mjs");
-  const r = spawnSync(process.execPath, [script], { cwd: dir, encoding: "utf8", env: checkEnv() });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /measured on Test CPU.*: 4 cores, concurrency 6, .*; this run: 4 cores, concurrency 2, /);
+  for (const concurrency of [6, 2]) {
+    write(dir, TIMING_FILE, { total_ms: 1, success: true, measured_on: { ...MEASURED_ON, concurrency }, files });
+    const r = spawnSync(process.execPath, [script], { cwd: dir, encoding: "utf8", env: checkEnv() });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /measured on Test CPU.*: 4 cores, concurrency 6, /);
+    assert.match(r.stdout, new RegExp(`; this run: 4 cores, concurrency ${concurrency}, `));
+  }
 });
 
 test("budget: the repo's local entry says at what concurrency and where it was measured", () => {

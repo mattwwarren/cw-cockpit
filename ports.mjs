@@ -9,6 +9,7 @@
 import { createServer } from "node:net";
 
 export const DEFAULT_DESKTOP_PORT = 24821; // below the ephemeral ranges (Linux 32768+, macOS 49152+)
+export const DEFAULT_LAN_PORT = 24822; // LAN access (lan-server.mjs): stable, so a firewall rule can name it
 
 /**
  * Bind `port` on `host` just to learn whether it is available, then release it.

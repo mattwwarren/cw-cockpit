@@ -19,6 +19,7 @@ export async function launchersResponse(configPath) {
     records: createSessionRecords({ file: null }),
     claudeSessions: null,
     shellAccess: () => true,
+    claudeAttach: () => true,
     recording: true,
     readJson: async () => ({}),
     requireSameOriginJsonPost: () => {},

@@ -3,8 +3,9 @@
 //
 //   pnpm desktop
 //
-// The phone/LAN server is separate (COCKPIT_HOST=<lan-ip> node server.mjs); this
-// window always talks to its own loopback server (on a stable port; see ports.mjs).
+// This window always talks to its own loopback server (on a stable port; see ports.mjs). With LAN access
+// turned on in the settings the same process also serves the network, on a second listener with a token of
+// its own (lan-server.mjs). A server started by hand (COCKPIT_HOST=<lan-ip> node server.mjs) is separate.
 
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -17,7 +18,7 @@ import { createExitGuard } from "./exit-guard.mjs";
 import { isOwnOrigin, isWebUrl, onFromPage } from "./ipc.mjs";
 import { readLiveShortcuts, startupKeybindings } from "./keybindings-config.mjs";
 import { createMainActions } from "./main-actions.mjs";
-import { parseDebugPort, parsePreferredPort, pickPort } from "./ports.mjs";
+import { DEFAULT_LAN_PORT, parseDebugPort, parsePreferredPort, pickPort } from "./ports.mjs";
 import { DESKTOP_ACTION_EVENT } from "./public/lib/events.js";
 import { registerWindowControls } from "./window-controls.mjs";
 
@@ -60,7 +61,9 @@ async function main() {
   process.env.PORT = String(port);
   process.env.COCKPIT_HOST = "127.0.0.1";
   process.env.COCKPIT_TOKEN = token;
-  const { CONFIG_PATH } = await import("./server.mjs"); // reads the env above at import time
+  const { CONFIG_PATH, startLanAccess } = await import("./server.mjs"); // reads the env above at import time
+  // Tests ask for any free port, and must not take the stable LAN one either.
+  void startLanAccess(preferred.port === 0 ? 0 : DEFAULT_LAN_PORT);
   // Main's own shortcuts and the native menu keep these until a restart; the server tells the page.
   const { shortcuts } = await startupKeybindings(CONFIG_PATH);
 

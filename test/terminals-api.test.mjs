@@ -52,7 +52,7 @@ const claudeFile = (/** @type {string} */ dir, /** @type {string} */ name, /** @
 const SESSION = "00000000-0000-4000-8000-000000000001";
 let serial = 0;
 const noPanes = async () => "";
-const access = (on = true) => ({ shellAccess: () => on, recording: on });
+const access = (on = true) => ({ shellAccess: () => on, claudeAttach: () => on, recording: on });
 
 /** @param {string} name @param {string} [launcher] */
 const session = (name, launcher = "claude") => ({

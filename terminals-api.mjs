@@ -43,6 +43,7 @@ const MAX_ACTIVITY_NAMES = 64;
  * @param {Records} deps.records
  * @param {string | null} deps.claudeSessions  Claude Code's session-file directory (null: none)
  * @param {(req: IncomingMessage) => boolean} deps.shellAccess  whether this request may use terminals
+ * @param {(req: IncomingMessage) => boolean} deps.claudeAttach  whether this request's listener attaches to Claude sessions
  * @param {boolean} deps.recording  whether this process keeps the terminal records
  * @param {(req: IncomingMessage) => Promise<Record<string, unknown>>} deps.readJson
  * @param {(req: IncomingMessage) => void} deps.requireSameOriginJsonPost
@@ -57,6 +58,7 @@ export function createTerminalsApi({
   records,
   claudeSessions,
   shellAccess,
+  claudeAttach,
   recording,
   readJson,
   requireSameOriginJsonPost,
@@ -136,6 +138,7 @@ export function createTerminalsApi({
       launchers: await launcherSummaries(cfg.launchers),
       warnings: [...cfg.warnings, ...appearanceWarnings, ...keybindingWarnings],
       shellAccess: shellAccess(req),
+      claudeAttach: claudeAttach(req),
       source: cfg.source,
       appearance,
       effectiveBindings: keysById(shortcuts),

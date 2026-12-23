@@ -1,6 +1,7 @@
 // The cockpit's APIs, one instance of each, and the listeners that serve them. Several listeners can
 // share one app: each brings its own policy (http-guards.mjs), which the APIs read from the request.
 
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { createBoardArtApi } from "./board-art-api.mjs";
 import { readEditorState, saveConfigText, validateConfigText } from "./config-editor.mjs";
@@ -15,6 +16,8 @@ import {
   requireShellAccess,
   sendJson,
 } from "./http-guards.mjs";
+import { createLanApi } from "./lan-api.mjs";
+import { listLanInterfaces, saveLauncherConfig } from "./lan-settings.mjs";
 import { createTmux, listDir, loadConfig } from "./launcher.mjs";
 import { createListener } from "./listener.mjs";
 import { createPtyAttach } from "./pty-attach.mjs";
@@ -48,6 +51,7 @@ const LAUNCHER_PREFIXES = [
  * @param {ReturnType<typeof import("./cw_feed.mjs").createFeed>} deps.feed
  * @param {(options?: { fresh?: boolean, afterStart?: boolean }) => Promise<unknown>} deps.listAgents
  * @param {import("./pty-attach.mjs").Attach} [deps.attach]
+ * @param {() => import("./lan-settings.mjs").Interfaces} [deps.interfaces]
  */
 export function createCockpitApp({
   appDir,
@@ -60,16 +64,30 @@ export function createCockpitApp({
   feed,
   listAgents,
   attach: attachOverride,
+  interfaces = () => networkInterfaces(),
 }) {
   const tmux = createTmux({ socket: tmuxSocket, conf: join(appDir, "tmux.conf") });
   /** Absolute paths, resolved once at startup: a missing dependency fails loudly here, not as a 404 later. */
   const staticRoutes = staticFiles(appDir);
   /** @param {IncomingMessage} req */
   const shellAccess = (req) => policyOf(req).shellAccess;
+  /** @param {IncomingMessage} req */
+  const claudeAttach = (req) => policyOf(req).claudeAttach;
   const httpDeps = { readJson, requireSameOriginJsonPost, requireShellAccess, sendJson };
   const serversApi = createServersApi({ configPath: serverConfigPath, tmux, shellAccess, ...httpDeps });
-  const terminalsApi = createTerminalsApi({ configPath, tmux, ...sessions, shellAccess, recording, ...httpDeps });
+  const terminalsApi = createTerminalsApi({
+    configPath,
+    tmux,
+    ...sessions,
+    shellAccess,
+    claudeAttach,
+    recording,
+    ...httpDeps,
+  });
   terminalsApi.startRecording();
+  /** @type {import("./lan-server.mjs").LanController | null} */
+  let lan = null;
+  const lanApi = createLanApi(() => lan);
   const filesApi = createFilesApi({ ...httpDeps, configPath, isAllowed: shellAccess });
   const boardArtApi = createBoardArtApi(artServerUrl, feed, httpDeps);
   const attach = attachOverride ?? createPtyAttach({ appDir, tmuxSocket, watchAttach: terminalsApi.watchAttach });
@@ -128,7 +146,12 @@ export function createCockpitApp({
       } else if (path === "/api/config" && req.method !== "POST") {
         // The config defines what the launcher runs (and may hold env secrets): same gate as launching.
         requireShellAccess(req);
-        sendJson(res, 200, await readEditorState(configPath));
+        const { mayManageLan } = policyOf(req);
+        sendJson(res, 200, {
+          ...(await readEditorState(configPath)),
+          lanManage: mayManageLan,
+          lanInterfaces: mayManageLan ? listLanInterfaces(interfaces()) : [],
+        });
       } else if (path === "/api/config/validate") {
         requireSameOriginJsonPost(req);
         requireShellAccess(req);
@@ -136,7 +159,9 @@ export function createCockpitApp({
       } else if (path === "/api/config") {
         requireSameOriginJsonPost(req);
         requireShellAccess(req);
-        const { saved, validation } = await saveConfigText(configPath, (await readJson(req, CONFIG_BODY_MAX)).text);
+        const { text, lanBase } = await readJson(req, CONFIG_BODY_MAX);
+        const { mayManageLan } = policyOf(req);
+        const { saved, validation } = await saveLauncherConfig({ path: configPath, text, lanBase, mayManageLan, lan });
         if (saved) sendJson(res, 200, { saved: true, ...validation });
         else sendJson(res, 400, { error: "config has problems; nothing was saved", saved: false, ...validation });
       } else {
@@ -189,10 +214,15 @@ export function createCockpitApp({
       await handleCw(res, url);
       return true;
     }
+    if (await lanApi(req, res, url)) return true;
     return (await handleLauncherApi(req, res, url)) || filesApi(req, res, url);
   }
 
   return {
+    /** The LAN server these APIs report on and control. @param {import("./lan-server.mjs").LanController} controller */
+    useLan(controller) {
+      lan = controller;
+    },
     /**
      * Serves the app on one address; rejects when it cannot be bound.
      * @param {ListenerPolicy} policy @param {number} port @param {string} host

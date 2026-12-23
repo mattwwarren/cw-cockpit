@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { verifyUpgradeIdentity } from "./claude-agents.mjs";
+import { errMessage } from "./errors.mjs";
 import { bindPolicy, tokenMatches } from "./http-guards.mjs";
 import { SESSION_RE } from "./launcher.mjs";
 import { isClaudeSurfaceRef, PTY_IDENTITY_QUERY_KEY } from "./public/lib/claude-agent.js";
@@ -72,10 +73,22 @@ export function createListener({ policy, publicDir, staticRoutes, handleApi, lis
 
   /** @param {string} kind @param {string} id */
   const targetOk = (kind, id) =>
-    kind === KIND_CLAUDE ? isClaudeSurfaceRef(id) : kind === KIND_TMUX && policy.shellAccess && SESSION_RE.test(id);
+    kind === KIND_CLAUDE
+      ? policy.claudeAttach && isClaudeSurfaceRef(id)
+      : kind === KIND_TMUX && policy.shellAccess && SESSION_RE.test(id);
+
+  // Every connection, upgraded or not: close() ends them, where server.close() only stops new ones.
+  /** @type {Set<import("node:net").Socket>} */
+  const sockets = new Set();
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
 
   const wss = new WebSocketServer({ noServer: true });
   server.on("upgrade", async (req, socket, head) => {
+    // The HTTP server's own error handling ends at the upgrade: a reset here would otherwise be uncaught.
+    socket.on("error", () => socket.destroy());
     bindPolicy(req, policy);
     const url = URL.parse(req.url ?? "/", URL_BASE);
     if (!url) return socket.destroy();
@@ -119,7 +132,20 @@ export function createListener({ policy, publicDir, staticRoutes, handleApi, lis
     listen: (port, host) =>
       new Promise((resolve, reject) => {
         server.once("error", reject);
-        server.listen(port, host, () => resolve());
+        server.listen(port, host, () => {
+          server.off("error", reject);
+          server.on("error", (err) => console.error(`cw-cockpit: listener on ${host}:${port}: ${errMessage(err)}`));
+          resolve();
+        });
       }),
+    /**
+     * Stops listening, then drops every connection: requests, WebSockets and upgrades still being verified.
+     * @returns {Promise<void>}
+     */
+    close() {
+      const done = new Promise((resolve) => server.close(() => resolve(undefined)));
+      for (const socket of sockets) socket.destroy();
+      return done.then(() => undefined);
+    },
   };
 }

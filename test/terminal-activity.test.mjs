@@ -181,6 +181,7 @@ function activityRoute(guard = () => {}) {
     records: /** @type {any} */ ({ enabled: false }),
     claudeSessions: null,
     shellAccess: () => true,
+    claudeAttach: () => true,
     recording: true,
     readJson: async (/** @type {any} */ req) => req.body,
     requireSameOriginJsonPost: guard,

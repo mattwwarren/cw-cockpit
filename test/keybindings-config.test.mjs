@@ -136,7 +136,9 @@ test("the editor state has the default bindings when the file is missing, oversi
 
 test("the server-command editor state has no bindings: its schema has no keybindings", async () => {
   const path = file(JSON.stringify({ root: tmp, servers: [] })).path;
-  assert.equal("effectiveBindings" in (await readEditorState(path, { schema: SERVER_CONFIG_SCHEMA })), false);
+  for (const schema of [SERVER_CONFIG_SCHEMA, {}]) {
+    assert.equal("effectiveBindings" in (await readEditorState(path, { schema })), false);
+  }
 });
 
 test("the editor document carries the block as its own field and writes it back as it was", () => {

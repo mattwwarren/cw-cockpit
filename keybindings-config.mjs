@@ -4,7 +4,6 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { MAX_CONFIG_BYTES } from "./config-editor.mjs";
-import { isJsonObject } from "./errors.mjs";
 import { resolveKeybindings } from "./public/lib/keybindings.js";
 
 /** @typedef {import("./public/lib/shortcuts.js").Shortcut} Shortcut */
@@ -20,8 +19,7 @@ export async function readKeybindings(configPath) {
   let block;
   try {
     if ((await stat(configPath)).size > MAX_CONFIG_BYTES) throw new Error("too large");
-    const raw = JSON.parse(await readFile(configPath, "utf8"));
-    block = isJsonObject(raw) ? raw.keybindings : undefined;
+    block = JSON.parse(await readFile(configPath, "utf8")).keybindings;
   } catch {
     // no usable file: no overrides
   }

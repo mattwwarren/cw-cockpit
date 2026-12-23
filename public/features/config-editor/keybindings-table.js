@@ -35,6 +35,7 @@ export function keybindingsTable(editor) {
     children: [el("p", "ce-hint", HOW_TO_CHANGE), rows],
   });
   const summary = /** @type {HTMLElement} */ (section.querySelector("summary"));
+  summary.setAttribute("aria-describedby", errors.root.id);
   const root = el("div", "ce-keybindings");
   root.append(errors.root, section);
   return {
@@ -42,13 +43,8 @@ export function keybindingsTable(editor) {
     control: summary,
     setErrors(messages) {
       errors.setErrors(messages);
-      if (messages.length > 0) {
-        summary.setAttribute("aria-describedby", errors.root.id);
-        summary.dataset.invalid = "true"; // a summary cannot be aria-invalid; "N problems" looks for this
-      } else {
-        summary.removeAttribute("aria-describedby");
-        delete summary.dataset.invalid;
-      }
+      // A summary cannot be aria-invalid; "N problems" looks for this.
+      summary.dataset.invalid = String(messages.length > 0);
     },
   };
 }

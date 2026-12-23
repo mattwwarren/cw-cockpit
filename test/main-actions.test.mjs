@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { createMainActions } from "../main-actions.mjs";
-import { withAppKeys } from "../public/lib/shortcuts.js";
+import { shortcutHelpText, withAppKeys } from "../public/lib/shortcuts.js";
 
 /** @param {{ helpShortcuts?: () => Promise<import("../public/lib/shortcuts.js").Shortcut[]> }} [deps] */
 function setup(deps = {}) {
@@ -105,6 +105,14 @@ test("Help shows the shortcuts it is given when it opens, not the registry defau
   assert.equal(parent, win);
   assert.match(options.detail, /^New Scratch Note — Ctrl\+(Alt|Option)\+K$/m);
   assert.match(options.detail, /^Quit — (Ctrl|Cmd)\+Q$/m);
+});
+
+test("Help shows the registry's keys when no shortcuts are given", async () => {
+  const { actions, dialog } = setup();
+  actions.run("show-shortcuts");
+  await settled();
+  const [, options] = /** @type {any[]} */ (dialog.showMessageBox.mock.calls.flatMap((call) => call.arguments));
+  assert.equal(options.detail, shortcutHelpText(process.platform));
 });
 
 test("Help does not open on a window that closed while the shortcuts were being read", async () => {

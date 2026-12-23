@@ -282,6 +282,22 @@ test("matchShortcut matches the list it is given: the new key, not the default i
   assert.equal(matchShortcut(key("k", { ctrlKey: true, altKey: true }), "linux"), null);
 });
 
+test("matchShortcut parses a list once, not on every key press", () => {
+  let reads = 0;
+  const counted = SHORTCUTS.map((s) => ({
+    ...s,
+    get keys() {
+      reads++;
+      return s.keys;
+    },
+  }));
+  matchShortcut(key("a"), "linux", counted);
+  const first = reads;
+  assert.ok(first > 0);
+  matchShortcut(key("b"), "linux", counted);
+  assert.equal(reads, first);
+});
+
 test("withAppKeys replaces app-scope keys only", () => {
   const live = withAppKeys({ "new-note": both("Control+Alt+K"), quit: both("Control+Alt+J") });
   const changed = live.filter((s, i) => s.keys !== SHORTCUTS[i]?.keys);

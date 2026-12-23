@@ -6,6 +6,7 @@ import { el } from "../../core/dom.js";
 import { plural } from "../../lib/values.js";
 import { createDetail } from "./detail.js";
 import { button, uid } from "./fields.js";
+import { cancelCapture } from "./key-capture.js";
 import { createList } from "./list.js";
 import { createEditorState } from "./state.js";
 import { createSync } from "./sync.js";
@@ -253,6 +254,7 @@ export function openConfigEditor({ mode: modeName, returnFocus = document.active
     // A quit or restart still waiting on the question must not hang: the editor is gone, so closing
     // the question keeps the app open (the same as "Keep editing"). After a Discard none is left.
     dialog.querySelector("dialog")?.close();
+    cancelCapture();
     sync.dispose();
     dialog.remove();
     openDialog = null;

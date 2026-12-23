@@ -14,6 +14,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
+import { captureButton, openShortcuts, shortcutRow } from "./config-editor-kit.mjs";
 import { openShell, sessionOf, sleep, until } from "./flows.mjs";
 import { focusTerminal, launchCockpit, pressNativeKey } from "./harness.mjs";
 import { screen, startByteViewer } from "./terminal-byte-viewer.mjs";
@@ -32,16 +33,14 @@ async function quitsOn(/** @type {Cockpit} */ c, /** @type {string} */ chord) {
   await Promise.race([exited, sleep(5000).then(() => Promise.reject(new Error(`${chord} did not quit the app`)))]);
 }
 
-/** Opens the launcher editor on its shortcut list, screenshots it, closes it; returns the row and the hint. */
+/** Opens the launcher editor on its shortcut list, screenshots it, closes it; returns the row's keys and the hint. */
 async function readShortcutList(/** @type {Cockpit} */ c, /** @type {string} */ id) {
   await c.page.locator("#treeconfig").click();
   const editor = c.page.getByRole("dialog", { name: "Launchers" });
-  await editor.getByRole("option", { name: /General/ }).click();
-  await editor.locator("summary", { hasText: "Keyboard shortcuts" }).click();
-  const row = editor.locator(".ce-keys > div").filter({ has: c.page.getByText(id, { exact: true }) });
-  const keys = await row.locator("dd").textContent();
-  const hint = await editor.locator(".ce-keybindings .ce-hint").textContent();
-  await row.scrollIntoViewIfNeeded();
+  await openShortcuts(editor);
+  const keys = await captureButton(id, editor).textContent();
+  const hint = await editor.locator(".ce-keybindings-section .ce-hint").first().textContent();
+  await shortcutRow(id, editor).scrollIntoViewIfNeeded();
   await c.shot("main-shortcuts-in-editor");
   await editor.getByRole("button", { name: "Close", exact: true }).click();
   await editor.waitFor({ state: "hidden" });

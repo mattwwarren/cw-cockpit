@@ -473,7 +473,8 @@ step. Settings the schema marks `x-advanced` sit in a collapsed **Advanced** gro
 - `lan.enabled` (off), `lan.interface` (none): none. See [LAN access](#lan-access).
 - `keybindings` (the default keys): none. Maps a shortcut id to `{"linux": "...", "mac": "..."}` (either may be
   left out) or to `null` for no key, for example `{"new-note": {"linux": "Control+Alt+K"}}`. The ids are listed
-  in `config.schema.json` and in the editor's **Keyboard shortcuts** section, which is read-only. Save
+  in `config.schema.json` and in the editor's **Keyboard shortcuts** section, where you change a shortcut by
+  choosing its keys and pressing the new combination (for the platform you are on). Save
   refuses a key that a terminal needs or that another shortcut has, and a hand-edited mistake gives a warning
   and counts as the default. A hand edit applies when you open the launcher editor (no save needed),
   and every save in the editor applies the file too; **Help > Keyboard Shortcuts** then shows the new keys

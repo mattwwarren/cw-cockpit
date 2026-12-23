@@ -79,6 +79,7 @@ test("package: the PTY bridge, tmux config, UI and launcher entry point are ship
     "window-controls.mjs",
     "main-actions.mjs",
     "desktop-menu.mjs",
+    "desktop-capture.mjs",
     "ipc.mjs",
     "public/index.html",
     "public/app.js",
@@ -89,6 +90,7 @@ test("package: the PTY bridge, tmux config, UI and launcher entry point are ship
     "public/styles/config-editor.css",
     "public/styles/config-editor-list.css",
     "public/styles/config-editor-form.css",
+    "public/styles/config-editor-keys.css",
     // The bundled font, its stylesheet, and its license: the OFL requires the license to travel with it.
     "public/styles/fonts.css",
     "public/fonts/monaspace-neon-var.woff2",

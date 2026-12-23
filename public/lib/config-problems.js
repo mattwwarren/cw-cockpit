@@ -1,10 +1,12 @@
 // Turns the server's validation problems (plain strings such as `launchers[1].command must be ...`)
 // into messages placed by field, so the editor can show each one under the control it is about.
-// The server stays the only validator; the one check made here is for environment variable rows,
-// which the saved JSON (an object) cannot express while they are being typed.
+// The server stays the only validator, with two checks made here too: environment variable rows, which the
+// saved JSON (an object) cannot express while they are being typed, and keybindings, whose rules are shared
+// code (lib/keybindings.js), so a clash shows as soon as it is made and goes as soon as it is fixed.
 
 import { MODES } from "./config-doc.js";
 import { ENV_NAME_RE } from "./identifiers.js";
+import { resolveKeybindings } from "./keybindings.js";
 
 /**
  * @typedef {Record<string, string[]>} FieldProblems  field name to messages
@@ -122,7 +124,8 @@ export function envProblems(rows) {
 }
 
 /**
- * The local env problems for every item, merged into `problems` (which it returns).
+ * The local problems merged into `problems` (which it returns): each item's environment rows and arguments,
+ * and the keybindings of the document as it is now, in place of what the server said about an earlier one.
  * @param {Problems} problems
  * @param {import("./config-doc.js").Doc} doc
  */
@@ -138,6 +141,8 @@ export function withLocalProblems(problems, doc, argumentErrors = new Map()) {
       put(problems.items[item.key] ?? {}, "arguments", argumentError);
     }
   }
+  delete problems.general.keybindings;
+  for (const { message } of resolveKeybindings(doc.keybindings).problems) put(problems.general, "keybindings", message);
   problems.count = countOf(problems);
   return problems;
 }

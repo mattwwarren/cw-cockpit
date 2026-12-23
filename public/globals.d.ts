@@ -14,6 +14,7 @@ interface CockpitDesktopBridge {
   closeReply(id: number, state: "clear" | "asking" | "discard" | "keep"): void;
   setTheme(theme: "system" | "light" | "dark"): void;
   setKeepAwake(hold: boolean): void;
+  setCaptureActive(active: boolean): void;
   onWindowState(cb: (state: { maximized: boolean }) => void): void;
 }
 

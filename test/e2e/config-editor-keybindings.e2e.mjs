@@ -6,7 +6,8 @@
 //    an override, a default, and "Not bound". It says how to change one: close the editor first.
 //  - Editing another setting, Revert and Save leave the block on disk as it was; Discard leaves the file alone.
 //  - An invalid keybinding is explained while the section is collapsed, naming the shortcut and platform.
-//    "1 problem" moves focus to the section, its row shows the default, and nothing can be saved.
+//    "1 problem" moves focus to the section, its row shows the default, and nothing can be saved. With a
+//    valid block "1 problem" goes to the field that has it, not to this section.
 //  - The section passes axe and stays inside the window in light, dark and at 390 px.
 
 import assert from "node:assert/strict";
@@ -18,6 +19,7 @@ import {
   configFile,
   dialog,
   field,
+  focusedId,
   LAUNCHERS,
   launch,
   openEditor,
@@ -97,6 +99,14 @@ test("editing another setting keeps the section open; Revert and Save keep the b
   await button("Save").click();
   await until("the save to land", () => saved().appearance?.theme === "light");
   assert.deepEqual(saved().keybindings, OVERRIDES);
+});
+
+test("a problem in a later field is still where the footer goes when the keybindings are fine", async () => {
+  await openWith(OVERRIDES);
+  await dialog().locator("summary", { hasText: "Advanced" }).click();
+  await field("cw scheduler tick (seconds)").fill("0");
+  await button("1 problem").click();
+  assert.equal(await focusedId(), await field("cw scheduler tick (seconds)").getAttribute("id"));
 });
 
 test("Discard leaves the file as it was", async () => {

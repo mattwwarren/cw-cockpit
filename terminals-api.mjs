@@ -11,6 +11,7 @@ import { readKeybindings } from "./keybindings-config.mjs";
 import { commandAvailable, loadConfig, RequestError, resolveInRoot, SESSION_RE } from "./launcher.mjs";
 import { launcherSummaries } from "./launcher-summaries.mjs";
 import { readNotesDir } from "./notes.mjs";
+import { keysById } from "./public/lib/keybindings.js";
 import { planResume } from "./resume-plan.mjs";
 import { readRuntimeSettings } from "./runtime-settings.mjs";
 import { PANE_FORMAT, listProcesses as psProcesses, terminalActivity } from "./terminal-activity.mjs";
@@ -121,7 +122,7 @@ export function createTerminalsApi({
   async function launchers(_req, res) {
     const cfg = await loadConfig(configPath);
     const { appearance, problems: appearanceWarnings } = await readAppearance(configPath);
-    const { problems: keybindingWarnings } = await readKeybindings(configPath);
+    const { shortcuts, problems: keybindingWarnings } = await readKeybindings(configPath);
     sendJson(res, 200, {
       root: cfg.root,
       // tmux records each session's directory as a realpath, so a UI that turns a session's
@@ -133,6 +134,7 @@ export function createTerminalsApi({
       shellAccess,
       source: cfg.source,
       appearance,
+      effectiveBindings: keysById(shortcuts),
       keepAwake: (await readRuntimeSettings(configPath))["power.keepAwake"]?.value,
       notesDir: await readNotesDir(configPath, cfg.root).catch(() => ""),
     });

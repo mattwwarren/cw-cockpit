@@ -13,24 +13,25 @@
 //  6. A main shortcut says it applies after a restart; an app shortcut given a key main still has says it
 //     has no key until then.
 //  7. In a browser, main's shortcuts say they work in the desktop app only, and recording works.
+//  8. A row keeps its height while recording, so one click on another row's keys starts recording there.
 
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import {
   button,
   captureButton,
-  configFile,
   dialog,
-  LAUNCHERS,
   launch,
   openEditor,
   openShortcuts,
+  openWith,
   option,
+  record,
   reset,
   saved,
   saveEnabled,
   shortcutRow,
+  shows,
   textOf,
 } from "./config-editor-kit.mjs";
 import { until } from "./flows.mjs";
@@ -53,24 +54,6 @@ const focused = (/** @type {import("playwright-core").Locator} */ locator) =>
 const zoomLevel = () =>
   c.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.getZoomLevel());
 const errors = (/** @type {string} */ id) => shortcutRow(id).locator(".ce-error").allTextContents();
-
-/** Starts recording on a row with the keyboard, and waits until the main process knows too. */
-async function record(/** @type {string} */ id) {
-  await captureButton(id).focus();
-  await press("Enter");
-  await until("the recording to start", async () => (await textOf(captureButton(id))) === "Press a key…");
-  await c.page.evaluate(() => 0); // a round trip: main has the message sent before it
-}
-const shows = (/** @type {string} */ id, /** @type {string} */ keys) =>
-  until(`${id} to show ${keys}`, async () => (await textOf(captureButton(id))) === keys);
-async function openWith(/** @type {unknown} */ keybindings) {
-  writeFileSync(
-    configFile("config.json"),
-    JSON.stringify({ root: c.root, default: "sh", launchers: LAUNCHERS, keybindings }),
-  );
-  await openEditor();
-  await openShortcuts();
-}
 
 test("keyboard only: record, cancel, leave, unbind and reset", async () => {
   await openEditor();
@@ -324,6 +307,38 @@ test("a check that comes back mid-recording leaves the recording as it is", asyn
   } finally {
     release();
     await c.page.unroute(validate);
+  }
+});
+
+test("one click on another row's keys ends this recording and starts that one", async () => {
+  const height = async () => (await shortcutRow("quit").boundingBox())?.height;
+  try {
+    for (const width of [1280, 390]) {
+      await c.page.setViewportSize({ width, height: 800 });
+      await openWith({}); // opened at this width: below 720px the editor shows one pane at a time
+      const next = await shortcutRow("quit").evaluate((row) => {
+        const rows = [...(row.closest(".ce-keybindings")?.querySelectorAll(".ce-key") ?? [])];
+        return rows[rows.indexOf(row) + 1]?.getAttribute("data-id") ?? "";
+      });
+      assert.notEqual(next, "", "a row follows Quit");
+      for (const at of [0.5, 0.85]) {
+        await captureButton(next).scrollIntoViewIfNeeded();
+        const idle = await height();
+        await record("quit");
+        const recording = await height();
+        if (at === 0.5) await c.shot(`recording-${width}`);
+        const box = await captureButton(next).boundingBox();
+        assert.ok(box);
+        await c.page.mouse.click(box.x + box.width / 2, box.y + box.height * at);
+        await shows(next, "Press a key…");
+        assert.equal(recording, idle, `Quit's row height while recording, ${width}px`);
+        await press("Escape");
+      }
+      await dialog().evaluate((d) => d instanceof HTMLDialogElement && d.close());
+      await dialog().waitFor({ state: "hidden" });
+    }
+  } finally {
+    await c.page.setViewportSize({ width: 1280, height: 800 });
   }
 });
 

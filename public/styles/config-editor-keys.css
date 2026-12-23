@@ -40,6 +40,19 @@
   color: var(--muted);
   font-size: var(--font-meta);
 }
+.ce-key-line {
+  display: grid; /* note and hint stacked: the line is as tall as the taller one, whichever shows */
+}
+.ce-key-line > * {
+  grid-area: 1 / 1;
+}
+.ce-key-line > .ce-key-hint,
+.ce-key-line.ce-recording > .ce-key-note {
+  visibility: hidden;
+}
+.ce-key-line.ce-recording > .ce-key-hint {
+  visibility: visible;
+}
 .ce-key-actions {
   display: flex;
   flex-wrap: wrap;

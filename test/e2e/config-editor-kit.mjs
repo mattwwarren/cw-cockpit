@@ -90,3 +90,20 @@ export async function openShortcuts(dlg = dialog()) {
 export const shortcutRow = (/** @type {string} */ id, dlg = dialog()) => dlg.locator(`.ce-key[data-id="${id}"]`);
 export const captureButton = (/** @type {string} */ id, dlg = dialog()) =>
   shortcutRow(id, dlg).locator(".ce-key-capture");
+
+/** Opens the shortcuts section on a config file holding these keybindings. */
+export async function openWith(/** @type {unknown} */ keybindings) {
+  const config = { root: cockpit().root, default: "sh", launchers: LAUNCHERS, keybindings };
+  writeFileSync(configFile("config.json"), JSON.stringify(config));
+  await openEditor();
+  await openShortcuts();
+}
+/** Starts recording on a row with the keyboard, and waits until the main process knows too. */
+export async function record(/** @type {string} */ id) {
+  await captureButton(id).focus();
+  await cockpit().page.keyboard.press("Enter");
+  await until("the recording to start", async () => (await textOf(captureButton(id))) === "Press a key…");
+  await cockpit().page.evaluate(() => 0); // a round trip: main has the message sent before it
+}
+export const shows = (/** @type {string} */ id, /** @type {string} */ keys) =>
+  until(`${id} to show ${keys}`, async () => (await textOf(captureButton(id))) === keys);

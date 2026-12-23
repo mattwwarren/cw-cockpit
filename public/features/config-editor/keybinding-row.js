@@ -28,8 +28,13 @@ export function keybindingRow(shortcut, { onCapture, onReset, onUnbind }) {
   note.id = uid("ce-key-note");
   const hint = el("p", "ce-hint", "Press a key. Esc cancels.");
   hint.id = uid("ce-key-hint");
+  hint.classList.add("ce-key-hint");
+  // One cell for both, so recording swaps them without changing the row's height: a row that shrank when a
+  // press elsewhere ended the recording would move the control under the pointer and lose the click.
+  const line = el("div", "ce-key-line");
+  line.append(note, hint);
   const about = el("div", "ce-key-about");
-  about.append(title, note, hint);
+  about.append(title, line);
 
   const capture = button("", { className: "ce-key-capture", onClick: () => onCapture(capture) });
   /** Runs a change that may disable the button that asked for it, so focus moves to the keys. @param {() => void} change */
@@ -58,7 +63,7 @@ export function keybindingRow(shortcut, { onCapture, onReset, onUnbind }) {
       capture.setAttribute("aria-label", `${shown}, change shortcut for ${name}`);
       capture.classList.toggle("ce-capturing", capturing);
       note.textContent = noteText;
-      hint.hidden = !capturing;
+      line.classList.toggle("ce-recording", capturing);
       errors.setErrors(problems);
       const described = [noteText && note.id, capturing && hint.id, problems.length > 0 && errors.root.id];
       capture.setAttribute("aria-describedby", described.filter(Boolean).join(" "));

@@ -218,6 +218,32 @@
         }
       }
     },
+    "lan": {
+      "title": "LAN access",
+      "description": "Serving the cockpit to your network (desktop app only).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "LAN access",
+          "description": "Off (the default) serves only this computer. On serves the cockpit on the interface below. Anyone with the LAN URL who can type into Claude can run commands on this computer as you. Traffic is plain HTTP and the token is in the URL. Even without COCKPIT_ALLOW_LAN_LAUNCH=1 they can read your agents, the cw feed, the launcher list, the workspace tree, the server list and board art. Desktop app only.",
+          "type": "boolean",
+          "default": false
+        },
+        "interface": {
+          "title": "Network interface",
+          "description": "The interface and address to serve on.",
+          "type": "object",
+          "x-editor": "lan-interface",
+          "additionalProperties": false,
+          "required": ["name", "address"],
+          "properties": {
+            "name": { "type": "string" },
+            "address": { "type": "string" }
+          }
+        }
+      }
+    },
     "cwFeedIntervalSeconds": {
       "title": "cw feed poll interval (seconds)",
       "description": "How often Cockpit asks cw for the session and queue state while a page is watching, from 5 to 3600 seconds. Restart Cockpit after saving. COCKPIT_CW_INTERVAL_S takes precedence.",

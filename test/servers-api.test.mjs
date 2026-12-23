@@ -119,7 +119,7 @@ function makeApi({ sessions = [], shellAccess = true, listFails = false, gate, f
   const api = createServersApi({
     configPath,
     tmux,
-    shellAccess,
+    shellAccess: () => shellAccess,
     readJson: async (/** @type {any} */ req) => req.body,
     requireSameOriginJsonPost: (/** @type {any} */ req) => {
       if (req.foreign) throw new RequestError("cross-origin request refused", 403);

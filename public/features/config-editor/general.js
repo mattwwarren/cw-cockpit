@@ -2,11 +2,12 @@
 // A text input for text and numbers, a select for a choice, in schema order, with the schema's title
 // as the label and its description as the hint. Settings it marks `x-advanced` go in a collapsed
 // Advanced group at the end. Only what the schema calls a named custom widget (CUSTOM_EDITORS) is
-// written by hand, below. A setting an environment variable overrides carries a marker (env-mark.js).
+// written by hand, below or in a file of its own. A setting an environment variable overrides carries a marker (env-mark.js).
 import { displayName } from "../../lib/config-doc.js";
 import { CUSTOM_EDITORS, settingText } from "../../lib/config-schema.js";
 import { advanced, field, selectInput, textInput } from "./fields.js";
 import { keybindingsTable } from "./keybindings-table.js";
+import { lanInterface } from "./lan-interface.js";
 
 /** @typedef {ReturnType<typeof import("./state.js").createEditorState>} Editor */
 /** @typedef {Record<string, { setErrors: (messages: string[]) => void }>} FieldMap */
@@ -58,7 +59,11 @@ function launcherDefault(editor) {
 }
 
 /** @type {Record<keyof typeof CUSTOM_EDITORS, (editor: Editor) => ReturnType<typeof field>>} */
-const CUSTOM = { "launcher-default": launcherDefault, "keybindings-table": keybindingsTable };
+const CUSTOM = {
+  "launcher-default": launcherDefault,
+  "keybindings-table": keybindingsTable,
+  "lan-interface": lanInterface,
+};
 
 /**
  * The General form's contents. `fields` gets each field by its schema path, so the server's problems

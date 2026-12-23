@@ -45,7 +45,7 @@ test("launcher editor schema exposes the same config keys the runtime reads", ()
   const settingKeys = new Set(settingFields(CONFIG_SCHEMA).map((f) => f.path.split(".")[0]));
   settingKeys.delete("root");
   // A setting with a hand-written widget (x-editor) is not a generic field, but it is a setting too.
-  const customKeys = settingsLayout(CONFIG_SCHEMA).flatMap((e) => (e.kind === "custom" ? [e.path] : []));
+  const customKeys = settingsLayout(CONFIG_SCHEMA).flatMap((e) => (e.kind === "custom" ? [e.path.split(".")[0]] : []));
   assert.deepEqual(
     Object.keys(CONFIG_SCHEMA.properties).sort(),
     [...new Set([...CONFIG_KEYS.top, ...settingKeys, ...customKeys])].sort(),

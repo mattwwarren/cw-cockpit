@@ -274,21 +274,22 @@ export const toText = (doc, modeName) => `${JSON.stringify(toDocument(doc, modeN
 
 /**
  * Dotted paths of settings this editor has no field for. They are kept (and the server flags them)
- * until the operator removes them, never dropped silently. `fields`: the schema's settings.
- * @param {Doc} doc @param {ModeName} modeName @param {import("./config-schema.js").SettingField[]} [fields]
+ * until the operator removes them, never dropped silently. `fields`: the schema's settings; `custom`: the
+ * paths of those with a hand-written widget.
+ * @param {Doc} doc @param {ModeName} modeName @param {import("./config-schema.js").SettingField[]} [fields] @param {string[]} [custom]
  */
-export function unsupportedPaths(doc, modeName, fields = []) {
+export function unsupportedPaths(doc, modeName, fields = [], custom = []) {
   const mode = MODES[modeName];
   const top = Object.keys(doc.extras).filter((k) => !mode.topKeys.includes(k));
   const items = doc.items.flatMap((item, i) => Object.keys(item.extras).map((k) => `${mode.collection}[${i}].${k}`));
-  return [...top, ...unknownSettingPaths(doc.settings, fields), ...items];
+  return [...top, ...unknownSettingPaths(doc.settings, fields, custom), ...items];
 }
 
-/** Drops the settings `unsupportedPaths` lists. @param {Doc} doc @param {ModeName} modeName @param {import("./config-schema.js").SettingField[]} [fields] */
-export function removeUnsupported(doc, modeName, fields = []) {
+/** Drops the settings `unsupportedPaths` lists. @param {Doc} doc @param {ModeName} modeName @param {import("./config-schema.js").SettingField[]} [fields] @param {string[]} [custom] */
+export function removeUnsupported(doc, modeName, fields = [], custom = []) {
   const mode = MODES[modeName];
   for (const k of Object.keys(doc.extras)) if (!mode.topKeys.includes(k)) delete doc.extras[k];
-  removeUnknownSettings(doc.settings, fields);
+  removeUnknownSettings(doc.settings, fields, custom);
   for (const item of doc.items) item.extras = {};
 }
 

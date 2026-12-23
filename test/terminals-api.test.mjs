@@ -52,6 +52,7 @@ const claudeFile = (/** @type {string} */ dir, /** @type {string} */ name, /** @
 const SESSION = "00000000-0000-4000-8000-000000000001";
 let serial = 0;
 const noPanes = async () => "";
+const access = (on = true) => ({ shellAccess: () => on, claudeAttach: () => on, recording: on });
 
 /** @param {string} name @param {string} [launcher] */
 const session = (name, launcher = "claude") => ({
@@ -114,7 +115,7 @@ function setup({
     tmux,
     records,
     claudeSessions: claudeDir,
-    shellAccess,
+    ...access(shellAccess),
     readJson: async (/** @type {any} */ req) => req.body,
     requireSameOriginJsonPost: () => {
       if (!guards) throw new RequestError("refused", 403);
@@ -315,7 +316,7 @@ test("record passes run one at a time", async () => {
     tmux: { list: tmuxList, launch: async () => ({ name: "", label: "" }), kill: async () => {}, listPanes: noPanes },
     records: createSessionRecords({ file: join(root, `records-${++serial}.json`) }),
     claudeSessions: null,
-    shellAccess: true,
+    ...access(),
     readJson: async () => ({}),
     requireSameOriginJsonPost: () => {},
     requireShellAccess: () => {},
@@ -340,7 +341,7 @@ test("with records turned off (a test's tmux socket), recording never asks tmux"
     },
     records: createSessionRecords({ file: null }),
     claudeSessions: null,
-    shellAccess: true,
+    ...access(),
     readJson: async () => ({}),
     requireSameOriginJsonPost: () => {},
     requireShellAccess: () => {},

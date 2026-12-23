@@ -9,12 +9,13 @@ import { PreviewError, readPreview } from "./preview.mjs";
 import { PREVIEW_CODES } from "./public/lib/kinds.js";
 
 /**
+ * @template {{ method?: string }} Req
  * @param {{
  *   getRoot: () => Promise<string>,
  *   sendJson: (res: ServerResponse, status: number, body: unknown) => void,
- *   isAllowed: () => boolean,
+ *   isAllowed: (req: Req) => boolean,
  * }} deps
- * @returns {(req: { method?: string }, res: ServerResponse, url: URL) => Promise<boolean>}
+ * @returns {(req: Req, res: ServerResponse, url: URL) => Promise<boolean>}
  */
 export function createPreviewApi({ getRoot, sendJson, isAllowed }) {
   return async function previewApi(req, res, url) {
@@ -23,7 +24,7 @@ export function createPreviewApi({ getRoot, sendJson, isAllowed }) {
       sendJson(res, 405, { error: "method not allowed", code: PREVIEW_CODES.METHOD_NOT_ALLOWED });
       return true;
     }
-    if (!isAllowed()) {
+    if (!isAllowed(req)) {
       sendJson(res, 403, {
         error: "previews need COCKPIT_ALLOW_LAN_LAUNCH=1 on a LAN bind",
         code: PREVIEW_CODES.LAN_DISABLED,

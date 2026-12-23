@@ -9,8 +9,16 @@ procedure is the [ui-change skill](.claude/skills/ui-change/SKILL.md).
 
 - Root `*.mjs` (+ `pty_bridge.py`): the Node server and Electron shell. These are
   `tsc --strict`.
-  - `server.mjs` serves the page and the API; `launcher.mjs` owns tmux and launching;
-    `cw_feed.mjs` reads cw.
+  - `server.mjs` reads the environment and starts the primary listener. `cockpit-app.mjs` builds one instance
+    of every API and routes requests to them; `listener.mjs` is one HTTP + WebSocket listener;
+    `pty-attach.mjs` joins a WebSocket to a pty. `launcher.mjs` owns tmux and launching; `cw_feed.mjs` reads cw.
+  - `http-guards.mjs` holds the request guards and the `ListenerPolicy` (Hosts, Origins, token, shell access,
+    Claude attach, LAN management). A listener binds its policy to each request, and **an API asks
+    `policyOf(req)`, never a process-wide flag**: two listeners share the same APIs.
+  - `lan-server.mjs` runs the second, LAN listener as the `lan` setting says; only `main.mjs` starts it.
+    `lan-settings.mjs` checks the live interfaces and who may save a `lan` change, `lan-api.mjs` is `/api/lan*`, and
+    `public/lib/lan.js` has the rules both sides share. Lock order: a config save's turn may wait for a LAN
+    transition, a LAN transition never waits for a save.
   - `tmux-list.mjs` reads the tmux session list and nudges tmux to reap a dead pane that has no exit status.
   - `pty-input.mjs` is the browser input gate for a tmux pane: it classifies WebSocket input
     (mouse, focus and terminal replies are not keys) and leaves tmux copy-mode before a typed key.
@@ -152,7 +160,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     resumes on a banner press; it listens for `RESUME_REQUEST_EVENT` and `TERMINALS_POLLED_EVENT`
     from `lib/events.js`, as `preview.js` does for its event, and only `app.js` imports it; `panes.js`
     owns the one transition, `setEnded`).
-  - Preview: `open-file.js` prompts for a workspace path. `preview.js` manages the read-only
+  - Preview: `open-file.js` prompts for a workspace path. `preview-link-at.js` finds the printed path under a click. `preview.js` manages the read-only
     pane (sandboxed frame, plain text source, polling, `openPreview`, the page
     event `cockpit:preview-open` that Ctrl-click dispatches). Nothing in the import cycle imports it,
     so it sits outside the cycle; it is opened by that page event, not by an import.
@@ -163,7 +171,8 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
     drawn with `showActionMenu` from `menu.js`), `pane-drag.js` (pointer drag of a pane header or a tab, with
     the drop mark). All three are outside the import cycle: only `app.js` imports them.
   - Sources and panels: `polling.js` (the three polls), `rail.js` (cw and Claude list),
-    `tree.js` (workspace tree), `servers.js` (Servers drawer), `keybar.js` (phone key bar).
+    `tree.js` (workspace tree), `servers.js` (Servers drawer), `lan-status.js` (its LAN line;
+    outside the import cycle), `keybar.js` (phone key bar).
   - Launching: `launch.js` (start sessions, split with a new one), `menu.js` (the launcher menu).
   - Appearance: `theme.js` applies `appearance.theme` as the root's `data-theme` (absent for "system"),
     tells the desktop shell, re-colours open terminals (`core/term-theme.js` reads the `--term-*` tokens) and
@@ -185,6 +194,7 @@ imports only itself and the layers to its left. `scripts/check-layering.mjs` enf
   `/api/server-config`; `list.js` and `detail.js` draw the two sides; `general.js` draws the General form
   from the schema (a text input or select per setting, the Advanced group, the few named custom widgets);
   `keybindings-table.js` is the custom widget for `keybindings`: a read-only list of the keys in the saved file;
+  `lan-interface.js` is the one for `lan.interface`: a choice among the live network interfaces;
   `env-mark.js` is the "$" marker and its tooltip for a setting an environment variable overrides;
   `fields.js` holds the shared form pieces (buttons, labelled fields with errors, the Advanced disclosure,
   environment rows). `lib/config-schema.js` reads the schema into fields (`settingsLayout`, `settingFields`)

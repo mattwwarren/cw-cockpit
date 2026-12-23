@@ -110,6 +110,12 @@ Servers drawer:
   PATH (`test/e2e/servers-reattach.e2e.mjs`). Relaunching an exited server while another copy of the
   same command runs is refused, and the banner says to close that view and use the running one.
   Saved views whose sessions are gone stay saved (terminals off on a LAN bind, an empty tmux).
+- The LAN server has a line of its own under the server message, not a tab: it is not a configured command
+  and has no terminal. The line shows only while LAN access is on ("LAN server: http://... (interface)") or
+  stopped for a reason ("LAN access is off: ..."). Copy URL and Turn off are only on the desktop app's own page;
+  a LAN page sees the address alone. The token is never on screen, only on the clipboard. When a button that has
+  focus goes away, focus moves to Start server, or to Edit server commands when that is disabled
+  (`test/e2e/lan.e2e.mjs`).
 
 Window chrome:
 - One app-drawn top row: menu buttons, drag region, and app-drawn minimize /
@@ -179,6 +185,9 @@ Panes:
   opens. If the connection closes before it opened, the pane shows "connection closed" and the typed
   text is dropped, not replayed on reattach; input past the limit shows a banner instead of vanishing
   (`test/e2e/terminal-input.e2e.mjs`, `test/input-buffer.test.mjs`).
+- A Claude pane the server refuses to attach (a LAN server without `COCKPIT_ALLOW_LAN_LAUNCH=1`) says so in its
+  banner and names the variable. The banner is disabled, because trying again cannot help, and no connection is
+  opened (`test/e2e/lan-claude-off.e2e.mjs`).
 - When a configured non-server terminal command exits, the same pane prints its exit status and
   starts a login shell. The terminal stays usable until that shell exits (for example, with Ctrl+D);
   if it was the tab's last pane, the tab closes. An exited
@@ -258,6 +267,10 @@ Config editor (launchers and server commands; `test/e2e/config-editor.e2e.mjs`):
 - General in Launchers also holds the optional Art server URL. Its hint explains that
   changes apply after a restart and that `COCKPIT_ART_URL` takes precedence. Clearing
   the field removes the saved origin (`test/e2e/art-setting.e2e.mjs`).
+- A choice among this computer's live hardware (Network interface) lists what is there now, each entry as
+  "name (address)". A saved one that is gone stays listed as "- not present" and is never replaced silently. A page
+  that may not choose shows the saved value in a read-only input, with the reason as its hint
+  (`test/e2e/lan.e2e.mjs`).
 - The list is a listbox with a roving tabindex: Up/Down/Home/End move the selection, Alt+Up/Down
   (and the Move up / Move down buttons) reorder, Enter moves into the form. Each entry shows
   its name and program; the default launcher shows "★ default"; an entry with a problem shows

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { connect } from "node:net";
@@ -11,8 +12,8 @@ import { makeTempHome } from "./e2e/temp-home.mjs";
 
 const LOOPBACK = "127.0.0.1";
 const SERVER_PATH = fileURLToPath(new URL("../server.mjs", import.meta.url));
-/** The token of every server `startCockpit` starts. */
-export const COCKPIT_TEST_TOKEN = "cockpit-test-token";
+/** The token of every server `startCockpit` starts. Random: a test may bind it to 0.0.0.0 with shell access. */
+export const COCKPIT_TEST_TOKEN = randomBytes(16).toString("hex");
 
 /** Send the supplied request target without URL normalization. @param {{host:string,port:number,path:string,method?:string,headers?:import('node:http').OutgoingHttpHeaders,body?:string}} options */
 export function rawRequest({ body, ...options }) {

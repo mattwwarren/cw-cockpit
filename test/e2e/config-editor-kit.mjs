@@ -52,7 +52,7 @@ export const savedIds = () => saved().launchers.map((/** @type {{ id: string }} 
 
 export const dialog = () => cockpit().page.getByRole("dialog", { name: "Launchers" });
 export const listbox = (/** @type {import("playwright-core").Locator} */ scope) => scope.getByRole("listbox");
-export const option = (/** @type {Name} */ name) => listbox(dialog()).getByRole("option", { name });
+export const option = (/** @type {Name} */ name, dlg = dialog()) => listbox(dlg).getByRole("option", { name });
 export const field = (/** @type {string} */ label) => dialog().getByLabel(label, { exact: true });
 export const button = (/** @type {string} */ name) => dialog().getByRole("button", { name, exact: true });
 export const names = () => listbox(dialog()).getByRole("option").locator(".ce-item-name").allTextContents();
@@ -79,3 +79,14 @@ export async function openEditor() {
   await listbox(dialog()).waitFor();
   await saveEnabled();
 }
+
+/** Opens General > Keyboard shortcuts in an editor that is open. */
+export async function openShortcuts(dlg = dialog()) {
+  await option(/General/, dlg).click();
+  const summary = dlg.locator("summary", { hasText: "Keyboard shortcuts" });
+  if (await summary.evaluate((s) => !s.closest("details")?.open)) await summary.click();
+}
+/** One shortcut's row there, by id, and the button that shows its keys and records new ones. */
+export const shortcutRow = (/** @type {string} */ id, dlg = dialog()) => dlg.locator(`.ce-key[data-id="${id}"]`);
+export const captureButton = (/** @type {string} */ id, dlg = dialog()) =>
+  shortcutRow(id, dlg).locator(".ce-key-capture");

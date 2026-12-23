@@ -72,3 +72,10 @@ test("a key main started without is free for an app shortcut", () => {
   const event = { key: "q", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false };
   assert.equal(matchShortcut(event, "linux", live)?.id, "new-note");
 });
+
+test("only main holds on to its keys: an app shortcut may take one that another app shortcut gave up", () => {
+  const before = withAppKeys({ "new-tab": both("Control+Alt+K") });
+  const live = withAppKeys({ "new-tab": both("Control+Alt+J"), "new-note": both("Control+Alt+K") }, before);
+  assert.deepEqual(byId(live, "new-note").keys, both("Control+Alt+K"));
+  assert.deepEqual(byId(live, "new-tab").keys, both("Control+Alt+J"));
+});

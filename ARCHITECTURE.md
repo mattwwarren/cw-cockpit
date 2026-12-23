@@ -282,18 +282,18 @@ names the step. What each step protects:
 - `install: electron binary`: fetches the Electron binary so the first e2e launch is not
   racing a download inside its timeout.
 - `tests` (`pnpm test`): node unit tests, including the gate scripts' own tests.
-- `e2e` (`pnpm test:e2e`): the real Electron app, hermetic (below), with an `axe-core`
-  scan; serious or critical WCAG 2.x A/AA violations not on the allowlist fail it. Its output ends
-  with a timing report (`scripts/e2e-timing-reporter.mjs`): wall time and app launches per file, the ten
-  slowest files and the run's total. The same numbers go to `test-results/e2e-timing.json`.
-- `e2e time budget`: the total of that run may not exceed the budget in `scripts/e2e-budget.json` plus
-  its tolerance (`total_ms` is a measured run with no margin, `tolerance_pct` the allowance for noise).
-  - **Entries** are per kind of machine and record where they were measured: `local`, and optionally
-    `actions`, used when `GITHUB_ACTIONS=true`. Without an `actions` entry, `local` judges Actions too.
-  - **Both numbers only shrink.** Time for a new e2e flow is paid from the tolerance; never raise
-    either number. Work that makes the suite faster (#122) lowers the budget and may lower the tolerance.
-  - **Only a full, passing run is judged.** A failed or partial run, or one without the runner's
-    run-level `test:summary` event, exits 2, never a pass. Supported Node: `>=22.12` (`engines`).
+- `e2e` (`pnpm test:e2e`): the real Electron app, hermetic (below), with an `axe-core` scan; serious or critical
+  WCAG 2.x A/AA violations not on the allowlist fail it. `scripts/run-e2e.mjs` picks how many files run at once from
+  the CPU count (`COCKPIT_E2E_CONCURRENCY` overrides). Its output ends with a timing report
+  (`scripts/e2e-timing-reporter.mjs`): wall time and app launches per file, the ten slowest files and the run's
+  total. The same numbers go to `test-results/e2e-timing.json`.
+- `e2e time budget`: compares that total with the budget in `scripts/e2e-budget.json` plus its tolerance (`total_ms`
+  is a measured run with no margin, `tolerance_pct` the allowance for noise). Report only: over it warns (#125).
+  - **Entries** are per kind of machine and record where they were measured: `local`, and optionally `actions`, used
+    when `GITHUB_ACTIONS=true` (if absent, `local`). Only a run at its concurrency is judged; no scaling to core count.
+  - **Both numbers only shrink.** Time for a new e2e flow is paid from the tolerance; never raise either number. Work
+    that makes the suite faster lowers the budget and may lower the tolerance. **Bad input is never a pass**: a failed
+    or partial run, no run-level `test:summary` event or a bad budget exits 2. Supported Node: `>=22.12` (`engines`).
 
 ### The external tier
 
@@ -307,7 +307,7 @@ checked, outside the merge gate.
   what the e2e suite needs: Xvfb, a window manager, `xprop` and the Electron binary.
 - **Gate-only kit, which the tier must not import, directly or through other modules**:
   `*.test.mjs`, `*.e2e.mjs`, `test/e2e/a11y-kit.mjs`, `test/e2e/axe.mjs` and `scripts/**`. The launch
-  kit (`harness.mjs`, `flows.mjs`, `display.mjs`, `temp-home.mjs`, `terminal-keys.mjs`) is allowed.
+  kit (`harness.mjs`, `flows.mjs`, `display.mjs`, `launch-env.mjs`, `temp-home.mjs`, `terminal-keys.mjs`) is allowed.
 - **Worked example**: `test/external/preflight.external.mjs` (the Electron package has no install
   script). `colour-scheme.external.mjs` and `debug-switch.external.mjs` are examples that launch
   the cockpit.
@@ -320,8 +320,8 @@ checked, outside the merge gate.
 
 `test/e2e/harness.mjs` (launch and cleanup; it re-exports the terminal helpers, and keeps
 to the 400-line budget by delegating: `display.mjs` is Xvfb, the window manager and process
-helpers, `temp-home.mjs` the temp workspace, configs and stubs, `terminal-keys.mjs` the
-keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, stubs, missing, env })` (`stubs` replaces a stub command such as `claude` with a suite's own script; `missing: ["cw"]` makes a tool really absent: no stub, and PATH is a mirror of links without it; `env` adds a suite's own switches) starts a
+helpers, `temp-home.mjs` the temp workspace, configs and stubs, `launch-env.mjs` the app's
+environment, `terminal-keys.mjs` the keyboard helpers; add new helper families as their own module): `launchCockpit({ workspaceDirs, launchers, servers, cwFixtures, stubs, missing, env })` (`stubs` replaces a stub command such as `claude` with a suite's own script; `missing: ["cw"]` makes a tool really absent: no stub, and PATH is a mirror of links without it; `env` adds a suite's own switches) starts a
 private Xvfb with a window manager (`icewm`, else `openbox`), a temp workspace, temp
 launcher and server configs, its own tmux socket, a temp Electron storage dir
 (`COCKPIT_USER_DATA`), a temp session-records file and Claude session dir (`COCKPIT_SESSION_RECORDS`,

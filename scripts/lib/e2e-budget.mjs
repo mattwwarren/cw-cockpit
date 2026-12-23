@@ -1,5 +1,8 @@
 // The e2e time budget (scripts/e2e-budget.json): one entry per kind of machine, each a measured
 // total plus a tolerance. Pure logic; check-e2e-budget.mjs and check-ratchets.mjs use it.
+//
+// A total is judged only against an entry measured at the same concurrency. A machine with a different
+// core count may run at another one: its total is printed and not judged, and the limit is not scaled.
 import { ratchetRegressions } from "./ratchet.mjs";
 
 /**
@@ -29,13 +32,34 @@ function entryProblem(name, entry) {
   if (!isPositiveInteger(entry.total_ms)) return `${name}.total_ms must be a positive integer`;
   if (!Number.isSafeInteger(entry.tolerance_pct) || entry.tolerance_pct < 0)
     return `${name}.tolerance_pct must be a non-negative integer`;
-  const on = entry.measured_on;
+  // Optional, so a budget recorded before they existed (the one at the merge base) stays valid.
+  const { concurrency, environment = "unrecorded", ...on } = entry.measured_on ?? {};
   if (!hasExactly(on, MEASURED_ON_FIELDS))
-    return `${name}.measured_on: must have exactly ${MEASURED_ON_FIELDS.join(", ")}`;
+    return `${name}.measured_on: must have exactly ${MEASURED_ON_FIELDS.join(", ")}, and optionally concurrency, environment`;
   if (!isPositiveInteger(on.cores)) return `${name}.measured_on.cores must be a positive integer`;
-  const bad = MEASURED_ON_TEXT.find((field) => typeof on[field] !== "string" || on[field] === "");
+  if (concurrency !== undefined && !isPositiveInteger(concurrency))
+    return `${name}.measured_on.concurrency must be a positive integer`;
+  const text = { ...on, environment };
+  const bad = [...MEASURED_ON_TEXT, "environment"].find(
+    (field) => typeof text[field] !== "string" || text[field] === "",
+  );
   return bad === undefined ? null : `${name}.measured_on.${bad} must be a non-empty string`;
 }
+
+/**
+ * The part of a measurement that decides how a total compares with another machine's.
+ * @param {import("./e2e-timing.mjs").MeasuredOn} on
+ */
+export const describeMeasurement = ({ cores, concurrency, environment }) =>
+  `${cores} cores, concurrency ${concurrency ?? "unrecorded"}, environment ${environment ?? "unrecorded"}`;
+
+/**
+ * Whether a run's total can be compared with an entry's. An unrecorded concurrency equals nothing.
+ * @param {import("./e2e-timing.mjs").MeasuredOn} budgeted
+ * @param {import("./e2e-timing.mjs").MeasuredOn} ran
+ */
+export const sameConcurrency = (budgeted, ran) =>
+  budgeted.concurrency !== undefined && budgeted.concurrency === ran.concurrency;
 
 /**
  * What is wrong with a parsed budget file, or null when it is valid.
@@ -52,7 +76,7 @@ export function budgetProblem(value) {
 }
 
 /**
- * Actions is judged by its own entry once one is recorded; until then `local` judges every machine.
+ * Actions uses its own entry once one is recorded; until then `local` is every machine's entry.
  * @param {Budget} budget
  * @param {Record<string, string | undefined>} env
  * @returns {"local" | "actions"}

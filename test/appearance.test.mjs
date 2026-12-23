@@ -34,7 +34,7 @@ const appearanceText = (/** @type {any} */ doc, /** @type {string} */ key) => se
 const tmp = mkdtempSync(join(tmpdir(), "appearance-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const config = (/** @type {unknown} */ appearance) =>
-  JSON.stringify({ root: "~/workspace", default: "c", launchers: [{ id: "c", command: ["claude"] }], appearance });
+  JSON.stringify({ root: tmp, default: "c", launchers: [{ id: "c", command: ["claude"] }], appearance });
 const HOSTILE = ['Evil"; } body { display: none', "a;b", "x\\", "{x}", "", " Fira", "x".repeat(70)];
 
 test("the schema states the same rules the code enforces", () => {

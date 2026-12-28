@@ -74,7 +74,8 @@ Tabs:
   active tab is always scrolled into view.
 - Closing a tab (its × button, middle-click, Ctrl+Shift+W) ends the terminals in it. With nothing running
   it closes at once. With a process running (a program under the shell, a script or subshell a shell runs,
-  or a program the shell replaced itself with), a dialog names it: Keep tab has focus and Esc is the same
+  or a program the shell replaced itself with; what a login shell's startup files run counts too,
+  `test/e2e/terminal-exit.e2e.mjs`), a dialog names it: Keep tab has focus and Esc is the same
   answer (focus goes back where it was), Close tab ends the session. After Close tab it checks again, and a
   terminal busy since the question is asked about. If the check fails the dialog still asks. A terminal
   that cannot be ended keeps the tab open with the reason. Claude background sessions are detached, never ended; closing a pane, moving the

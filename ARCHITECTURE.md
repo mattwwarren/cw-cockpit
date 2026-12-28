@@ -314,7 +314,9 @@ names the step. What each step protects:
 
 **The Actions job** (`.github/workflows/ci.yml`) runs the same script. Its `timeout-minutes` is 45: 1.5 times the
 whole gate on 2 emulated CPUs and 8 GB (26.9 min, on a busy host) plus 3 min assumed for setup, rounded up to
-5 min. No live run has confirmed it. If the gate slows, measure again and change the figure in
+5 min. Actions run 51408039128, attempt 2 (2026-12-28; 4-CPU runner, e2e concurrency 2) took about 17.9 min in
+the gate (e2e 1,036 s) and 18.5 min for the job. It failed at the e2e step with all 308 tests run, so only the
+budget report step is missing from that time. If the gate slows, measure again and change the figure in
 `test/ci-workflow.test.mjs` with the workflow. The job caches the Electron zip (pnpm and uv are cached by their
 setup actions) and prints `test-results/e2e-timing.json` after the gate. The budget has no `actions` entry yet:
 add one only from a real run, because it can never be raised or removed.

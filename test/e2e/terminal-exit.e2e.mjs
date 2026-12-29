@@ -2,14 +2,18 @@
 // - When a configured terminal command exits, the terminal stays attached and opens a login shell.
 // - The operator can use that shell, then Ctrl+D closes the pane and its tab.
 // - Closing the tab also closes its view without waiting for the login shell to exit.
+// - Closing the tab while the login shell is still running its startup files asks first.
 // - When a configured server exits, its pane stays open and offers a keyboard-operable relaunch action.
 // - Relaunch runs the configured server command again in the same server session.
 
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { assertAccessible } from "./axe.mjs";
-import { until } from "./flows.mjs";
-import { launchCockpit } from "./harness.mjs";
+import { until, waitForPrompt } from "./flows.mjs";
+import { focusTerminal, launchCockpit } from "./harness.mjs";
 
 const commandLauncher = {
   id: "quick-command",
@@ -46,20 +50,70 @@ test("a completed terminal command leaves a login shell until Ctrl+D", async () 
   }
 });
 
-test("closing the tab remains an immediate way to close the terminal view", async () => {
-  const c = await launchCockpit({ workspaceDirs: ["alpha"], launchers: [commandLauncher] });
+/**
+ * Runs `body` against a cockpit whose login shell is `/bin/sh` with a home of its own, so what runs at
+ * shell startup is `profile` and not the machine's `$HOME`.
+ */
+async function withLoginHome(profile, body) {
+  const home = mkdtempSync(join(tmpdir(), "cockpit-e2e-home-"));
   try {
+    writeFileSync(join(home, ".profile"), profile);
+    const c = await launchCockpit({
+      workspaceDirs: ["alpha"],
+      launchers: [commandLauncher],
+      env: { SHELL: "/bin/sh", HOME: home },
+    });
+    try {
+      await body(c);
+    } finally {
+      await c.close();
+    }
+  } finally {
+    // The harness's temp-home retry options: a helper process may still be writing into it.
+    rmSync(home, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+  }
+}
+
+const sessions = (c) => c.tmux(["list-sessions", "-F", "#{session_name}"]).split("\n").filter(Boolean);
+
+test("closing the tab while the login shell is still starting asks first", async () => {
+  await withLoginHome("sh -c 'echo profile-running; exec sleep 300'\n", async (c) => {
     await openCommandTerminal(c);
+    await c.waitForTerminal(/^profile-running$/m);
+    await c.page.locator("#tabs .tab .x").click();
+    const dialog = c.page.getByRole("dialog");
+    await dialog.waitFor();
+    assert.match((await dialog.textContent()) ?? "", /sleep|sh -c/, "the warning names the startup process");
+    assert.equal(await c.page.locator("#tabs .tab").count(), 1, "the tab stays while it asks");
+    await dialog.getByRole("button", { name: "Close tab" }).click();
+    await until(
+      "the confirmed terminal tab to leave the tab strip",
+      async () => (await c.page.locator("#tabs .tab").count()) === 0,
+    );
+    assert.deepEqual(sessions(c), []);
+  });
+});
+
+test("closing the tab remains an immediate way to close the terminal view", async () => {
+  await withLoginHome("", async (c) => {
+    await openCommandTerminal(c);
+    // Startup files count as running work, so wait until the login shell answers before closing.
+    await waitForPrompt(c);
+    await focusTerminal(c.page);
+    // Split so that the echo of the typed line, which appears during startup too, cannot match.
+    await c.page.keyboard.type("printf 'login-%s\\n' ready");
+    await c.page.keyboard.press("Enter");
+    // Unanchored at the start: typed-ahead input can print after the prompt, as `$ login-ready`.
+    await c.waitForTerminal(/login-ready$/m);
     await c.page.locator("#tabs .tab .x").click();
     await until(
       "the closed terminal tab to leave the tab strip",
       async () => (await c.page.locator("#tabs .tab").count()) === 0,
     );
+    assert.equal(await c.page.getByRole("dialog").count(), 0, "an idle shell asks nothing");
     assert.equal(await c.page.locator("#empty").isVisible(), true);
-    assert.equal(c.tmux(["list-sessions", "-F", "#{session_name}"]).trim().split("\n").length, 1);
-  } finally {
-    await c.close();
-  }
+    assert.deepEqual(sessions(c), []);
+  });
 });
 
 test("an exited server offers a keyboard-operable relaunch in the same session", async () => {

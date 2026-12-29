@@ -21,7 +21,9 @@ jobs:
   gate:
     runs-on: ubuntu-24.04
     # 1.5 x (26.9 min for the whole gate on 2 emulated CPUs + 3 min assumed for setup), rounded up
-    # to 5 min. No live Actions run has confirmed it. test/ci-workflow.test.mjs holds the arithmetic.
+    # to 5 min. test/ci-workflow.test.mjs holds the arithmetic. Seen on Actions (run 51408039128
+    # attempt 2, 2026-12-28, 4 CPUs, e2e concurrency 2): gate 17.9 min (e2e 1036 s), job 18.5 min;
+    # it failed at the e2e step with all 308 tests run, so only the budget report is not in it.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

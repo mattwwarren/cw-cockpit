@@ -16,11 +16,13 @@ review:
 pr:
   tool: gh
   auto_create: false
-  # This repo has no branch protection or required checks yet, so
-  # `gh pr merge --auto` would merge immediately instead of arming a pending
-  # merge. Leave PRs open and merge by hand until protection is enabled; then
-  # flip this to true.
-  auto_merge: false
+  # The `main` ruleset on the default branch requires a pull request (no
+  # approvals) and the `gate` check, blocks force pushes and branch deletion,
+  # and has no bypass actors; the repository allows auto-merge. An armed PR
+  # therefore merges only once `gate` is green. Set this back to false if the
+  # ruleset or that setting goes away: without them `gh pr merge --auto` merges
+  # without waiting for CI.
+  auto_merge: true
 
 sprint_buildout:
   milestone:

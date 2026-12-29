@@ -87,9 +87,11 @@ If `gh pr create` fails, BLOCK with its error verbatim.
 
 ## Step 4: Apply the auto-merge policy
 
-`.claude/project-config.yaml` sets `pr.auto_merge: false` (no branch protection
-yet), so the helper refuses to arm and the PR stays open for a manual merge. That
-is deliberate repo state, not a failure.
+`.claude/project-config.yaml` sets `pr.auto_merge: true`: the `main` ruleset
+requires the `gate` check, so an armed PR merges only once it is green. The
+helper can still withhold the arm (for example when the main checkout's or the
+base branch's copy says `false`, or a CI hold or no-arm marker applies). The PR
+then stays open, and that is not a failure.
 
 ```bash
 PR_NUMBER=$(gh pr view --json number -q .number)
@@ -103,7 +105,7 @@ if "$FINALIZE" check-automerge-allowed --repo-path "$REPO_ROOT"; then
   # 0 armed/merged | 1 failed after bounded retries | 2 invocation error | 3 seam refused
   case "$arm_status" in
     0) ;;
-    3) echo "Auto-merge disabled via .claude/project-config.yaml; leaving PR #$PR_NUMBER open for manual merge." ;;
+    3) echo "Auto-merge withheld (reason above); leaving PR #$PR_NUMBER open." ;;
     *) echo "BLOCK: arm-automerge failed (exit $arm_status) for PR #$PR_NUMBER; see JSON above" >&2; exit 1 ;;
   esac
 else
@@ -112,12 +114,12 @@ else
     echo "Auto-merge gate failed unexpectedly (exit $GATE_STATUS): BLOCK." >&2
     exit 1
   fi
-  echo "Auto-merge disabled via .claude/project-config.yaml; leaving PR #$PR_NUMBER open for manual merge."
+  echo "Auto-merge withheld (reason above); leaving PR #$PR_NUMBER open."
 fi
 ```
 
-Never run `gh pr merge` directly here: on a repo without branch protection it
-merges immediately, unreviewed.
+Never run `gh pr merge` directly here: it skips the helper's refusals (config
+copies, CI hold, no-arm marker) and the pin to the verified head commit.
 
 ## Step 5: Register the PR monitor
 
@@ -141,7 +143,7 @@ not block on it.
 ```
 
 Print the JSON verbatim. If the script exits non-zero, BLOCK with it. Auto-merge is
-informational here because `pr.auto_merge` is `false`.
+informational here because this call does not pass `--require-automerge`.
 
 ## Failure modes
 
